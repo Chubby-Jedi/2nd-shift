@@ -1,0 +1,62 @@
+// Keyboard and mouse. Uses pointer lock, and falls back to click-and-drag where a page can't have it.
+export class Input {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.keys = new Set();
+    this.dx = 0;
+    this.dy = 0;
+    this.dragging = false;
+    this.onKey = null; // (code, event) => void, ignores auto-repeat
+    this.onLockLost = null;
+    this.releasing = false;
+    this.wanted = false;
+    this.lostAt = -1e9;
+
+    addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement && e.code !== 'Escape' && e.code !== 'Tab') return;
+      if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      this.onKey?.(e.code, e);
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.clear());
+    canvas.addEventListener('mousedown', () => { this.dragging = true; });
+    addEventListener('mouseup', () => { this.dragging = false; });
+    addEventListener('mousemove', (e) => {
+      if (!this.locked && !this.dragging) return;
+      // Some browsers emit a rogue huge delta right after locking.
+      if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+      this.dx += e.movementX;
+      this.dy += e.movementY;
+    });
+    document.addEventListener('pointerlockchange', () => {
+      if (this.locked) {
+        if (!this.wanted) this.unlock(); // granted late, after a panel already opened
+        return;
+      }
+      this.clear();
+      if (!this.releasing) { this.lostAt = performance.now(); this.onLockLost?.(); }
+      this.releasing = false;
+    });
+  }
+
+  get locked() { return document.pointerLockElement === this.canvas; }
+
+  async lock() {
+    this.wanted = true;
+    if (this.locked) return;
+    try { await this.canvas.requestPointerLock(); } catch { /* drag to look still works */ }
+  }
+
+  unlock() {
+    this.wanted = false;
+    if (!this.locked) return;
+    this.releasing = true;
+    document.exitPointerLock();
+  }
+
+  held(code) { return this.keys.has(code) ? 1 : 0; }
+  clear() { this.keys.clear(); this.dragging = false; this.dx = this.dy = 0; }
+  takeLook() { const d = [this.dx, this.dy]; this.dx = this.dy = 0; return d; }
+}
