@@ -3,6 +3,34 @@ import assert from 'node:assert/strict';
 import { launch } from './browser.mjs';
 
 const { page, errors, close } = await launch(5191);
+
+// Can the room really hold the maximum the shop will sell? Uses the same rules as placing by hand.
+const room = await page.evaluate(() => {
+  const g = window.__game;
+  const s = g.state;
+  const { state, placement: pl } = g;
+  const spawn = { x: g.player.x, z: g.player.z };
+  let best = 0;
+  const spots = [];
+  for (const rot of [1, 0]) for (let x = -27.7; x <= -18.1; x += 0.1) for (let z = -15.3; z <= -8.3; z += 0.1) spots.push({ x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, rot });
+  const clear = () => { s.data.placed = []; s.changed('layout'); };
+  g.player.x = -20.5; g.player.z = -9;
+  for (const order of [spots, [...spots].reverse()]) {
+    clear();
+    s.data.lights = 4;
+    for (const p of order) if (s.data.lights && !pl.problem({ type: 'light', id: null, ...p })) state.place('light', p.x, p.z, p.rot);
+    best = Math.max(best, s.lights.length);
+    if (best === 4) break;
+  }
+  s.data.pots = 12;
+  for (const l of s.lights) for (const q of s.freeSlots(l)) state.place('pot', q.x, q.z);
+  const out = { lights: best, lit: s.pots.filter((p) => s.lightFor(p)).length, refusals: [
+    pl.problem({ type: 'light', id: null, x: -20.5, z: -9, rot: 0 }), pl.problem({ type: 'pot', id: null, x: -20.5, z: -6 }), pl.problem({ type: 'pot', id: null, x: -26.5, z: -13.7 }),
+  ] };
+  clear();
+  Object.assign(g.player, spawn);
+  return out;
+});
 const r = await page.evaluate(() => {
   const g = window.__game;
   const c = g.city.colliders;
@@ -56,13 +84,16 @@ const r = await page.evaluate(() => {
     areas: { store: inside(-7, 5, -17, -9), court: inside(-6, 12, 12, 26), park: inside(-28, -10, 9, 30), alley: inside(-13, -9, -17, -9) },
   };
 });
-console.log(JSON.stringify(r, null, 1));
+console.log(JSON.stringify({ room, ...r }, null, 1));
 await close();
 assert.ok(r.shut[0] > -28 && r.shut[1] < -18 && r.shut[2] > -15.5 && r.shut[3] < -8, 'closed apartment leaks');
 assert.ok(r.open[0] > -45.3 && r.open[1] < 45.3 && r.open[2] > -29.4 && r.open[3] < 30.9, 'the world leaks');
 for (const [id, d] of Object.entries(r.reach)) assert.ok(d < 2.4, `${id} is out of reach`);
 for (const [k, n] of Object.entries(r.solids)) assert.equal(n, 0, `can stand inside ${k}`);
 for (const [k, n] of Object.entries(r.areas)) assert.ok(n > 200, `${k} is cut off`);
+assert.equal(room.lights, 4, 'room is too small for four lights');
+assert.equal(room.lit, 12);
+assert.ok(room.refusals.every(Boolean), 'placed furniture somewhere silly');
 assert.equal(r.strays, 0, 'sprinting got through a wall');
 assert.deepEqual(errors, []);
 console.log('world ok');

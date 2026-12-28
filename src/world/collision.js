@@ -9,6 +9,8 @@ export class Colliders {
     return box;
   }
 
+  remove(box) { this.boxes = this.boxes.filter((b) => b !== box); }
+
   addAt(x, z, w, d, tall = false) { return this.add(x - w / 2, x + w / 2, z - d / 2, z + d / 2, tall); }
 
   /** Push a circle out of every box. Mutates and returns pos {x,z}. */

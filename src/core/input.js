@@ -7,6 +7,7 @@ export class Input {
     this.dy = 0;
     this.dragging = false;
     this.onKey = null; // (code, event) => void, ignores auto-repeat
+    this.onKeyUp = null;
     this.onLockLost = null;
     this.releasing = false;
     this.wanted = false;
@@ -19,7 +20,7 @@ export class Input {
       this.keys.add(e.code);
       this.onKey?.(e.code, e);
     });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); this.onKeyUp?.(e.code); });
     addEventListener('blur', () => this.clear());
     canvas.addEventListener('mousedown', () => { this.dragging = true; });
     addEventListener('mouseup', () => { this.dragging = false; });

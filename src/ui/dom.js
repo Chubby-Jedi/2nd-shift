@@ -8,6 +8,6 @@ export function el(spec, props = {}, ...children) {
     else if (k === 'style') node.style.cssText = v;
     else node[k] = v;
   }
-  node.append(...children.flat().filter((c) => c != null && c !== false));
+  node.append(...children.flat(Infinity).filter((c) => c != null && c !== false));
   return node;
 }

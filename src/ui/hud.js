@@ -9,7 +9,18 @@ export class Hud {
     this.goal = el('p');
     this.dist = el('span.dist');
     this.promptText = el('span');
-    this.prompt = el('div.prompt', {}, el('kbd', {}, 'E'), this.promptText);
+    this.promptKey = el('span.main', {}, el('kbd', {}, 'E'), this.promptText);
+    this.altText = el('span');
+    this.alt = el('span.alt', {}, el('kbd', {}, 'F'), this.altText);
+    this.growBar = el('i');
+    this.waterBar = el('i');
+    this.pName = el('b');
+    this.pStage = el('span');
+    this.pStatus = el('p');
+    this.pBars = el('div.bars', {}, el('span', {}, 'Growth'), el('div.meter', {}, this.growBar), el('span', {}, 'Water'), el('div.meter.water', {}, this.waterBar));
+    this.plant = el('div.plant', {}, el('div.row', {}, this.pName, this.pStage), this.pBars, this.pStatus);
+    this.prompt = el('div.prompt', {}, el('div.keys', {}, this.promptKey, this.alt), this.plant);
+    this.carry = el('div.carry');
     this.cross = el('div.cross');
     this.toasts = el('div.toasts', { role: 'status' });
     this.machine = el('div.machine');
@@ -17,14 +28,14 @@ export class Hud {
     this.root = el('div.hud', {},
       el('div.timecard', {}, el('div.row', {}, this.day, this.clock), this.money, this.machine),
       el('div.goal', {}, el('h2', {}, 'Next up'), this.goal, this.dist),
-      this.cross, this.prompt, this.lookHint);
+      this.cross, this.prompt, this.lookHint, this.carry);
     root.append(this.root, this.toasts);
     this.shown = null;
   }
 
   set(node, text) { if (node.textContent !== text) node.textContent = text; }
 
-  update(state, distance) {
+  update(state, distance, goal) {
     const d = state.data;
     this.set(this.day, `Day ${d.clock.day}`);
     this.set(this.clock, formatClock(d.clock.minutes));
@@ -36,28 +47,55 @@ export class Hud {
       if (Math.sign(d.money - this.shown) !== Math.sign(diff)) this.shown = d.money;
     }
     this.set(this.money, `$${this.shown}`);
-    const st = d.station;
-    this.set(this.machine, st.status === 'running' ? `Condenser: ${Math.ceil(st.remaining)}s left` : st.status === 'ready' ? 'Condenser: jars ready' : 'Condenser: idle');
-    this.machine.dataset.status = st.status;
-    const goal = state.objective();
+    const tally = { harvest: 0, water: 0, light: 0, ok: 0 };
+    for (const p of state.pots) { const i = state.plantInfo(p); if (!i.empty) tally[i.need ?? 'ok']++; }
+    const parts = [tally.harvest && `${tally.harvest} ready`, tally.water && `${tally.water} thirsty`, tally.light && `${tally.light} in the dark`, tally.ok && `${tally.ok} growing`].filter(Boolean);
+    this.set(this.machine, parts.length ? `Plants: ${parts.join(', ')}` : 'Nothing planted');
+    this.machine.dataset.status = tally.harvest ? 'ready' : tally.water || tally.light ? 'warn' : '';
     this.set(this.goal, goal.text);
     this.set(this.dist, distance < 3 ? 'Right here' : `${Math.round(distance)} m away`);
-    return goal;
   }
 
   resetMoney() { this.shown = null; }
 
-  setPrompt(text) {
-    this.prompt.classList.toggle('on', !!text);
-    this.cross.classList.toggle('on', !!text);
-    if (text) this.set(this.promptText, text);
+  /** main/alt: labels for E and F. plant: state.plantInfo() for the pot being looked at. */
+  setPrompt({ main, alt, plant } = {}) {
+    this.prompt.classList.toggle('on', !!(main || alt || plant));
+    this.cross.classList.toggle('on', !!(main || alt));
+    this.promptKey.hidden = !main;
+    this.alt.hidden = !alt;
+    this.plant.hidden = !plant;
+    if (main) this.set(this.promptText, main);
+    if (alt) this.set(this.altText, alt);
+    if (!plant) return;
+    this.set(this.pName, plant.empty ? 'Empty pot' : plant.name);
+    this.set(this.pStage, plant.empty ? '' : plant.mature ? 'Mature' : `${plant.stageName}, ${plant.left}s left`);
+    this.set(this.pStatus, plant.status + (!plant.empty && plant.mature && plant.perfect ? ' Never ran dry: bonus bud.' : ''));
+    this.plant.dataset.need = plant.need ?? '';
+    this.pBars.hidden = plant.empty;
+    this.growBar.style.width = `${(plant.progress ?? 0) * 100}%`;
+    this.waterBar.style.width = `${(plant.water ?? 0) * 100}%`;
   }
 
-  toast(text, tone = '') {
+  /** Instructions while carrying furniture. null hides them. */
+  setCarry(a) {
+    this.carry.classList.toggle('on', !!a);
+    if (!a) { this.carryKey = ''; return; }
+    const key = `${a.why}${a.type}${a.id}`;
+    if (key === this.carryKey) return;
+    this.carryKey = key;
+    this.carry.replaceChildren(...[
+      el('b', { className: a.ok ? '' : 'bad' }, a.why || (a.type === 'pot' ? 'Pot fits here' : 'Grow light fits here')),
+      el('span', {}, el('kbd', {}, 'E'), 'Put down'), a.type === 'light' && el('span', {}, el('kbd', {}, 'R'), 'Turn'),
+      el('span', {}, el('kbd', {}, 'Q'), a.id ? 'Put in pockets' : 'Cancel'), a.id && el('span', {}, el('kbd', {}, 'F'), 'Leave it'),
+    ].filter(Boolean));
+  }
+
+  toast(text, tone = '', ms = 2600) {
     const t = el(`div.toast${tone ? `.${tone}` : ''}`, {}, text);
     this.toasts.append(t);
     while (this.toasts.children.length > 3) this.toasts.firstChild.remove();
-    setTimeout(() => t.classList.add('out'), 2600);
-    setTimeout(() => t.remove(), 3000);
+    setTimeout(() => t.classList.add('out'), ms);
+    setTimeout(() => t.remove(), ms + 400);
   }
 }

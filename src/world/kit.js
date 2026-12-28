@@ -38,9 +38,11 @@ export class Batch {
   constructor() { this.parts = new Map(); this.parent = null; }
 
   /** Run fn with every part placed relative to x,y,z and turned by ry. */
-  at(x, y, z, ry, fn) {
+  at(x, y, z, ry, fn) { this.within(new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z), fn); }
+
+  /** Run fn with every part transformed by a matrix. Nests. */
+  within(m, fn) {
     const before = this.parent;
-    const m = new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z);
     this.parent = before ? before.clone().multiply(m) : m;
     fn();
     this.parent = before;

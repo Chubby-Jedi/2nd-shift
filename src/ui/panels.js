@@ -1,9 +1,11 @@
 // Modal panels. One at a time; the game asks `panels.open` whether the mouse belongs to the UI.
 import { el } from './dom.js';
-import { QUALITY, QUALITY_ORDER } from '../config.js';
-import { Tuner, ROUNDS } from '../systems/tuner.js';
+import { STRAINS, STRAIN_IDS, NIGHT, CRISP_BONUS, DEMAND, CUSTOMERS } from '../config.js';
+import { GRADES, formatClock } from '../core/state.js';
+import { Filler } from '../systems/filler.js';
 
-const jarIcon = (color) => el('i.jar', { style: `--c:${color}` });
+const GRADE = { crisp: 'Crisp', plain: 'Plain' };
+const pct = (n) => `${Math.round((n - 1) * 100)}%`;
 
 export class Panels {
   constructor(root, game) {
@@ -12,164 +14,206 @@ export class Panels {
     root.append(this.layer);
     this.kind = null;
     this.keys = {};
+    this.ups = {};
     this.frame = null; // per-frame callback for the open panel
-    this.onLeave = null;
+    addEventListener('pointerup', () => this.ups.pointer?.());
   }
 
   get open() { return this.kind !== null; }
 
-  show(kind, node, keys = {}) {
+  show(kind, node, keys = {}, ups = {}) {
+    const scroll = this.kind === kind ? this.layer.querySelector('.scroll')?.scrollTop : 0;
     this.kind = kind;
     this.keys = keys;
+    this.ups = ups;
     this.frame = null;
     this.layer.replaceChildren(node);
     this.layer.className = `layer on ${kind}`;
+    const s = this.layer.querySelector('.scroll');
+    if (s && scroll) s.scrollTop = scroll;
   }
 
   clear() {
     this.kind = null;
     this.keys = {};
+    this.ups = {};
     this.frame = null;
     this.layer.replaceChildren();
     this.layer.className = 'layer';
-    const leave = this.onLeave;
-    this.onLeave = null;
-    leave?.();
   }
 
-  key(code) {
-    const fn = this.keys[code];
-    if (fn) { fn(); return true; }
-    return false;
-  }
+  key(code) { this.keys[code]?.(); }
+  keyUp(code) { this.ups[code]?.(); }
+  icon(key, cls = '') { return el(`img.icon${cls}`, { src: this.game.icons[key], alt: '' }); }
+  closeButton() { return el('button.x', { onclick: () => this.game.closePanel(), ariaLabel: 'Close' }, '✕'); }
+  head(title, sub) { return el('header', {}, el('div', {}, el('h2', {}, title), sub && el('p.sub', {}, sub)), this.closeButton()); }
 
-  // ---- Conversations ----
-  /** choices: [{ label, note, act, disabled }] */
+  // ---- Conversations and pickers ----
+  /** choices: [{ label, note, icon, act, disabled }] */
   dialog(name, text, choices) {
     const keys = {};
     const buttons = choices.map((c, i) => {
-      const run = () => { if (!c.disabled) { this.game.sound.play('click'); c.act(); } else this.game.sound.play('deny'); };
+      const run = () => { this.game.sound.play(c.disabled ? 'deny' : 'click'); if (!c.disabled) c.act(); };
       keys[`Digit${i + 1}`] = run;
-      return el('button.choice', { onclick: run, disabled: !!c.disabled }, el('kbd', {}, String(i + 1)), el('span', {}, c.label), c.note && el('em', {}, c.note));
+      return el('button.choice', { onclick: run, disabled: !!c.disabled }, el('kbd', {}, String(i + 1)), c.icon && this.icon(c.icon), el('span', {}, c.label), c.note && el('em', {}, c.note));
     });
     keys.KeyE = () => this.game.closePanel();
     this.show('dialog', el('section.card.talk', { role: 'dialog', ariaLabel: name }, el('h2', {}, name), el('p.line', {}, text), el('div.choices', {}, buttons)), keys);
   }
 
-  // ---- Condenser ----
-  station() {
+  // ---- Shop ----
+  shop(line) {
     const { state } = this.game;
-    const d = state.data;
-    const def = state.stationDef;
-    const next = state.nextStation;
-    const st = d.station;
-    if (st.status === 'tuning') return this.tuning();
-
-    const load = Math.min(d.jars, def.capacity);
-    let status;
-    let primary;
-    let act;
-    if (st.status === 'ready') {
-      status = `${st.batch} × ${QUALITY[st.quality].name}, still warm.`;
-      primary = 'Collect jars';
-      act = () => this.game.collect();
-    } else if (st.status === 'running') {
-      status = 'Listening to the building. Condensing.';
-    } else {
-      status = load ? 'Empty and quiet. Mostly.' : 'No empty jars. Pilar sells them at Mostly Open, across the alley.';
-      primary = load ? `Load ${load} jar${load > 1 ? 's' : ''} and tune` : 'No jars to load';
-      act = load ? () => this.game.startBatch() : null;
-    }
-    const bar = el('div.bar', {}, el('i'));
-    const time = el('span.time');
-    const go = primary && el('button.primary', { onclick: act, disabled: !act }, primary, act && el('kbd', {}, 'E'));
-    const canBuy = next && d.money >= next.cost && st.status === 'idle';
-    const buy = () => this.game.upgrade();
-
-    this.show('station', el('section.card', { role: 'dialog', ariaLabel: 'Condenser' },
-      el('header', {}, el('div', {}, el('h2', {}, def.name), el('p.sub', {}, `Holds ${def.capacity} jars, runs ${def.seconds} seconds`)), this.closeButton()),
-      el('p.line', {}, status),
-      st.status === 'running' && el('div.progress', {}, bar, time),
-      go,
-      next ? el('div.upgrade', {},
-        el('div', {}, el('h3', {}, next.name),
-          el('p', {}, `${def.capacity} → ${next.capacity} jars per batch, ${def.seconds} → ${next.seconds} seconds, wider tuning band`)),
-        el('button', { onclick: buy, disabled: !canBuy }, `Upgrade $${next.cost}`),
-        !canBuy && el('p.why', {}, d.money < next.cost ? `$${next.cost - d.money} short` : 'Empty the machine first'))
-        : el('div.upgrade.max', {}, el('p', {}, 'Fully upgraded. The landlord has started asking questions.')),
-    ), { KeyE: act ?? (() => this.game.closePanel()), Space: act ?? (() => {}), KeyU: canBuy ? buy : () => {} });
-
-    if (st.status === 'running') {
-      this.frame = () => {
-        const s = state.data.station;
-        if (s.status !== 'running') { this.station(); return; }
-        bar.firstChild.style.width = `${(1 - s.remaining / state.stationDef.seconds) * 100}%`;
-        time.textContent = `${Math.ceil(s.remaining)}s`;
-      };
-      this.frame(0);
-    }
+    const groups = Map.groupBy ? Map.groupBy(state.catalog(), (i) => i.group) : state.catalog().reduce((m, i) => m.set(i.group, [...(m.get(i.group) ?? []), i]), new Map());
+    const money = state.data.money;
+    const buyButton = (it, n) => el('button.buy', { disabled: money < it.price * n || (it.left !== undefined && it.left < n), onclick: () => this.game.buy(it, n), ariaLabel: `Buy ${n > 1 ? `${n} × ` : ''}${it.name}` }, n > 1 ? `${n} for $${it.price * n}` : `$${it.price}`);
+    const row = (it) => {
+      const done = it.left !== undefined && it.left < 1;
+      return el('div.ware', {},
+        this.icon(it.icon),
+        el('div', {}, el('h3', {}, it.name), el('p', {}, it.note)),
+        el('span.owned', {}, it.owned === undefined ? '' : `Have ${it.owned}`),
+        el('div.buys', {}, done ? el('b.done', {}, 'Owned') : [buyButton(it, 1), it.many && buyButton(it, it.many)]));
+    };
+    this.show('shop', el('section.card.wide', { role: 'dialog', ariaLabel: 'Shop' },
+      el('header', {}, el('div', {}, el('h2', {}, 'Mostly Open'), el('p.sub', {}, line)), el('b.cash', {}, `$${money}`), this.closeButton()),
+      el('div.scroll', {}, [...groups].map(([g, items]) => el('div.wares', {}, el('h4', {}, g), items.map(row))))),
+    { KeyE: () => this.game.closePanel() });
   }
 
-  tuning() {
-    const { state, sound } = this.game;
-    const tuner = new Tuner(state.stationDef.zone);
-    const needle = el('div.needle');
-    const good = el('div.band');
-    const perfect = el('div.band.perfect');
-    const pips = Array.from({ length: ROUNDS }, () => el('i'));
-    const say = el('p.line', {}, 'Stop the needle in the band. Dead center is best.');
-    let hold = 0;
-    let finished = false;
+  // ---- Packing ----
+  pack(strain) {
+    const g = this.game;
+    const { state, sound } = g;
+    const d = state.data;
+    if (!strain || !d.buds[strain]) strain = [...STRAIN_IDS].sort((a, b) => d.buds[b] - d.buds[a])[0];
+    this.filler = new Filler(state.packing.zone);
+    const f = this.filler;
 
-    const place = () => {
-      const z = tuner.zone;
-      good.style.cssText = `left:${(tuner.center - z) * 100}%;width:${z * 200}%`;
-      perfect.style.cssText = `left:${(tuner.center - z * 0.4) * 100}%;width:${z * 80}%`;
+    const fill = el('i.fill', { style: `--c:${STRAINS[strain].bud}` });
+    const band = el('i.sweet');
+    const bag = el('div.bag', {}, el('i.zip'), el('div.inner', {}, fill, band));
+    const say = el('p.line');
+    const button = el('button.primary', {}, 'Hold to fill', el('kbd', {}, 'E'));
+    const stock = el('div.stock');
+    const tabs = el('div.tabs');
+    const per = el('p.sub');
+    const can = () => d.buds[strain] > 0 && d.baggies > 0;
+
+    const refresh = () => {
+      const cell = (icon, n, label) => el(`div${n ? '' : '.none'}`, {}, this.icon(icon), el('b', {}, String(n)), el('span', {}, label));
+      stock.replaceChildren(
+        cell(`bud:${strain}`, d.buds[strain], 'buds'), el('i.plus', {}, '+'), cell('baggies', d.baggies, 'baggies'), el('i.plus', {}, '='),
+        cell(`bag:${strain}:crisp`, d.bags[strain].crisp, 'crisp'), cell(`bag:${strain}:plain`, d.bags[strain].plain, 'plain'));
+      tabs.replaceChildren(...STRAIN_IDS.map((s) => el('button.tab', { onclick: () => { if (!f.pouring) this.pack(s); }, disabled: !d.buds[s] && s !== strain, ariaPressed: String(s === strain) }, STRAINS[s].name, el('em', {}, String(d.buds[s])))));
+      const n = Math.min(state.packing.perFill, d.buds[strain], d.baggies);
+      per.textContent = `${state.packing.name}: ${state.packing.perFill} bag${state.packing.perFill > 1 ? 's' : ''} per fill`;
+      button.firstChild.textContent = can() ? `Hold to fill ${n > 1 ? `${n} bags` : 'a bag'}` : d.baggies ? 'No buds to pack' : 'Out of baggies';
+      button.disabled = !can();
+      band.style.cssText = `bottom:${(f.center - f.zone) * 100}%;height:${f.zone * 200}%`;
     };
-    const finish = (quality) => {
-      if (finished) return;
-      finished = true;
-      state.finishTuning(quality);
+    const start = () => {
+      if (!can()) { sound.play('deny'); return; }
+      if (f.pouring) return;
+      f.start();
+      bag.className = 'bag';
+      sound.play('rustle');
     };
-    const stop = () => {
-      if (hold > 0 || tuner.done) return;
-      needle.style.left = `${tuner.needle * 100}%`;
-      const hit = tuner.stop();
-      const i = tuner.hits.length - 1;
-      pips[i].className = ['miss', 'good', 'perfect'][hit];
-      sound.play(['miss', 'good', 'perfect'][hit]);
-      say.textContent = [['Off key. The pipes object.', 'In tune.', 'Dead center.'][hit], tuner.done ? `This batch is ${QUALITY[tuner.quality].name}.` : ''].join(' ');
-      hold = tuner.done ? 1.1 : 0.45;
+    const end = () => {
+      const grade = f.release();
+      if (!grade) return;
+      if (grade === 'tap') { say.textContent = 'Hold it down a bit longer.'; f.level = 0; fill.style.height = '0'; return; }
+      const off = f.level - f.center;
+      const r = state.pack(strain, grade);
+      if (!r.ok) return;
+      sound.play(grade === 'crisp' ? 'perfect' : 'good');
+      bag.className = `bag ${grade} sealed`;
+      say.textContent = grade === 'crisp' ? `+${r.count} Crisp. Sells for ${pct(CRISP_BONUS)} more.` : `+${r.count} Plain. ${off > 0 ? 'Overstuffed.' : 'A bit thin.'}`;
+      f.reset();
+      refresh();
     };
-    this.show('tuning', el('section.card', { role: 'dialog', ariaLabel: 'Tune the condenser' },
-      el('header', {}, el('div', {}, el('h2', {}, 'Tune it'), el('p.sub', {}, 'Walk away now and the batch comes out Flat')), el('div.pips', {}, pips)),
-      say, el('div.dial', { onmousedown: stop }, good, perfect, needle),
-      el('button.primary', { onclick: stop }, 'Stop the needle', el('kbd', {}, 'E'))), { KeyE: stop, Space: stop });
-    this.onLeave = () => finish('flat');
-    place();
+    button.onpointerdown = start;
+    bag.onpointerdown = start;
+    say.textContent = can() ? 'Let go inside the gold band for a Crisp bag.' : d.baggies ? 'Nothing to pack. Harvest something first.' : 'Pilar sells baggies at Mostly Open.';
+    this.show('pack', el('section.card', { role: 'dialog', ariaLabel: 'Packing station' },
+      el('header', {}, el('div', {}, el('h2', {}, 'Packing'), per), this.closeButton()),
+      tabs, stock, bag, say, button),
+    { KeyE: start, Space: start }, { KeyE: end, Space: end, pointer: end });
+    refresh();
     this.frame = (dt) => {
-      if (hold > 0) {
-        hold -= dt;
-        if (hold > 0) return;
-        if (tuner.done) { finish(tuner.quality); this.onLeave = null; this.station(); return; }
-        place();
-      }
-      tuner.update(dt);
-      needle.style.left = `${tuner.needle * 100}%`;
+      const burst = f.update(dt);
+      if (f.pouring) fill.style.height = `${f.level * 100}%`;
+      if (burst) end();
     };
-    this.tuner = tuner;
+  }
+
+  // ---- Selling ----
+  customer(id, line) {
+    const g = this.game;
+    const { state } = g;
+    const c = state.data.customers[id];
+    const name = CUSTOMERS[id].name;
+    const cart = state.bestCart(id);
+    const want = STRAINS[c.craving.strain];
+    const rows = el('div.order');
+    const go = el('button.primary');
+    const sell = () => { const q = state.quote(id, cart); if (q.ok && q.count) g.sell(id, cart); else g.sound.play('deny'); };
+    go.onclick = sell;
+    const refresh = () => {
+      const q = state.quote(id, cart);
+      rows.replaceChildren(...STRAIN_IDS.flatMap((s) => GRADES.filter((k) => state.data.bags[s][k]).map((k) => {
+        const have = state.data.bags[s][k];
+        const step = (n) => () => { cart[s][k] += n; g.sound.play('click'); refresh(); };
+        const lines = q.lines.filter((l) => l.strain === s && l.grade === k);
+        const worth = lines.reduce((n, l) => n + l.total, 0);
+        return el('div.item', {}, this.icon(`bag:${s}:${k}`),
+          el('div', {}, el('b', {}, STRAINS[s].name), el('span', {}, `${GRADE[k]}, $${state.priceOf(s, k)} each${lines.some((l) => l.craved) ? `, wanted $${state.priceOf(s, k, true)}` : ''}`)),
+          el('div.step', {}, el('button', { onclick: step(-1), disabled: !cart[s][k], ariaLabel: `One fewer ${GRADE[k]} ${STRAINS[s].name}` }, '−'), el('b', {}, `${cart[s][k]}/${have}`), el('button', { onclick: step(1), disabled: cart[s][k] >= have || q.count >= c.appetite, ariaLabel: `One more ${GRADE[k]} ${STRAINS[s].name}` }, '+')),
+          el('strong', {}, `$${worth}`));
+      })));
+      go.replaceChildren(q.count ? `Sell ${q.count} for $${q.total}` : 'Nothing picked', q.count ? el('kbd', {}, 'E') : '');
+      go.disabled = !q.count;
+    };
+    this.show('sell', el('section.card.talk', { role: 'dialog', ariaLabel: name },
+      this.head(name), el('p.line', {}, line),
+      el('div.wants', {}, this.icon(`bud:${c.craving.strain}`), el('p', {}, el('b', {}, `Wants ${c.craving.left} × ${want.name}`), el('span', {}, `Pays ${pct(DEMAND.cravingBonus)} extra for those. Will take ${c.appetite} bag${c.appetite === 1 ? '' : 's'} in total right now.`))),
+      rows, go), { KeyE: sell });
+    refresh();
+  }
+
+  receipt(name, sale) {
+    const { clock } = this.game.state.data;
+    const row = (a, b, cls = '') => el(`div.r${cls}`, {}, el('span', {}, a), el('span', {}, b));
+    this.show('receipt', el('section.paper', { role: 'dialog', ariaLabel: 'Receipt' },
+      el('h2', {}, '2nd Shift'), el('p', {}, `Sold to ${name}`), el('p', {}, `Day ${clock.day}, ${formatClock(clock.minutes)}`), el('hr'),
+      sale.lines.map((l) => [row(`${l.qty} × ${STRAINS[l.strain].name}`, `$${l.total}`), el('small', {}, `${GRADE[l.grade]}, $${l.unit} each${l.craved ? ', wanted' : ''}`)]),
+      sale.night && el('small.night', {}, `Night rate included (+${pct(NIGHT.bonus)})`), el('hr'),
+      row('Earned', `+$${sale.total}`, '.total'), row('Cash now', `$${sale.balance}`),
+      el('p.thanks', {}, 'No refunds. No survey.'),
+      el('button.primary', { onclick: () => this.game.closePanel() }, 'Done', el('kbd', {}, 'E'))),
+    { KeyE: () => this.game.closePanel(), Space: () => this.game.closePanel() });
   }
 
   // ---- Inventory ----
   inventory() {
-    const { state } = this.game;
+    const g = this.game;
+    const { state } = g;
     const d = state.data;
-    const slot = (color, name, count, note) => el(`div.slot${count ? '' : '.none'}`, {}, jarIcon(color), el('b', {}, String(count)), el('span', {}, name), el('small', {}, note));
+    const slot = (icon, count, name, note, act) => el(`div.slot${count ? '' : '.none'}`, {}, this.icon(icon), el('b', {}, String(count)), el('span', {}, name), note && el('small', {}, note), act);
+    const place = (type, count) => el('button', { disabled: !count, onclick: () => g.startPlacing(type) }, 'Place it');
+    const group = (title, ...slots) => { const list = slots.flat().filter(Boolean); return list.length > 0 && el('div', {}, el('h4', {}, title), el('div.slots', {}, list)); };
     this.show('inventory', el('section.card.wide', { role: 'dialog', ariaLabel: 'Inventory' },
-      el('header', {}, el('div', {}, el('h2', {}, 'Pockets'), el('p.sub', {}, `$${d.money} in cash`)), this.closeButton()),
-      el('div.slots', {}, slot('#e8f4f4', 'Empty Jar', d.jars, 'Load these into the condenser.'),
-        QUALITY_ORDER.map((q) => slot(QUALITY[q].color, QUALITY[q].name, d.hum[q], `$${state.priceOf(q)} each right now. ${QUALITY[q].blurb}`))),
-      el('p.foot', {}, `Sold ${d.stats.sold} jars for $${d.stats.earned} across ${d.stats.batches} batches. Hum sells for 25% more from 8 PM to 5 AM.`)), {});
+      this.head('Pockets', `$${d.money} in cash`),
+      el('div.scroll', {},
+        group('Gear',
+          slot('light', d.lights, 'Grow light', `${state.lights.length} in use`, place('light', d.lights)),
+          slot('pot', d.pots, 'Pot', `${state.pots.length} in use`, place('pot', d.pots)),
+          slot(`can:${d.can.level}`, `${d.can.charges}/${state.can.charges}`, state.can.name, 'Refill at the kitchen sink'),
+          slot('baggies', d.baggies, 'Empty baggies', 'One per bud')),
+        group('Seeds', STRAIN_IDS.filter((s) => d.seeds[s]).map((s) => slot(`seed:${s}`, d.seeds[s], STRAINS[s].name, `${STRAINS[s].seconds}s to grow`))),
+        group('Buds', STRAIN_IDS.filter((s) => d.buds[s]).map((s) => slot(`bud:${s}`, d.buds[s], STRAINS[s].name, 'Pack at the workbench'))),
+        group('Ready to sell', STRAIN_IDS.flatMap((s) => GRADES.filter((k) => d.bags[s][k]).map((k) => slot(`bag:${s}:${k}`, d.bags[s][k], STRAINS[s].name, `${GRADE[k]}, $${state.priceOf(s, k)} each`))))),
+      el('p.foot', {}, `Harvested ${d.stats.harvested}, packed ${d.stats.packed}, sold ${d.stats.sold} for $${d.stats.earned}. Bags sell for ${pct(NIGHT.bonus)} more from 8 PM to 5 AM.`)), {});
   }
 
   // ---- Title and pause ----
@@ -182,7 +226,7 @@ export class Panels {
     } }, 'New game');
     this.show('title', el('section.title-block', {},
       el('h1', {}, el('span', {}, '2nd'), ' Shift'),
-      el('p', {}, 'The city never shuts up. Bottle the noise, sell it to people who miss it, buy a bigger machine.'),
+      el('p', {}, 'Small apartment, big electric bill. Grow it, bag it, sell it, buy another light.'),
       el('div.stack', {}, hasSave && el('button.primary', { onclick: () => g.play() }, `Continue, day ${g.state.data.clock.day}`), fresh),
       this.controls()), {});
     if (!hasSave) fresh.classList.add('primary');
@@ -201,9 +245,7 @@ export class Panels {
   }
 
   controls() {
-    const rows = [['WASD', 'Move'], ['Mouse', 'Look'], ['Shift', 'Sprint'], ['E', 'Interact'], ['Tab', 'Inventory'], ['Esc', 'Pause']];
+    const rows = [['WASD', 'Move'], ['Mouse', 'Look'], ['Shift', 'Sprint'], ['E', 'Interact'], ['F', 'Move furniture'], ['Tab', 'Inventory'], ['Esc', 'Pause']];
     return el('dl.controls', {}, rows.map(([k, v]) => el('div', {}, el('dt', {}, el('kbd', {}, k)), el('dd', {}, v))));
   }
-
-  closeButton() { return el('button.x', { onclick: () => this.game.closePanel(), ariaLabel: 'Close' }, '✕'); }
 }

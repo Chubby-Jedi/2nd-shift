@@ -1,6 +1,7 @@
 // "Mostly Open", the convenience store. Walk-in interior, x -8..6, z -18..-8.
 import * as THREE from 'three';
 import { textSign } from './kit.js';
+import { potParts } from './growmodels.js';
 
 const Y = 0.15;
 const TOP = 3.9;
@@ -70,18 +71,17 @@ export function buildStore(b, cols, scene) {
     b.box(x + 0.7, Y + 0.9, -16.98, 0.05, 0.6, 0.06, '#eee');
   }
   cols.add(-7.8, -0.4, -17.8, -16.9, false);
-  // Counter, register, jar display
+  // Counter, register
   b.span(2.2, 3.0, Y, Y + 0.95, -14.5, -10.6, '#a8693f');
   b.span(2.1, 3.1, Y + 0.95, Y + 1.03, -14.6, -10.5, '#fff4e2');
   for (let i = 0; i < 7; i++) b.box(2.18, Y + 0.1, -14.2 + i * 0.55, 0.03, 0.72, 0.42, '#c08150');
   cols.add(2.1, 3.1, -14.6, -10.5, false);
   b.rbox(2.65, Y + 1.03, -13.6, 0.5, 0.28, 0.5, 0.05, '#3b4a57');
   b.box(2.42, Y + 1.3, -13.6, 0.06, 0.24, 0.36, '#59e08c', 'glow', { rz: 0.2 });
-  for (let i = 0; i < 6; i++) {
-    const [x, z] = [2.45 + (i % 2) * 0.24, -11.7 + Math.floor(i / 2) * 0.25];
-    b.cyl(x, Y + 1.03, z, 0.08, 0.08, 0.2, '#cfeeee', 'solid', {}, 10);
-    b.cyl(x, Y + 1.23, z, 0.065, 0.065, 0.035, '#d9a441', 'solid', {}, 10);
-  }
+  // Counter display: seed packets in a rack, a sample pot, a sample can
+  b.box(2.45, Y + 1.03, -11.5, 0.3, 0.12, 0.7, '#8a5a3c');
+  for (let i = 0; i < 6; i++) b.box(2.42 + (i % 2) * 0.1, Y + 1.08, -11.75 + Math.floor(i / 2) * 0.24, 0.02, 0.26, 0.18, ['#a5d64f', '#b48ae0', '#5f8fe6'][Math.floor(i / 2)], 'solid', { rz: 0.15 });
+  b.within(new THREE.Matrix4().makeTranslation(2.7, Y + 1.03, -10.9), () => potParts(b));
   // Back-of-counter shelving
   b.span(5.35, 5.8, Y, Y + 2.2, -15.4, -10, '#b98a5e');
   for (const y of [0.9, 1.5]) for (let z = -15.1; z < -10.2; z += 0.4) b.box(5.32, Y + y, z, 0.25, 0.34, 0.28, goods[k++ % 7]);
@@ -93,12 +93,12 @@ export function buildStore(b, cols, scene) {
 
   const sign = textSign('MOSTLY OPEN', 8, 0.95, { fg: '#fff4d6', size: 0.86, glow: 0.35 });
   sign.position.set(-1, TOP + 0.65, -7.83);
-  const jars = textSign(`JARS $4\nNO REFUNDS\nNO QUESTIONS`, 1.3, 0.9, { bg: '#ffc145', fg: '#22304a', size: 0.7 });
-  jars.position.set(5.78, Y + 2.85, -12.4);
-  jars.rotation.y = -Math.PI / 2;
+  const stock = textSign(`SEEDS + SUPPLIES\nNO REFUNDS\nNO QUESTIONS`, 1.3, 0.9, { bg: '#ffc145', fg: '#22304a', size: 0.7 });
+  stock.position.set(5.78, Y + 2.85, -12.4);
+  stock.rotation.y = -Math.PI / 2;
   const hours = textSign('OPEN\n(MOSTLY)', 0.8, 0.5, { bg: '#c4483c', size: 0.7, glow: 0.4 });
   hours.position.set(1.4, Y + 1.9, -7.98);
-  scene.add(sign, jars, hours);
+  scene.add(sign, stock, hours);
 
   const light = new THREE.PointLight('#fff0d0', 22, 15, 1.4);
   light.position.set(-0.5, 3.3, -13);

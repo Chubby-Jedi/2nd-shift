@@ -1,0 +1,153 @@
+// Shows the player's placed lights, pots and plants, plus what's on the packing bench.
+import * as THREE from 'three';
+import { materials } from './kit.js';
+import { ROOM } from './apartment.js';
+import { model, plantMesh, lightParts, potParts, packingParts, baggieParts, bagParts, budCluster, POT_TOP } from './growmodels.js';
+import { LIGHT, POT, STRAIN_IDS } from '../config.js';
+
+const DRY = new THREE.Color('#9c7550');
+const WET = new THREE.Color('#4d3223');
+const FRESH = new THREE.Color('#ffffff');
+const WILT = new THREE.Color('#d6bd72');
+const TRAY = 0.085; // pots under a light sit on its tray
+
+function badge(draw, bg) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = bg;
+  g.strokeStyle = '#fff6e3';
+  g.lineWidth = 9;
+  g.beginPath(); g.arc(64, 64, 54, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = g.strokeStyle = '#fff6e3';
+  g.lineCap = g.lineJoin = 'round';
+  draw(g);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.SpriteMaterial({ map, depthTest: false, toneMapped: false, fog: false });
+}
+
+export class Greenhouse {
+  constructor(scene, colliders, state, benchPos) {
+    Object.assign(this, { scene, colliders, state, views: new Map(), time: 0 });
+    this.badges = {
+      water: badge((g) => { g.beginPath(); g.moveTo(64, 26); g.bezierCurveTo(100, 70, 92, 98, 64, 98); g.bezierCurveTo(36, 98, 28, 70, 64, 26); g.fill(); }, '#2f7fd0'),
+      light: badge((g) => { g.beginPath(); g.arc(64, 56, 21, 0, 7); g.fill(); g.fillRect(54, 74, 20, 18); g.lineWidth = 8; g.beginPath(); g.moveTo(34, 94); g.lineTo(94, 34); g.stroke(); }, '#5c5f78'),
+      harvest: badge((g) => { g.lineWidth = 13; g.beginPath(); g.moveTo(38, 66); g.lineTo(57, 85); g.lineTo(92, 44); g.stroke(); }, '#2f9a5a'),
+    };
+    this.beamMat = new THREE.MeshBasicMaterial({ color: '#ff9fdc', transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    // One real light, parked over the first grow station. Extra stations glow without costing extra.
+    this.lamp = new THREE.PointLight('#ff9fdc', 0, 5, 1.6);
+    scene.add(this.lamp);
+
+    this.bench = new THREE.Group();
+    this.bench.position.copy(benchPos);
+    this.bench.rotation.y = -Math.PI / 2;
+    scene.add(this.bench);
+    this.benchKey = '';
+    this.sync();
+  }
+
+  /** Rebuild after anything was placed, moved, put away or loaded. */
+  sync() {
+    for (const v of this.views.values()) {
+      this.scene.remove(v.group);
+      if (v.collider) this.colliders.remove(v.collider);
+    }
+    this.views.clear();
+    for (const it of this.state.data.placed) {
+      const group = new THREE.Group();
+      const v = { it, group, collider: null, plant: null, key: '' };
+      const lit = it.type === 'pot' && this.state.lightFor(it);
+      group.position.set(it.x, ROOM.floor + (lit ? TRAY : 0), it.z);
+      group.rotation.y = (it.rot * Math.PI) / 2;
+      if (it.type === 'light') {
+        group.add(model(lightParts));
+        const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.86, 1.36, 4, 1, true), this.beamMat);
+        beam.rotation.y = Math.PI / 4;
+        const wrap = new THREE.Group();
+        wrap.add(beam);
+        wrap.scale.set(1.45, 1, 0.55);
+        wrap.position.y = 0.77;
+        group.add(wrap);
+        const turned = it.rot % 2;
+        v.collider = this.colliders.addAt(it.x, it.z, turned ? LIGHT.depth : LIGHT.width, turned ? LIGHT.width : LIGHT.depth);
+      } else {
+        group.add(model(potParts, null));
+        v.soil = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.035, 12), new THREE.MeshLambertMaterial());
+        v.soil.position.y = POT_TOP + 0.005;
+        v.soil.receiveShadow = true;
+        v.mat = materials.solid.clone();
+        v.holder = new THREE.Group();
+        v.holder.position.y = POT_TOP + 0.015;
+        v.badge = new THREE.Sprite(this.badges.water);
+        v.badge.scale.setScalar(0.2);
+        v.badge.renderOrder = 9;
+        group.add(v.soil, v.holder, v.badge);
+        if (!lit) v.collider = this.colliders.addAt(it.x, it.z, POT.size, POT.size);
+      }
+      v.collider && (v.collider.itemId = it.id);
+      this.scene.add(group);
+      this.views.set(it.id, v);
+    }
+    const first = this.state.lights[0];
+    this.lamp.intensity = first ? 2 : 0;
+    if (first) this.lamp.position.set(first.x, 1.45, first.z);
+  }
+
+  updateBench() {
+    const d = this.state.data;
+    const buds = STRAIN_IDS.flatMap((s) => Array(Math.min(4, d.buds[s])).fill(s)).slice(0, 8);
+    const bags = STRAIN_IDS.flatMap((s) => ['crisp', 'plain'].flatMap((g) => Array(Math.min(4, d.bags[s][g])).fill([s, g]))).slice(0, 8);
+    const key = JSON.stringify([d.packing, buds, bags, d.baggies > 0]);
+    if (key === this.benchKey) return;
+    this.benchKey = key;
+    this.bench.traverse((o) => o.geometry?.dispose());
+    this.bench.clear();
+    this.bench.add(model((b) => {
+      packingParts(b, d.packing);
+      b.rbox(-0.46, 0.02, 0.05, 0.3, 0.05, 0.42, 0.02, '#8a5a3c'); // bud tray
+      buds.forEach((s, i) => budCluster(b, -0.53 + (i % 2) * 0.14, 0.1, -0.09 + Math.floor(i / 2) * 0.1, 0.05, s));
+      if (d.baggies) b.at(0.16, 0.02, -0.02, 0, () => baggieParts(b));
+      bags.forEach(([s, g], i) => b.at(0.38 + (i % 2) * 0.17, 0.02, -0.22 + Math.floor(i / 2) * 0.13, 0.15, () => bagParts(b, s, g === 'crisp')));
+    }));
+  }
+
+  /** hidden: id of an item currently being carried. shake: { id, amount } while harvesting. */
+  update(dt, hidden = null, shake = null) {
+    this.time += dt;
+    this.updateBench();
+    this.beamMat.opacity = 0.1 + Math.sin(this.time * 1.7) * 0.015;
+    const carried = hidden && this.state.item(hidden);
+    const riders = carried?.type === 'light' ? this.state.potsUnder(carried).map((p) => p.id) : [];
+    for (const [id, v] of this.views) {
+      v.group.visible = id !== hidden && !riders.includes(id);
+      if (v.it.type !== 'pot') continue;
+      const info = this.state.plantInfo(v.it);
+      const key = info.empty ? '' : `${info.strain}${info.stage}`;
+      if (key !== v.key) {
+        v.key = key;
+        v.holder.clear();
+        v.plant = info.empty ? null : plantMesh(info.strain, info.stage, v.mat);
+        if (v.plant) { v.holder.add(v.plant); v.pop = v.fresh ? 1 : 0; }
+      }
+      v.fresh = true; // stages reached while watching get a little pop
+      const thirst = info.empty || info.mature ? 0 : THREE.MathUtils.clamp(1 - info.water / 0.3, 0, 1);
+      v.soil.material.color.copy(DRY).lerp(WET, info.empty ? 0.25 : Math.min(1, info.water * 1.6));
+      if (v.plant) {
+        v.mat.color.copy(FRESH).lerp(WILT, thirst * 0.75);
+        v.pop = Math.max(0, (v.pop ?? 0) - dt * 2);
+        const grow = 0.86 + info.progress * 0.16 + Math.sin(v.pop * Math.PI) * 0.16;
+        v.plant.scale.set(grow * (1 + thirst * 0.05), grow * (1 - thirst * 0.22), grow * (1 + thirst * 0.05));
+        const wob = shake?.id === id ? Math.sin(this.time * 38) * 0.13 * shake.amount : Math.sin(this.time * 1.3 + v.it.x * 5) * 0.018;
+        v.plant.rotation.set(wob * 0.6, id * 1.3, wob + thirst * 0.13);
+      }
+      const need = info.empty ? null : info.need;
+      v.badge.visible = !!need && shake?.id !== id;
+      if (need) {
+        v.badge.material = this.badges[need];
+        v.badge.position.y = POT_TOP + [0.3, 0.42, 0.62, 0.85, 0.98, 1.08][info.stage] + Math.sin(this.time * 3 + id) * 0.025;
+      }
+    }
+  }
+}

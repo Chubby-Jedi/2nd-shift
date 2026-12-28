@@ -11,7 +11,7 @@ export class Sound {
     this.master = this.ctx.createGain();
     this.master.gain.value = this.volume;
     this.master.connect(this.ctx.destination);
-    // The condenser: two detuned drones, louder when you're near
+    // Grow lights: a soft electric buzz, louder when you're near
     this.hum = this.ctx.createGain();
     this.hum.gain.value = 0;
     this.hum.connect(this.master);
@@ -26,7 +26,7 @@ export class Sound {
 
   setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v; }
 
-  setHum(level) { if (this.ctx) this.hum.gain.setTargetAtTime(level * 0.12, this.ctx.currentTime, 0.15); }
+  setHum(level) { if (this.ctx) this.hum.gain.setTargetAtTime(level * 0.05, this.ctx.currentTime, 0.15); }
 
   note(freq, at = 0, length = 0.12, type = 'sine', gain = 0.2, slide = 1) {
     if (!this.ctx) return;
@@ -47,6 +47,11 @@ export class Sound {
   play(name) {
     const n = (...a) => this.note(...a);
     ({
+      pour: () => { for (let i = 0; i < 9; i++) n(500 + Math.random() * 700, i * 0.06, 0.07, 'sine', 0.05, 1.5); },
+      snip: () => { n(1900, 0, 0.03, 'square', 0.05); n(1300, 0.04, 0.04, 'square', 0.05); },
+      rustle: () => { for (let i = 0; i < 5; i++) n(900 + Math.random() * 900, i * 0.04, 0.03, 'triangle', 0.05); },
+      dig: () => { n(130, 0, 0.09, 'triangle', 0.2, 0.6); n(110, 0.1, 0.1, 'triangle', 0.2, 0.6); },
+      place: () => n(120, 0, 0.14, 'triangle', 0.3, 0.5),
       step: () => n(95 + Math.random() * 25, 0, 0.07, 'triangle', 0.1, 0.5),
       click: () => n(520, 0, 0.05, 'triangle', 0.1),
       deny: () => { n(180, 0, 0.1, 'square', 0.05); n(140, 0.09, 0.14, 'square', 0.05); },

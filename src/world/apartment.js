@@ -10,6 +10,10 @@ const PLASTER = '#f3e3c3';
 
 export const APARTMENT = { spawn: { x: -22.4, z: -11.4, yaw: -Math.PI / 2 - 0.25, pitch: -0.12 }, door: { x: -20.5, z: -8 } };
 
+/** Where furniture may go: the open floor, minus the landing inside the front door. */
+export const ROOM = { minX: -27.72, maxX: -18.12, minZ: -15.35, maxZ: -8.3, floor: Y, keepOut: { minX: -21.3, maxX: -19.7, minZ: -10, maxZ: -8 } };
+export const SINK = { x: -22.9, y: Y + 1.05, z: -15.0 };
+
 /** Wall with an outside color and an inside color. axis 'x' runs along x. */
 function wall(b, cols, axis, a0, a1, at, inward, y0 = 0, y1 = H + 0.3) {
   const layers = [[BRICK, at, at - inward * 0.12], [PLASTER, at + inward * 0.12, at]];
@@ -124,14 +128,14 @@ export function buildApartment(b, cols, scene) {
   cols.addAt(-27.3, -9, 0.3, 0.3);
   // Ceiling light
   b.cyl(-22.8, Y + H - 0.1, -11.6, 0.3, 0.24, 0.1, '#fff1cf', 'glow');
-  // Workbench on the right-hand wall; the condenser sits on top.
+  // Workbench on the right-hand wall; the packing station sits on top.
   b.span(-19.2, -18.13, Y + 0.8, Y + 0.9, -14.0, -10.8, '#b97b4b');
   for (const z of [-13.85, -10.95]) for (const x of [-19.1, -18.25]) b.box(x, Y, z, 0.11, 0.8, 0.11, '#8a5a3c');
   b.span(-19.1, -18.2, Y + 0.25, Y + 0.3, -13.9, -10.9, '#9c6840');
   b.rbox(-18.65, Y + 0.3, -13.3, 0.6, 0.36, 0.7, 0.03, '#cfa06a');
   b.span(-18.17, -18.12, Y + 1.15, Y + 2.3, -14.0, -10.8, '#8fae7a'); // pegboard
   for (const [z, h, c] of [[-13.6, 0.4, '#e2574c'], [-13.3, 0.3, '#4a86d8'], [-11.3, 0.42, '#f2b632']]) b.box(-18.2, Y + 1.5, z, 0.05, h, 0.07, c);
-  const benchCol = cols.add(-19.25, -18.1, -14.05, -10.75, false);
+  cols.add(-19.25, -18.1, -14.05, -10.75, false);
 
   // Posters
   const poster = textSign('NO\nLOITERING\nUNTIL\n5 PM', 0.9, 1.2, { bg: '#22304a', fg: '#ffc145', size: 0.72, border: '#ffc145' });
@@ -185,91 +189,5 @@ export function buildApartment(b, cols, scene) {
   const light = new THREE.PointLight('#ffd9a0', 14, 13, 1.5);
   light.position.set(-22.8, Y + 2.6, -11.6);
   scene.add(light);
-  return { door, benchCol, stationPos: new THREE.Vector3(-18.68, Y + 0.9, -12.2) };
-}
-
-/** The Hum condenser. Rebuilt visually when the station level changes. */
-export class CondenserModel {
-  constructor(pos) {
-    this.group = new THREE.Group();
-    this.group.position.copy(pos);
-    this.group.rotation.y = -Math.PI / 2; // its front faces into the room
-    this.time = 0;
-    this.level = -1;
-    this.jarMat = new THREE.MeshLambertMaterial({ color: '#d9f3f2', transparent: true, opacity: 0.55, emissiveIntensity: 0 });
-    this.lightMat = new THREE.MeshBasicMaterial({ color: '#555' });
-  }
-
-  setLevel(level) {
-    if (level === this.level) return;
-    this.level = level;
-    this.group.clear();
-    const mat = (color) => new THREE.MeshLambertMaterial({ color });
-    const body = ['#c9774a', '#4f9c9a', '#5a5f8f'][level];
-    const brass = mat('#e8b04a');
-    const add = (geo, m, x, y, z, parent = this.group) => {
-      const mesh = new THREE.Mesh(geo, m);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = m !== this.jarMat;
-      parent.add(mesh);
-      return mesh;
-    };
-    // Boiler
-    this.drum = new THREE.Group();
-    this.group.add(this.drum);
-    const w = 0.34 + level * 0.05;
-    add(new THREE.CapsuleGeometry(w, 0.3, 4, 14), mat(body), 0, 0.52, -0.02, this.drum);
-    for (const y of [0.4, 0.66]) add(new THREE.TorusGeometry(w + 0.01, 0.025, 6, 20), brass, 0, y, -0.02, this.drum).rotation.x = Math.PI / 2;
-    add(new THREE.CylinderGeometry(w + 0.06, w + 0.1, 0.14, 16), mat('#3b4a57'), 0, 0.07, -0.02);
-    // Gauge
-    add(new THREE.CylinderGeometry(0.13, 0.13, 0.06, 18), brass, 0, 0.56, w, this.drum).rotation.x = Math.PI / 2;
-    add(new THREE.CylinderGeometry(0.105, 0.105, 0.065, 18), mat('#fff8e6'), 0, 0.56, w + 0.005, this.drum).rotation.x = Math.PI / 2;
-    this.needle = new THREE.Group();
-    this.needle.position.set(0, 0.56, w + 0.045);
-    add(new THREE.BoxGeometry(0.014, 0.09, 0.01), mat('#c4322b'), 0, 0.035, 0, this.needle);
-    this.drum.add(this.needle);
-    add(new THREE.IcosahedronGeometry(0.035, 1), this.lightMat, 0.0, 0.33, w + 0.01, this.drum);
-    // Listening horns: more of them at higher levels
-    this.horns = [];
-    const spots = [[-0.12, 0.2], [0.25, -0.35], [-0.32, -0.55]].slice(0, level + 1);
-    spots.forEach(([x, tilt]) => {
-      const horn = new THREE.Group();
-      horn.position.set(x, 0.88 + level * 0.03, -0.05);
-      horn.rotation.set(0.5, 0, tilt);
-      add(new THREE.CylinderGeometry(0.03, 0.04, 0.3, 8), brass, 0, 0.12, 0, horn);
-      const bell = add(new THREE.CylinderGeometry(0.21, 0.035, 0.26, 14, 1, true), new THREE.MeshLambertMaterial({ color: '#f2c14b', side: THREE.DoubleSide }), 0, 0.38, 0, horn);
-      bell.castShadow = true;
-      this.group.add(horn);
-      this.horns.push(horn);
-    });
-    // Pipe to the jar rack, and the jars
-    const pipe = add(new THREE.TorusGeometry(0.24, 0.03, 6, 12, Math.PI), brass, w + 0.18, 0.42, 0);
-    pipe.scale.y = 1.2;
-    add(new THREE.BoxGeometry(0.85, 0.05, 0.55), mat('#8a5a3c'), 0.95, 0.03, 0);
-    this.jars = [];
-    const cap = [2, 4, 8][level];
-    for (let i = 0; i < cap; i++) {
-      const jar = new THREE.Group();
-      jar.position.set(0.68 + (i % 4) * 0.18, 0.055, i < 4 ? 0.12 : -0.12);
-      add(new THREE.CylinderGeometry(0.07, 0.07, 0.17, 10), this.jarMat, 0, 0.085, 0, jar);
-      add(new THREE.CylinderGeometry(0.055, 0.055, 0.03, 10), mat('#d9d2c2'), 0, 0.185, 0, jar);
-      this.group.add(jar);
-      this.jars.push(jar);
-    }
-  }
-
-  update(dt, station, qualityColor) {
-    this.time += dt;
-    const running = station.status === 'running';
-    const ready = station.status === 'ready';
-    const pulse = Math.sin(this.time * 14);
-    const s = running ? 1 + pulse * 0.018 : 1;
-    this.drum.scale.set(s, 2 - s, s);
-    this.needle.rotation.z = running ? Math.sin(this.time * 5) * 0.9 : ready ? -1.2 : 1.2;
-    this.horns.forEach((h, i) => { h.children[1].scale.setScalar(running ? 1 + Math.sin(this.time * 9 + i * 2) * 0.09 : 1); });
-    this.lightMat.color.set(ready ? '#59e08c' : running ? (pulse > 0 ? '#ffb02e' : '#7a4d10') : '#77322d');
-    this.jars.forEach((j, i) => { j.visible = i < station.batch; });
-    this.jarMat.emissive.set(ready && qualityColor ? qualityColor : '#000');
-    this.jarMat.emissiveIntensity = ready ? 0.75 + Math.sin(this.time * 3) * 0.2 : 0;
-  }
+  return { door, benchPos: new THREE.Vector3(-18.66, Y + 0.9, -12.4) };
 }

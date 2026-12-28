@@ -1,147 +1,143 @@
 // Game rules. No rendering and no DOM, so the whole economy can be unit tested.
-import { START, JAR_PRICE, MINUTES_PER_SECOND, SHIFT_START, NIGHT, QUALITY, QUALITY_ORDER, STATION } from '../config.js';
+import {
+  START, MINUTES_PER_SECOND, SHIFT_START, NIGHT, STRAINS, STRAIN_IDS, PLANT, STAGES, LIGHT, POT,
+  BAGGIES, CANS, PACKING, CRISP_BONUS, CUSTOMERS, DEMAND,
+} from '../config.js';
 
 const DAY = 1440;
+export const GRADES = ['crisp', 'plain'];
 const ok = (extra = {}) => ({ ok: true, ...extra });
 const no = (reason) => ({ ok: false, reason });
+const perStrain = (fn) => Object.fromEntries(STRAIN_IDS.map((s) => [s, fn(s)]));
+const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 
 export function newData() {
   return {
-    version: 1,
+    version: 2,
     money: START.money,
-    jars: START.jars,
-    hum: { flat: 0, clean: 0, resonant: 0 },
-    station: { level: 0, status: 'idle', batch: 0, remaining: 0, quality: null },
+    seeds: perStrain((s) => START.seeds[s] ?? 0),
+    pots: START.pots, // in your pockets, not yet placed
+    lights: START.lights,
+    baggies: START.baggies,
+    buds: perStrain(() => 0),
+    bags: perStrain(() => ({ crisp: 0, plain: 0 })),
+    can: { level: 0, charges: CANS[0].charges },
+    packing: 0,
+    placed: [], // { id, type: 'pot'|'light', x, z, rot (quarter turns), plant? }
+    nextId: 1,
+    tried: perStrain((s) => (START.seeds[s] ?? 0) > 0),
+    customers: Object.fromEntries(Object.entries(CUSTOMERS).map(([id, c]) => [id, { appetite: DEMAND.appetite, regen: 0, craving: { ...c.firstCraving } }])),
     clock: { day: 1, minutes: START.minutes },
     player: null,
-    stats: { sold: 0, earned: 0, batches: 0 },
+    stats: { sold: 0, earned: 0, harvested: 0, packed: 0 },
   };
 }
 
+/** Offset a point by a local x/z on something turned `rot` quarter turns (matches three.js rotation.y). */
+export function toWorld(item, lx, lz) {
+  const c = [1, 0, -1, 0][item.rot & 3];
+  const s = [0, 1, 0, -1][item.rot & 3];
+  return { x: item.x + lx * c + lz * s, z: item.z - lx * s + lz * c };
+}
+export function toLocal(item, x, z) {
+  const c = [1, 0, -1, 0][item.rot & 3];
+  const s = [0, 1, 0, -1][item.rot & 3];
+  const dx = x - item.x;
+  const dz = z - item.z;
+  return { x: dx * c - dz * s, z: dx * s + dz * c };
+}
+
 export class GameState extends EventTarget {
-  constructor(data = newData()) {
+  constructor(data = newData(), rng = Math.random) {
     super();
     this.data = data;
+    this.rng = rng;
   }
 
   changed(type = 'change') { this.dispatchEvent(new Event(type)); }
 
-  get stationDef() { return STATION[this.data.station.level]; }
-  get nextStation() { return STATION[this.data.station.level + 1] ?? null; }
-  get humTotal() { return QUALITY_ORDER.reduce((n, q) => n + this.data.hum[q], 0); }
+  // ---- Lookups ----
+  get lights() { return this.data.placed.filter((p) => p.type === 'light'); }
+  get pots() { return this.data.placed.filter((p) => p.type === 'pot'); }
+  item(id) { return this.data.placed.find((p) => p.id === id); }
+  get can() { return CANS[this.data.can.level]; }
+  get packing() { return PACKING[this.data.packing]; }
+  get budTotal() { return sum(this.data.buds); }
+  get seedTotal() { return sum(this.data.seeds); }
+  get bagTotal() { return Object.values(this.data.bags).reduce((n, b) => n + b.crisp + b.plain, 0); }
+  get ownedPots() { return this.data.pots + this.pots.length; }
+  get ownedLights() { return this.data.lights + this.lights.length; }
   get isNight() {
     const m = this.data.clock.minutes;
     return m >= NIGHT.from || m < NIGHT.to;
   }
 
-  /** Advance game time by real seconds. */
+  /** The grow light a pot is standing under, if any. */
+  lightFor(pot) {
+    return this.lights.find((l) => {
+      const p = toLocal(l, pot.x, pot.z);
+      return Math.abs(p.x) <= LIGHT.width / 2 && Math.abs(p.z) <= LIGHT.depth / 2;
+    }) ?? null;
+  }
+
+  potsUnder(light) { return this.pots.filter((p) => this.lightFor(p) === light); }
+
+  freeSlots(light, ignoreId) {
+    const taken = this.potsUnder(light).filter((p) => p.id !== ignoreId);
+    return LIGHT.slots.map((lx) => toWorld(light, lx, 0))
+      .filter((s) => !taken.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < 0.4));
+  }
+
+  /** Everything the UI needs to know about one pot. */
+  plantInfo(pot) {
+    const lit = !!this.lightFor(pot);
+    const p = pot.plant;
+    if (!p) return { empty: true, lit, need: lit ? null : 'light', status: lit ? 'Empty. Ready for a seed.' : 'Not under a grow light.' };
+    const def = STRAINS[p.strain];
+    const progress = Math.min(1, p.grown / def.seconds);
+    const mature = progress >= 1;
+    let stage = 0;
+    while (stage < STAGES.length - 1 && progress >= STAGES[stage + 1].at) stage++;
+    const need = mature ? 'harvest' : !lit ? 'light' : p.water <= PLANT.thirstyAt ? 'water' : null;
+    const left = Math.ceil(def.seconds - p.grown);
+    const status = {
+      harvest: 'Ready to harvest.',
+      light: 'Needs light. Move it under a grow light.',
+      water: p.water > 0 ? 'Getting thirsty.' : p.watered ? 'Bone dry. Growth has stopped.' : 'Needs its first drink to start growing.',
+    }[need] ?? 'Happy. Leave it alone.';
+    return { empty: false, name: def.name, strain: p.strain, progress, mature, stage, stageName: STAGES[stage].name, water: p.water, lit, need, left, status, perfect: !p.dried };
+  }
+
+  // ---- Time ----
   tick(dt) {
-    const { clock, station } = this.data;
+    const { clock, customers } = this.data;
     clock.minutes += dt * MINUTES_PER_SECOND;
     while (clock.minutes >= DAY) { clock.minutes -= DAY; clock.day++; }
-    if (station.status === 'running') {
-      station.remaining = Math.max(0, station.remaining - dt);
-      if (station.remaining === 0) {
-        station.status = 'ready';
-        this.changed('batch-ready');
-        this.changed();
-      }
+
+    let ripe = 0;
+    for (const pot of this.pots) {
+      const p = pot.plant;
+      if (!p) continue;
+      const total = STRAINS[p.strain].seconds;
+      if (p.grown >= total) continue;
+      // Works for any dt: it can only grow for as long as the water lasts.
+      const wet = Math.min(dt, p.water * PLANT.waterSeconds);
+      if (this.lightFor(pot)) p.grown = Math.min(total, p.grown + wet);
+      p.water = Math.max(0, p.water - dt / PLANT.waterSeconds);
+      if (p.grown >= total) ripe++;
+      else if (p.water === 0 && p.watered) p.dried = true;
     }
-  }
-
-  /** The clerk spots you one jar if you truly have nothing, so you can't get stuck. */
-  get isStuck() {
-    const d = this.data;
-    return d.money < JAR_PRICE && d.jars === 0 && this.humTotal === 0 && d.station.status === 'idle';
-  }
-
-  takePityJar() {
-    if (!this.isStuck) return no('You can afford a jar.');
-    this.data.jars++;
-    this.changed();
-    return ok();
-  }
-
-  buyJars(count) {
-    const cost = count * JAR_PRICE;
-    if (!(Number.isInteger(count) && count > 0)) return no('Bad amount.');
-    if (this.data.money < cost) return no('Not enough cash.');
-    this.data.money -= cost;
-    this.data.jars += count;
-    this.changed();
-    return ok({ cost });
-  }
-
-  /** Jars go in up front. Abandoning the tuning yields Flat, so quality can't be re-rolled. */
-  startBatch() {
-    const { station } = this.data;
-    if (station.status !== 'idle') return no('The machine is busy.');
-    if (this.data.jars < 1) return no('You need empty jars.');
-    const batch = Math.min(this.data.jars, this.stationDef.capacity);
-    this.data.jars -= batch;
-    Object.assign(station, { status: 'tuning', batch, quality: null });
-    this.changed();
-    return ok({ batch });
-  }
-
-  finishTuning(quality) {
-    const { station } = this.data;
-    if (station.status !== 'tuning') return no('Nothing to tune.');
-    Object.assign(station, { status: 'running', quality, remaining: this.stationDef.seconds });
-    this.changed();
-    return ok();
-  }
-
-  collect() {
-    const { station, hum, stats } = this.data;
-    if (station.status !== 'ready') return no('Nothing to collect.');
-    const { batch, quality } = station;
-    hum[quality] += batch;
-    stats.batches++;
-    Object.assign(station, { status: 'idle', batch: 0, quality: null, remaining: 0 });
-    this.changed();
-    return ok({ batch, quality });
-  }
-
-  priceOf(quality) {
-    return Math.round(QUALITY[quality].price * (this.isNight ? NIGHT.bonus : 1));
-  }
-
-  sell(quality, count = this.data.hum[quality]) {
-    const { hum, stats } = this.data;
-    if (!(Number.isInteger(count) && count > 0) || hum[quality] < count) return no('You have none of that.');
-    const earned = count * this.priceOf(quality);
-    hum[quality] -= count;
-    this.data.money += earned;
-    stats.sold += count;
-    stats.earned += earned;
-    this.changed();
-    return ok({ earned, count });
-  }
-
-  sellAll() {
-    let earned = 0;
-    let count = 0;
-    for (const q of QUALITY_ORDER) {
-      const r = this.sell(q);
-      if (r.ok) { earned += r.earned; count += r.count; }
+    for (const c of Object.values(customers)) {
+      if (c.appetite >= DEMAND.appetite) { c.regen = 0; continue; }
+      c.regen += dt;
+      const n = Math.floor(c.regen / DEMAND.regenSeconds);
+      c.regen -= n * DEMAND.regenSeconds;
+      c.appetite = Math.min(DEMAND.appetite, c.appetite + n);
     }
-    return count ? ok({ earned, count }) : no('You have nothing to sell.');
+    if (ripe) { this.changed('ripe'); this.changed(); }
   }
 
-  upgradeStation() {
-    const next = this.nextStation;
-    if (!next) return no('Already maxed out.');
-    if (this.data.station.status !== 'idle') return no('Empty the machine first.');
-    if (this.data.money < next.cost) return no('Not enough cash.');
-    this.data.money -= next.cost;
-    this.data.station.level++;
-    this.changed('upgraded');
-    this.changed();
-    return ok({ name: next.name });
-  }
-
-  /** Skip to the next 4:00 PM. */
+  /** Skip to the next 4:00 PM. Plants only grow until their water runs out. */
   sleep() {
     const { clock } = this.data;
     const skipped = ((SHIFT_START - clock.minutes + DAY - 0.001) % DAY) + 0.001;
@@ -150,17 +146,281 @@ export class GameState extends EventTarget {
     this.changed();
   }
 
-  /** What the player should probably do next. */
-  objective() {
+  // ---- Shop ----
+  /** Everything Pilar sells right now, with live prices and limits. */
+  catalog() {
     const d = this.data;
-    const next = this.nextStation;
-    const st = d.station.status;
-    if (st === 'ready') return { text: 'Collect the finished jars from your condenser.', target: 'station' };
-    if (st === 'idle' && next && d.money >= next.cost) return { text: `You can afford the ${next.name}. Upgrade at your bench.`, target: 'station' };
-    if (this.humTotal > 0) return { text: 'Sell your Hum to Dez at the basketball court.', target: 'dez' };
-    if (st === 'running') return { text: 'The condenser is running. Give it a few seconds.', target: 'station' };
-    if (d.jars > 0) return { text: 'Load empty jars into the condenser in your apartment.', target: 'station' };
-    return { text: 'Buy empty jars from Pilar at Mostly Open.', target: 'pilar' };
+    const nextCan = CANS[d.can.level + 1];
+    const nextPack = PACKING[d.packing + 1];
+    return [
+      ...STRAIN_IDS.map((s) => ({ id: `seed:${s}`, icon: `seed:${s}`, group: 'Seeds', name: `${STRAINS[s].name} seed`, note: `${STRAINS[s].blurb} ${STRAINS[s].seconds}s to grow, $${STRAINS[s].price} a bag.`, price: STRAINS[s].seed, owned: d.seeds[s], many: 3 })),
+      { id: 'pot', icon: 'pot', group: 'Growing', name: 'Planting pot', note: 'Holds one plant. Reusable.', price: POT.price, owned: this.ownedPots, left: POT.max - this.ownedPots },
+      { id: 'light', icon: 'light', group: 'Growing', name: 'Grow light', note: 'Fits three pots underneath.', price: LIGHT.price, owned: this.ownedLights, left: LIGHT.max - this.ownedLights },
+      nextCan ? { id: 'can', icon: `can:${d.can.level + 1}`, group: 'Growing', name: nextCan.name, note: `${nextCan.blurb} Replaces your ${this.can.name}.`, price: nextCan.cost, left: 1 }
+        : { id: 'can', icon: `can:${d.can.level}`, group: 'Growing', name: this.can.name, note: this.can.blurb, price: 0, left: 0 },
+      { id: 'baggies', icon: 'baggies', group: 'Packaging', name: `${BAGGIES.count} empty baggies`, note: 'One bud each.', price: BAGGIES.price, owned: d.baggies, many: 3 },
+      nextPack ? { id: 'packing', icon: 'packing', group: 'Packaging', name: nextPack.name, note: `${nextPack.blurb} Delivered to your bench.`, price: nextPack.cost, left: 1 }
+        : { id: 'packing', icon: 'packing', group: 'Packaging', name: this.packing.name, note: this.packing.blurb, price: 0, left: 0 },
+    ];
+  }
+
+  buy(id, count = 1) {
+    const d = this.data;
+    const item = this.catalog().find((i) => i.id === id);
+    if (!item || !(Number.isInteger(count) && count > 0)) return no('Bad order.');
+    if (item.left !== undefined && item.left < count) return no('That is all you can have.');
+    const cost = item.price * count;
+    if (d.money < cost) return no('Not enough cash.');
+    d.money -= cost;
+    const [kind, strain] = id.split(':');
+    if (kind === 'seed') { d.seeds[strain] += count; d.tried[strain] = true; }
+    if (kind === 'pot') d.pots += count;
+    if (kind === 'light') d.lights += count;
+    if (kind === 'baggies') d.baggies += count * BAGGIES.count;
+    if (kind === 'can') { d.can.level++; d.can.charges = this.can.charges; }
+    if (kind === 'packing') d.packing++;
+    this.changed();
+    return ok({ cost, name: item.name });
+  }
+
+  /** What you need but can't pay for with nothing left to sell. Pilar spots you, so nobody gets stuck. */
+  get handout() {
+    const d = this.data;
+    if (this.bagTotal > 0) return null;
+    if (this.budTotal > 0) return d.baggies === 0 && d.money < BAGGIES.price ? 'baggies' : null;
+    if (this.seedTotal === 0 && !this.pots.some((p) => p.plant) && d.money < STRAINS.porch.seed) return 'seed';
+    return null;
+  }
+
+  takeHandout() {
+    const what = this.handout;
+    if (!what) return no('You can pay.');
+    if (what === 'seed') this.data.seeds.porch++;
+    else this.data.baggies += BAGGIES.count;
+    this.changed();
+    return ok({ what });
+  }
+
+  // ---- Furniture ----
+  place(type, x, z, rot = 0) {
+    const d = this.data;
+    const key = type === 'light' ? 'lights' : 'pots';
+    if (d[key] < 1) return no('You have none to place.');
+    d[key]--;
+    const item = { id: d.nextId++, type, x, z, rot, ...(type === 'pot' && { plant: null }) };
+    d.placed.push(item);
+    this.changed('layout'); this.changed();
+    return ok({ item });
+  }
+
+  /** Moving a light carries the pots under it along. */
+  move(id, x, z, rot = 0) {
+    const item = this.item(id);
+    if (!item) return no('Gone.');
+    const riders = item.type === 'light' ? this.potsUnder(item).map((p) => [p, toLocal(item, p.x, p.z)]) : [];
+    Object.assign(item, { x, z, rot });
+    for (const [p, l] of riders) Object.assign(p, toWorld(item, l.x, l.z));
+    this.changed('layout'); this.changed();
+    return ok();
+  }
+
+  stow(id) {
+    const item = this.item(id);
+    if (!item) return no('Gone.');
+    if (item.plant) return no('Something is growing in it.');
+    if (item.type === 'light' && this.potsUnder(item).length) return no('Move the pots out first.');
+    this.data.placed = this.data.placed.filter((p) => p !== item);
+    this.data[item.type === 'light' ? 'lights' : 'pots']++;
+    this.changed('layout'); this.changed();
+    return ok();
+  }
+
+  // ---- Growing ----
+  plant(potId, strain) {
+    const pot = this.item(potId);
+    if (!pot || pot.type !== 'pot') return no('No pot there.');
+    if (pot.plant) return no('That pot is taken.');
+    if (!this.lightFor(pot)) return no('Put the pot under a grow light first.');
+    if (!(this.data.seeds[strain] > 0)) return no('You have none of those seeds.');
+    this.data.seeds[strain]--;
+    pot.plant = { strain, grown: 0, water: 0, watered: false, dried: false };
+    this.changed();
+    return ok();
+  }
+
+  canWater(potId) {
+    const p = this.item(potId)?.plant;
+    if (!p) return no('Nothing to water.');
+    if (p.grown >= STRAINS[p.strain].seconds) return no('It is done growing.');
+    if (this.data.can.charges < 1) return no('The can is empty. Fill it at the kitchen sink.');
+    if (p.water > PLANT.refuseAbove) return no("It's had plenty. Don't drown it.");
+    return ok();
+  }
+
+  water(potId) {
+    const can = this.canWater(potId);
+    if (!can.ok) return can;
+    const pot = this.item(potId);
+    const light = this.lightFor(pot);
+    const group = this.can.wide && light ? this.potsUnder(light) : [pot];
+    let count = 0;
+    for (const { plant: p } of group) {
+      if (!p || p.grown >= STRAINS[p.strain].seconds) continue;
+      p.water = 1;
+      p.watered = true;
+      count++;
+    }
+    this.data.can.charges--;
+    this.changed();
+    return ok({ count });
+  }
+
+  fillCan() {
+    if (this.data.can.charges >= this.can.charges) return no('The can is already full.');
+    this.data.can.charges = this.can.charges;
+    this.changed();
+    return ok();
+  }
+
+  harvest(potId) {
+    const pot = this.item(potId);
+    const p = pot?.plant;
+    if (!p || p.grown < STRAINS[p.strain].seconds) return no('Not ready yet.');
+    const count = STRAINS[p.strain].yield + (p.dried ? 0 : PLANT.careBonus);
+    this.data.buds[p.strain] += count;
+    this.data.stats.harvested += count;
+    pot.plant = null;
+    this.changed();
+    return ok({ strain: p.strain, count, bonus: !p.dried });
+  }
+
+  // ---- Packaging ----
+  pack(strain, grade) {
+    const d = this.data;
+    if (!GRADES.includes(grade) || !STRAINS[strain]) return no('Bad bag.');
+    const count = Math.min(this.packing.perFill, d.buds[strain], d.baggies);
+    if (count < 1) return no(d.baggies < 1 ? 'Out of baggies.' : 'No buds to pack.');
+    d.buds[strain] -= count;
+    d.baggies -= count;
+    d.bags[strain][grade] += count;
+    d.stats.packed += count;
+    this.changed();
+    return ok({ count });
+  }
+
+  // ---- Selling ----
+  priceOf(strain, grade, craved = false) {
+    return Math.round(STRAINS[strain].price * (grade === 'crisp' ? CRISP_BONUS : 1) * (craved ? DEMAND.cravingBonus : 1) * (this.isNight ? NIGHT.bonus : 1));
+  }
+
+  /** Fill an order with the most valuable bags this customer will take. */
+  bestCart(customerId) {
+    const { craving, appetite } = this.data.customers[customerId];
+    const units = [];
+    for (const s of STRAIN_IDS) for (const g of GRADES) for (let i = 0; i < this.data.bags[s][g]; i++) units.push([s, g]);
+    units.sort((a, b) => (b[0] === craving.strain) - (a[0] === craving.strain) || this.priceOf(...b) - this.priceOf(...a));
+    const cart = perStrain(() => ({ crisp: 0, plain: 0 }));
+    for (const [s, g] of units.slice(0, appetite)) cart[s][g]++;
+    return cart;
+  }
+
+  /** Price a cart. Craved units earn the bonus, crisp ones first. */
+  quote(customerId, cart) {
+    const { craving, appetite } = this.data.customers[customerId];
+    const lines = [];
+    let count = 0;
+    let wanted = craving.left;
+    for (const s of STRAIN_IDS) {
+      for (const g of GRADES) {
+        const n = cart[s]?.[g] ?? 0;
+        if (!Number.isInteger(n) || n < 0 || n > this.data.bags[s][g]) return no('You do not have that.');
+        if (!n) continue;
+        count += n;
+        const hot = s === craving.strain ? Math.min(n, wanted) : 0;
+        wanted -= hot;
+        for (const [qty, craved] of [[hot, true], [n - hot, false]]) {
+          if (!qty) continue;
+          const unit = this.priceOf(s, g, craved);
+          lines.push({ strain: s, grade: g, craved, qty, unit, total: qty * unit });
+        }
+      }
+    }
+    if (count > appetite) return no('They will not take that many.');
+    return ok({ lines, count, total: lines.reduce((n, l) => n + l.total, 0), night: this.isNight });
+  }
+
+  sell(customerId, cart) {
+    const q = this.quote(customerId, cart);
+    if (!q.ok) return q;
+    if (!q.count) return no('Nothing to sell.');
+    const d = this.data;
+    const c = d.customers[customerId];
+    for (const l of q.lines) {
+      d.bags[l.strain][l.grade] -= l.qty;
+      if (l.craved) c.craving.left -= l.qty;
+    }
+    c.appetite -= q.count;
+    d.money += q.total;
+    d.stats.sold += q.count;
+    d.stats.earned += q.total;
+    if (c.craving.left <= 0) c.craving = this.rollCraving(c.craving.strain);
+    this.changed();
+    return ok({ ...q, balance: d.money });
+  }
+
+  /** Someone wants something you've grown, or the next strain up. Rarely the same thing twice. */
+  rollCraving(last) {
+    const next = STRAIN_IDS.find((s) => !this.data.tried[s]);
+    let pool = STRAIN_IDS.filter((s) => this.data.tried[s] || s === next);
+    if (pool.length > 1) pool = pool.filter((s) => s !== last);
+    const strain = pool[Math.floor(this.rng() * pool.length)];
+    return { strain, left: DEMAND.cravingMin + Math.floor(this.rng() * (DEMAND.cravingMax - DEMAND.cravingMin + 1)) };
+  }
+
+  // ---- Guidance ----
+  /** What the player should probably do next. target: a place, a person or `item:<id>`. away: out of the apartment. */
+  objective(away = false) {
+    const d = this.data;
+    const go = (text, target) => ({ text, target });
+    const at = (pot) => `item:${pot.id}`;
+    const pots = this.pots.map((pot) => ({ pot, info: this.plantInfo(pot) }));
+    const needs = (n) => pots.find(({ info }) => !info.empty && info.need === n);
+    const light = this.lights.find((l) => this.freeSlots(l).length);
+
+    const sell = () => {
+      if (!this.bagTotal) return null;
+      const ids = Object.keys(CUSTOMERS).filter((id) => d.customers[id].appetite > 0);
+      const has = (s) => d.bags[s].crisp + d.bags[s].plain > 0;
+      const id = ids.find((i) => has(d.customers[i].craving.strain)) ?? ids[0];
+      return id ? go(`Sell your bags to ${CUSTOMERS[id].name} ${id === 'dez' ? 'at the basketball court' : 'in the park'}.`, id) : null;
+    };
+    const selling = sell();
+    if (away && selling) return selling; // finish the trip before nagging about chores at home
+
+    if (!this.lights.length && d.lights) return go('Press Tab and place your grow light in the apartment.', 'room');
+    const ripe = needs('harvest');
+    if (ripe) return go(`Your ${ripe.info.name} is ready. Harvest it.`, at(ripe.pot));
+    const dry = needs('water');
+    if (dry && d.can.charges < 1) return go('A plant is thirsty and the can is empty. Fill it at the kitchen sink.', 'sink');
+    if (dry) return go(`Water the ${dry.info.name}.`, at(dry.pot));
+    const dark = needs('light');
+    if (dark) return go('A plant is in the dark. Look at it and press F to move it.', at(dark.pot));
+    if (d.pots && light) return go('Press Tab and place a pot under the grow light.', `item:${light.id}`);
+    const empty = pots.find(({ info }) => info.empty && info.lit);
+    if (empty && this.seedTotal) return go('Plant a seed in the empty pot.', at(empty.pot));
+    if (this.budTotal && d.baggies) return go('Pack your buds at the workbench.', 'bench');
+    if (selling) return selling;
+    if (this.budTotal) return go('You need baggies. Pilar sells them at Mostly Open.', 'pilar');
+    if (empty) return go('Buy seeds from Pilar at Mostly Open.', 'pilar');
+    if (d.lights) return go('Press Tab and place your grow light in the apartment.', 'room');
+    const growing = pots.filter(({ info }) => !info.empty);
+    if (growing.length) {
+      const soon = Math.min(...growing.map(({ info }) => info.left));
+      const want = this.catalog().find((i) => ['pot', 'light', 'can', 'packing'].includes(i.id) && i.left > 0 && d.money >= i.price);
+      if (want && soon > 25) return go(`Growing. ${soon}s to go. You can afford a ${want.name} at Mostly Open.`, 'pilar');
+      return go(`Growing nicely. ${soon}s until the next harvest. Keep them watered.`, 'room');
+    }
+    return go('Visit Pilar at Mostly Open for supplies.', 'pilar');
   }
 }
 
