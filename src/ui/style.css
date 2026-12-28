@@ -181,3 +181,8 @@ input[type='range'] { width: 100%; accent-color: var(--brick); }
 .title-block kbd { background: var(--card); color: var(--ink); }
 .fatal { margin: 20vh auto; width: min(460px, 90%); color: var(--card); display: grid; gap: 1rem; }
 @media (prefers-reduced-motion: reduce) { .toast, .paper, .bag.sealed { animation: none; } }
+
+/* Shown until the city model arrives */
+#boot { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; background: #22304a; color: #ffc145; font: 28px Bungee, Impact, sans-serif; }
+#boot p { margin: 0; }
+#boot i { height: 8px; border-radius: 4px; background: linear-gradient(#ffc145, #ffc145) 0 / calc(var(--p, 0) * 100%) 100% no-repeat #3a4a68; }

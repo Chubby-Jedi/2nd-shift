@@ -39,12 +39,29 @@ Then open the address Vite prints, usually http://localhost:5173.
 | `src/config.js` | Every price, timer, strain and upgrade |
 | `src/core/state.js` | The rules, with no graphics code, so they can be tested alone |
 | `src/core/save.js` | Saving, and repairing damaged saves |
-| `src/world/kit.js`, `props.js`, `buildings.js` | Reusable 3D parts |
-| `src/world/city.js`, `apartment.js`, `store.js` | Where those parts go |
+| `blender/` | The scripts that model the city in Blender |
+| `src/world/layout.json` | Where every prop, fence and building stands. Blender and the game's collisions both read it |
+| `src/assets/city.glb` | The finished model, built from the two above |
+| `src/world/model.js` | Loads the model and gives it the game's materials |
+| `src/world/city.js`, `apartment.js`, `store.js` | Collisions, signs, lights and the door |
+| `src/world/kit.js` | Small 3D parts made in code, for people, plants and signs |
 | `src/world/growmodels.js`, `greenhouse.js` | Plant and gear models, and showing what you've placed |
 | `src/entities/` | Player and NPCs |
 | `src/systems/` | Interaction, furniture placement, hands-on animations, packing, conversations |
 | `src/ui/` | HUD and panels |
+
+## Changing the city
+
+The city is modelled by Python scripts that run inside Blender 5.3. You only need this to change how the world looks; the finished model is in the repository.
+
+```bash
+pip install bpy==5.3.1   # Blender as a Python 3.13 package
+npm run build:city
+```
+
+To move something, edit `src/world/layout.json` and rebuild. That moves both the model and what you bump into. Shapes live in `blender/props.py`, `buildings.py`, `interiors.py` and `ground.py`. `npm run build:city -- --fast` bakes rougher shading for quick looks.
+
+The build also writes `blender/out/city.blend`, with every object separate and named, for looking around in Blender. It's a copy: edits made there don't reach the game.
 
 ## Tests
 

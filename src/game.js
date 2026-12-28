@@ -23,7 +23,7 @@ import { STRAINS } from './config.js';
 const AUTOSAVE = 20;
 
 export class Game {
-  constructor(canvas, ui) {
+  constructor(canvas, ui, model) {
     this.settings = loadSettings();
     const saved = loadGame();
     this.state = new GameState(saved ?? undefined);
@@ -36,7 +36,7 @@ export class Game {
 
     this.input = new Input(canvas);
     this.sound = new Sound(this.settings.volume);
-    this.city = buildCity(this.scene);
+    this.city = buildCity(this.scene, model);
     this.sky = new Sky(this.scene, this.city);
     this.scene.add(this.camera); // so held tools can hang off it
     this.icons = renderIcons(this.renderer);
@@ -373,6 +373,10 @@ export class Game {
     this.greenhouse.update(this.mode === 'pause' ? 0 : dt, this.placement.active?.id ?? null, this.actions.current?.shake ?? null);
     const near = Math.min(9, ...this.state.lights.map((l) => Math.hypot(this.player.x - l.x, this.player.z - l.z)));
     this.sound.setHum(this.mode === 'play' ? 1 - near / 9 : 0);
+    this.city.pigeons.update(this.mode === 'pause' ? 0 : dt, this.mode === 'play' ? this.player : { x: 99, z: 99 }, () => this.sound.play('flap'));
+    // Shadows move slowly enough that redrawing them every other frame can't be seen, and it halves their cost.
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = (this.tickTock = !this.tickTock);
     this.renderer.render(this.scene, this.camera);
   }
 

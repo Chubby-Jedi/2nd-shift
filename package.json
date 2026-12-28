@@ -11,7 +11,8 @@
     "test": "node --test tests/unit.test.js",
     "test:world": "node tests/world.mjs",
     "test:e2e": "node tests/e2e.mjs",
-    "test:upgrades": "node tests/upgrades.mjs"
+    "test:upgrades": "node tests/upgrades.mjs",
+    "build:city": "sh blender/build.sh"
   },
   "dependencies": {
     "@fontsource/barlow-semi-condensed": "^6.0.1",
@@ -19,6 +20,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "gltfpack": "^1.3.0",
     "vite": "^8.4.6"
   }
 }

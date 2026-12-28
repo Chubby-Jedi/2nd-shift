@@ -1,0 +1,243 @@
+"""Builds the whole city in Blender, bakes soft shading into it, and exports one GLB for the game.
+
+  python blender/build.py [--fast]     (Python with the `bpy` package, or: blender -b -P blender/build.py)
+"""
+import json, math, os, sys, time
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+import kit
+from kit import obj, at, rng, OBJECTS
+import props, buildings, interiors, ground
+
+FAST = '--fast' in sys.argv
+OUT = os.path.join(HERE, 'out')
+os.makedirs(OUT, exist_ok=True)
+T0 = time.time()
+log = lambda *a: print(f'{time.time() - T0:6.1f}s', *a, flush=True)
+L = json.load(open(os.path.join(HERE, '..', 'src', 'world', 'layout.json')))
+
+
+def height(x, z):
+    return 0 if abs(z) < 4 or 22 < x < 30 else .15
+
+
+ground.ground()
+ground.court_gear()
+indoor = {'gumball', 'wetfloor', 'rack'}
+for i, p in enumerate(L['props']):
+    t = p['type']
+    with obj(f"{t}.{i:03d}", 'shop' if t in indoor else 'auto', cast=t not in indoor):
+        with at(p['x'], height(p['x'], p['z']), p['z'], p.get('turn', 0) * math.pi / 2):
+            props.BUILDERS[t](p, i)
+with obj('Power lines', 'mid', cast=False):
+    props.wires([(p['x'], p['z']) for p in L['props'] if p['type'] == 'pole'])
+for i, f in enumerate(L['fences']):
+    vertical = 'z0' in f
+    with obj(f'fence.{i:02d}'):
+        a, b = (f['z0'], f['z1']) if vertical else (f['x0'], f['x1'])
+        flip = (f['x'] > 0) if vertical else (f['z'] > 0)  # posts on the far side
+        x, z, ry = (f['x'], a if flip else b, -math.pi / 2 if flip else math.pi / 2) if vertical else ((b, f['z'], math.pi) if flip else (a, f['z'], 0))
+        with at(x, .13, z, ry): props.fence(b - a, i, f.get('green', False))
+for i, b in enumerate(L['barriers']):
+    with obj(f'barrier.{i}'):
+        with at(b['x'], 0, b['z'], math.pi / 2 if b.get('vertical') else 0): props.barrier()
+for b in L['buildings']:
+    with obj(b['id']):
+        buildings.building(b)
+        if b.get('escape'): buildings.fire_escape(b['escape'], b['z1'], b['floors'])
+interiors.apartment()
+interiors.store()
+with obj('Skyline', 'sky', cast=False, cut=6):
+    i = 0
+    k = 0
+    while -56 + k * 9.4 <= 56:
+        x = -56 + k * 9.4; k += 1
+        if abs(x - 26) > 7: spots = ((x, -33, 8, 7), (x, 41, 8, 8))
+        else: spots = ((x, -58, 9, 6), (x, 62, 9, 6))
+        for s in spots: buildings.tower(*s, i); i += 1
+    for s in (-1, 1):
+        for z in (-22, -12, 12, 22): buildings.tower(s * 53, z, 8, 8.5, i); i += 1
+        buildings.tower(s * 74, 0, 8, 12, i); i += 1
+# Loose parts the game moves by itself: modelled at the origin
+with obj('part_door', 'part_door', cast=True):
+    kit.box(.53, .01, 0, 1.06, 2.28, .07, '#dda12f', r=.012)
+    for s in (-1, 1):
+        for y, h in ((.2, .62), (.98, .5), (1.62, .5)):
+            for x in (.29, .77): kit.box(x, y, s * .034, .38, h, .02, kit.mul('#dda12f', .82), r=.01); kit.box(x, y + .05, s * .04, .28, h - .1, .022, kit.mul('#dda12f', 1.06), r=.012)
+        kit.lathe(.95, 1.08, s * .035, [(.045, 0), (.04, .012), (.015, .02), (.015, .05), (.045, .07), (.04, .1), (0, .11)], '#f2c14b', n=12, rot=(s * math.pi / 2, 0, 0))
+    kit.ball(.53, 1.55, .045, .022, '#f2c14b', sub=1)
+with obj('part_pigeon', 'part_pigeon', cast=True): props.pigeon()
+
+tris = sum(len(f) - 2 for o in OBJECTS for f in o.faces)
+log(f'{len(OBJECTS)} objects, {tris} triangles before bake')
+if '--stats' in sys.argv:
+    from collections import Counter
+    c = Counter()
+    for o in OBJECTS: c[o.name.split('.')[0]] += sum(len(f) - 2 for f in o.faces)
+    print(c.most_common(40)); raise SystemExit
+
+# ---- Normals: area weighted within smooth areas, so bevels catch light and flats stay flat ----
+def corner_normals(o):
+    vs = o.verts
+    fn, fa = [], []
+    for f in o.faces:
+        n = Vector((0, 0, 0))
+        for i in range(1, len(f) - 1): n += (vs[f[i]] - vs[f[0]]).cross(vs[f[i + 1]] - vs[f[0]])
+        a = n.length
+        fn.append(n / a if a > 1e-12 else Vector((0, 1, 0))); fa.append(a)
+    by = [[] for _ in vs]
+    for i, f in enumerate(o.faces):
+        for v in f: by[v].append(i)
+    out = []
+    for i, f in enumerate(o.faces):
+        if o.flat[i]: out.append([fn[i]] * len(f)); continue
+        c = []
+        for v in f:
+            n = Vector((0, 0, 0))
+            for j in by[v]:
+                if fn[j].dot(fn[i]) > .62 and not o.flat[j]: n += fn[j] * fa[j]
+            c.append(n.normalized() if n.length > 1e-12 else fn[i])
+        out.append(c)
+    return out
+
+NORMALS = [corner_normals(o) for o in OBJECTS]
+log('normals')
+
+# ---- Ambient occlusion: how much sky each corner can see ----
+allv, allp = [], []
+for o in OBJECTS:
+    if o.group.startswith('part'): continue
+    off = len(allv); allv += o.verts; allp += [[off + i for i in f] for f in o.faces]
+TREE = BVHTree.FromPolygons(allv, allp, epsilon=0.0)
+FACADES = {b['id'] for b in L['buildings']}  # short reach: sills and shutters should smudge, not blacken
+RAYS = 10 if FAST else 40
+DIRS = []
+for i in range(RAYS):
+    u = (i + .5) / RAYS; a = i * 2.399963
+    r = math.sqrt(u); DIRS.append((r * math.cos(a), r * math.sin(a), math.sqrt(1 - u)))
+
+def bake(k):
+    o = OBJECTS[k]
+    if o.group == 'sky' or o.group.startswith('part'): return [[1.0] * len(f) for f in o.faces]
+    reach = 1.5 if o.group in ('apt', 'shop') else 1.0 if o.name in FACADES else 2.6
+    seen, out = {}, []
+    def look(p, n):
+        t = n.orthogonal().normalized(); b = n.cross(t); start = p + n * .004; dark = 0
+        for dx, dy, dz in DIRS[::3]:
+            hit = TREE.ray_cast(start, t * dx + b * dy + n * dz, .5)
+            if hit[0] is not None: dark += 1
+        return dark == len(DIRS[::3])
+    for f, ns in zip(o.faces, NORMALS[k]):
+        row = []
+        mid = sum((o.verts[v] for v in f), Vector()) / len(f)
+        if mid.y < -.02 and ns[0].y < -.7 or not (ns[0].y > .5 and (o.group == 'ground' or 'loor' in o.name)) and look(mid, ns[0]) and all(look(o.verts[v].lerp(mid, .12), ns[0]) for v in f):
+            out.append(None); continue  # buried inside something else
+        for v, n in zip(f, ns):
+            p = o.verts[v]
+            d = (mid - p).length  # sample a little in from the corner, so trim touching an edge can't blacken a whole panel
+            if d > 1e-6: p = p.lerp(mid, min(.25, .13 / d))
+            key = (round(p.x, 3), round(p.y, 3), round(p.z, 3), round(n.x, 1), round(n.y, 1), round(n.z, 1))
+            if key not in seen:
+                t = n.orthogonal().normalized(); b = n.cross(t); start = p + n * .015; dark = 0
+                for dx, dy, dz in DIRS:
+                    hit = TREE.ray_cast(start, t * dx + b * dy + n * dz, reach)
+                    if hit[0] is not None: dark += 1 - hit[3] / reach
+                seen[key] = 1 - dark / RAYS
+            row.append(seen[key])
+        out.append(row)
+    return out
+
+import multiprocessing as mp
+order = sorted(range(len(OBJECTS)), key=lambda k: -len(OBJECTS[k].faces))
+pool = mp.get_context('fork').Pool(min(4, os.cpu_count()))
+AO = dict(zip(order, pool.map(bake, order, chunksize=1)))
+pool.close(); pool.join()
+log('ambient occlusion baked,', sum(len(f) - 2 for k, o in enumerate(OBJECTS) for f, a in zip(o.faces, AO[k]) if a), 'visible triangles')
+
+# ---- Into Blender ----
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+MATS = {}
+for name, glow in (('solid', 0), ('foliage', 0), ('glassLit', .6), ('glassDark', 0), ('lamp', 1), ('glow', 1)):
+    m = MATS[name] = bpy.data.materials.new(name)
+    try: m.use_nodes = True
+    except Exception: pass
+    nt = m.node_tree; bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    ca = nt.nodes.new('ShaderNodeVertexColor'); ca.layer_name = 'Color'
+    nt.links.new(ca.outputs['Color'], bsdf.inputs['Base Color'])
+    bsdf.inputs['Roughness'].default_value = .85
+    if glow: nt.links.new(ca.outputs['Color'], bsdf.inputs['Emission Color']); bsdf.inputs['Emission Strength'].default_value = glow
+
+
+def make(name, parts, mats):
+    """parts: [(object index, face indices or None)]"""
+    vs, fs, ns, cs, ms = [], [], [], [], []
+    for k, idx in parts:
+        o = OBJECTS[k]; remap = {}
+        for i in (idx if idx is not None else range(len(o.faces))):
+            if AO[k][i] is None: continue
+            f = []
+            for v in o.faces[i]:
+                if v not in remap: remap[v] = len(vs); p = o.verts[v]; vs.append((p.x, -p.z, p.y))
+                f.append(remap[v])
+            if len(set(f)) < 3: continue
+            fs.append(f); ms.append(mats.index(o.mats[i]))
+            strength = {'glassLit': .25, 'glassDark': .45, 'lamp': 0, 'glow': 0, 'foliage': .5}.get(o.mats[i], .68)
+            for n, a in zip(NORMALS[k][i], AO[k][i]):
+                ns.append((n.x, -n.z, n.y))
+                s = 1 - strength * (1 - a)
+                cs += [o.cols[i][0] * s, o.cols[i][1] * s ** 1.12, o.cols[i][2] * s ** 1.04, 1]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(vs, [], fs)
+    for m in mats: me.materials.append(MATS[m])
+    me.polygons.foreach_set('material_index', ms)
+    me.polygons.foreach_set('use_smooth', [True] * len(fs))
+    col = me.color_attributes.new('Color', 'FLOAT_COLOR', 'CORNER')
+    if len(col.data) == len(cs) // 4: col.data.foreach_set('color', cs)
+    else: raise SystemExit(f'{name}: corner count changed')
+    me.color_attributes.active_color = col
+    me.normals_split_custom_set(ns)
+    return bpy.data.objects.new(name, me)
+
+
+# 1) A tidy .blend to open and edit by hand: one object per thing
+for k, o in enumerate(OBJECTS):
+    if not o.faces: continue
+    cname = {'ground': 'Ground', 'apt': 'Apartment', 'shop': 'Mostly Open', 'sky': 'Skyline', 'mid': 'Street'}.get(o.group, 'Parts' if o.group.startswith('part') else 'Street')
+    c = bpy.data.collections.get(cname) or bpy.data.collections.new(cname)
+    if c.name not in scene.collection.children: scene.collection.children.link(c)
+    c.objects.link(make(o.name, [(k, None)], sorted(set(o.mats))))
+sun = bpy.data.objects.new('Sun', bpy.data.lights.new('Sun', 'SUN')); sun.data.energy = 3; sun.rotation_euler = (.7, .2, .6); scene.collection.objects.link(sun)
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'city.blend'), compress=True)
+log('saved city.blend')
+
+# 2) The game export: merged by neighbourhood and material so it draws fast
+for ob in list(bpy.data.objects): bpy.data.objects.remove(ob)
+
+
+def zone(k):
+    o = OBJECTS[k]
+    if o.group != 'auto': return o.group
+    x = sum(v.x for v in o.verts) / len(o.verts); z = sum(v.z for v in o.verts) / len(o.verts)
+    return 'park' if z > 8 and -30 < x < 19 else 'west' if x < -13 else 'mid' if x < 20 else 'east'
+
+
+bins = {}
+for k, o in enumerate(OBJECTS):
+    if o.group == 'ground':  # split the ground so off-screen parts can be skipped
+        for i, f in enumerate(o.faces):
+            c = o.verts[f[0]]
+            bins.setdefault((f"ground{'W' if c.x < -13 else 'M' if c.x < 19 else 'E'}{'S' if c.z > 8 else 'N'}", False, o.mats[i]), {}).setdefault(k, []).append(i)
+        continue
+    if not o.faces: continue
+    where = zone(k)
+    for i, m in enumerate(o.mats):
+        bins.setdefault((where, o.cast, m), {}).setdefault(k, []).append(i)
+for (z, cast, m), parts in sorted(bins.items()):
+    scene.collection.objects.link(make(f"{z}|{'cast' if cast else 'flat'}|{m}", list(parts.items()), [m]))
+glb = os.path.join(OUT, 'city-raw.glb')
+bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', export_yup=True, export_normals=True, export_texcoords=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_materials='EXPORT', export_animations=False, export_apply=False)
+log(f'{len(bins)} meshes, raw {os.path.getsize(glb) // 1024} kB')

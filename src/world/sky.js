@@ -1,6 +1,7 @@
 // Day/night: sun, moon, sky dome, fog, and everything that lights up after dark.
 import * as THREE from 'three';
 import { materials, Batch } from './kit.js';
+import { wind, skyTint } from './model.js';
 
 // hour, sky top, horizon, key light, key intensity, ambient sky, ambient intensity
 const KEYS = [
@@ -112,6 +113,9 @@ export class Sky {
     for (const l of this.city.lampLights) l.intensity = n * 26;
     this.city.poolMat.opacity = n * 0.32;
     for (const s of this.city.store.signs) s.material.emissiveIntensity = 0.25 + n * 0.75;
+
+    wind.value += dt;
+    skyTint.value.copy(this.c.horizon).lerp(this.c.top, 0.4);
 
     this.dome.position.set(focus.x, 0, focus.z);
     this.clouds.rotation.y += dt * 0.003;

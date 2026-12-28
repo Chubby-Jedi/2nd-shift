@@ -1,0 +1,72 @@
+{
+  "note": "Shared by the Blender build (what you see) and the game (what you bump into). x runs west to east, z north to south, turn is in quarter turns.",
+  "sizes": {
+    "car": [4.25, 1.9], "van": [4.5, 1.95], "hatch": [3.6, 1.85], "tree": [0.45, 0.45], "bench": [1.85, 0.7], "streetlight": [0.3, 0.3],
+    "trash": [0.55, 0.55], "hydrant": [0.35, 0.35], "mailbox": [0.6, 0.55], "dumpster": [2.0, 1.2], "cone": [0.3, 0.3], "pole": [0.35, 0.35],
+    "trafficlight": [0.3, 0.3], "meter": [0.2, 0.2], "newsbox": [0.55, 0.5], "busstop": [3.2, 1.3], "bikerack": [2.0, 0.9], "planter": [1.1, 0.55],
+    "freezer": [1.3, 0.75], "crates": [0.95, 0.65], "pallets": [1.2, 1.0], "bags": [1.0, 0.7], "picnic": [1.9, 1.6], "parksign": [1.8, 0.25],
+    "gumball": [0.45, 0.45], "wetfloor": [0.4, 0.35], "rack": [0.7, 0.45], "rock": [0.8, 0.7], "ballrack": [1.3, 0.5], "bush": null, "pigeonbath": [0.7, 0.7]
+  },
+  "props": [
+    { "type": "car", "x": -36, "z": -2.9, "color": "yellow" },
+    { "type": "hatch", "x": -26, "z": -2.9, "color": "mint" },
+    { "type": "car", "x": -5, "z": -2.9, "color": "red" },
+    { "type": "van", "x": 16, "z": -2.9, "color": "blue" },
+    { "type": "car", "x": -22, "z": 2.9, "turn": 2, "color": "plum" },
+    { "type": "van", "x": -12.5, "z": 2.9, "turn": 2, "color": "cream" },
+    { "type": "hatch", "x": 12, "z": 2.9, "turn": 2, "color": "yellow" },
+    { "type": "hatch", "x": 38, "z": 2.9, "turn": 2, "color": "red" },
+    { "type": "car", "x": 23.1, "z": -15, "turn": 1, "color": "mint" },
+    { "type": "car", "x": 28.9, "z": 17, "turn": 3, "color": "blue" },
+
+    { "type": "streetlight", "x": -31, "z": -4.6, "dir": 1 }, { "type": "streetlight", "x": -11, "z": -4.6, "dir": 1 }, { "type": "streetlight", "x": 13, "z": -4.6, "dir": 1 },
+    { "type": "streetlight", "x": -18, "z": 4.6, "dir": -1 }, { "type": "streetlight", "x": 4, "z": 4.6, "dir": -1 }, { "type": "streetlight", "x": 31, "z": 6, "dir": -1 },
+
+    { "type": "tree", "x": -37, "z": -5, "kind": 1, "s": 0.95, "pit": true }, { "type": "tree", "x": -24, "z": -5, "kind": 0, "s": 0.95, "pit": true },
+    { "type": "tree", "x": 8, "z": -5, "kind": 2, "s": 0.95, "pit": true }, { "type": "tree", "x": 20, "z": -14, "kind": 2, "s": 0.95, "pit": true },
+    { "type": "tree", "x": -37, "z": 5, "kind": 1, "s": 0.95, "pit": true }, { "type": "tree", "x": -26, "z": 5, "kind": 2, "s": 0.95, "pit": true },
+    { "type": "tree", "x": 37, "z": -5, "kind": 1, "s": 0.95, "pit": true }, { "type": "tree", "x": 40, "z": 5, "kind": 1, "s": 0.95, "pit": true },
+    { "type": "tree", "x": 20.2, "z": 14, "kind": 2, "s": 0.95, "pit": true }, { "type": "tree", "x": 32, "z": -15, "kind": 2, "s": 0.95, "pit": true },
+    { "type": "tree", "x": -26, "z": 11, "kind": 0, "s": 1.25 }, { "type": "tree", "x": -22.5, "z": 12, "kind": 2, "s": 1.0 }, { "type": "tree", "x": -14.5, "z": 10, "kind": 0, "s": 1.15 },
+    { "type": "tree", "x": -10.6, "z": 19.5, "kind": 1, "s": 1.2 }, { "type": "tree", "x": -26, "z": 21, "kind": 2, "s": 1.3 }, { "type": "tree", "x": -12, "z": 26, "kind": 0, "s": 1.35 },
+    { "type": "tree", "x": -23, "z": 27.5, "kind": 1, "s": 1.2 }, { "type": "tree", "x": -17, "z": 28, "kind": 0, "s": 1.1 }, { "type": "tree", "x": 16.6, "z": 13, "kind": 2, "s": 1.1 },
+    { "type": "tree", "x": 16.8, "z": 22, "kind": 0, "s": 1.25 }, { "type": "tree", "x": 16.4, "z": 28.5, "kind": 1, "s": 1.0 },
+
+    { "type": "bench", "x": -18.5, "z": 22.4, "turn": 2 }, { "type": "bench", "x": -13, "z": 13.4 }, { "type": "bench", "x": -24, "z": 17.4, "turn": 2 },
+    { "type": "bench", "x": -3, "z": 9 }, { "type": "bench", "x": 12.2, "z": -7.2 },
+
+    { "type": "hydrant", "x": -16.5, "z": -4.75 }, { "type": "mailbox", "x": 7.6, "z": -7.9 },
+    { "type": "trash", "x": -8.9, "z": -7.4 }, { "type": "trash", "x": 1.5, "z": 6.4 }, { "type": "trash", "x": 20, "z": -7 }, { "type": "trash", "x": -16.2, "z": 13.4 },
+    { "type": "dumpster", "x": -11, "z": -15.4 }, { "type": "pallets", "x": -12.9, "z": -12.2 }, { "type": "bags", "x": -9.0, "z": -13.6 },
+    { "type": "cone", "x": 19.5, "z": -27 }, { "type": "cone", "x": 27, "z": 27.5 }, { "type": "cone", "x": 24.5, "z": -26.5 }, { "type": "cone", "x": 43, "z": -1 }, { "type": "cone", "x": -43, "z": 1.5 },
+
+    { "type": "pole", "x": -40, "z": 7.5 }, { "type": "pole", "x": -15, "z": 7.6 }, { "type": "pole", "x": 20.6, "z": 7.4 }, { "type": "pole", "x": 41.5, "z": 7.4 },
+    { "type": "trafficlight", "x": 21.3, "z": -4.7, "dir": 1 }, { "type": "trafficlight", "x": 30.7, "z": 4.7, "dir": -1 },
+    { "type": "meter", "x": -28.6, "z": -4.45 }, { "type": "meter", "x": -7.8, "z": -4.45 }, { "type": "meter", "x": 18.8, "z": -4.45 }, { "type": "meter", "x": -9.8, "z": 4.45 }, { "type": "meter", "x": 9.6, "z": 4.45 },
+    { "type": "newsbox", "x": 8.4, "z": -7.75, "color": "red" }, { "type": "newsbox", "x": 9.1, "z": -7.75, "color": "yellow" },
+    { "type": "busstop", "x": 9.8, "z": 7.0, "turn": 2 },
+    { "type": "bikerack", "x": -23.3, "z": 7.0 },
+    { "type": "planter", "x": -23.6, "z": -7.5 }, { "type": "planter", "x": 36, "z": -7.5 }, { "type": "planter", "x": -41, "z": -7.5 }, { "type": "planter", "x": 41.5, "z": -7.5 },
+    { "type": "freezer", "x": 4.6, "z": -7.4 }, { "type": "crates", "x": -6.6, "z": -7.45 },
+    { "type": "picnic", "x": -22.6, "z": 24.2 }, { "type": "parksign", "x": -20.9, "z": 8.12 }, { "type": "pigeonbath", "x": -14.2, "z": 19.8 },
+    { "type": "rock", "x": -27.4, "z": 26.5 }, { "type": "rock", "x": -10.2, "z": 23.6 }, { "type": "ballrack", "x": 10.5, "z": 27.3 },
+    { "type": "bush", "x": -28, "z": 14 }, { "type": "bush", "x": -27.8, "z": 24.5 }, { "type": "bush", "x": -20.3, "z": 9.2 }, { "type": "bush", "x": -16.7, "z": 9.2 }, { "type": "bush", "x": 15.4, "z": 9.5 }, { "type": "bush", "x": -9.4, "z": 23.4 }, { "type": "bush", "x": 18, "z": 17.5 }, { "type": "bush", "x": -14.8, "z": 23.5 }, { "type": "bush", "x": 17.8, "z": 25.6 }, { "type": "bush", "x": -9.2, "z": 29.4 },
+    { "type": "gumball", "x": 1.0, "z": -8.75 }, { "type": "wetfloor", "x": -1.3, "z": -15.9 }, { "type": "rack", "x": 4.2, "z": -8.75 }
+  ],
+  "fences": [
+    { "x0": -32, "x1": -28, "z": -9 }, { "x0": 6, "x1": 10, "z": -9 }, { "x0": -14, "x1": -8, "z": -17.5 }, { "x0": -32, "x1": -29, "z": 8.5 },
+    { "z0": 8.5, "z1": 31, "x": -29, "green": true }, { "x0": -29, "x1": 19.3, "z": 31, "green": true }, { "z0": -30, "z1": -19, "x": 19 }, { "z0": -30, "z1": -19, "x": 33 }, { "z0": 19, "z1": 31, "x": 33 },
+    { "z0": -8.2, "z1": -3.8, "x": -45.5 }, { "z0": 3.8, "z1": 8.2, "x": -45.5 }, { "z0": -8.2, "z1": -3.8, "x": 45.5 }, { "z0": 3.8, "z1": 8.2, "x": 45.5 },
+    { "x0": -45.6, "x1": -44, "z": -8.2 }, { "x0": 45, "x1": 45.6, "z": -8.2 }, { "x0": -45.6, "x1": -44, "z": 8.2 }, { "x0": 45, "x1": 45.6, "z": 8.2 },
+    { "x0": 18.9, "x1": 22.1, "z": -29.5 }, { "x0": 29.9, "x1": 33.1, "z": -29.5 }, { "x0": 18.9, "x1": 22.1, "z": 30.5 }, { "x0": 29.9, "x1": 33.1, "z": 30.5 }
+  ],
+  "barriers": [ { "x": -45.5, "z": 0, "vertical": true }, { "x": 45.5, "z": 0, "vertical": true }, { "x": 26, "z": -29.5 }, { "x": 26, "z": 30.5 } ],
+  "buildings": [
+    { "id": "Dunmore", "x0": -28, "x1": -14, "z0": -18, "z1": -8, "floors": 4, "from": 1, "color": "#c9614c", "front": 1, "style": "brick", "roof": "tank", "shutters": null, "escape": -25.4 },
+    { "id": "Marigold", "x0": -44, "x1": -32, "z0": -19, "z1": -8, "floors": 3, "color": "#e3ae4a", "front": 1, "style": "siding", "door": "#35607a", "roof": "vents", "shutters": "#35607a" },
+    { "id": "Bluebell", "x0": 10, "x1": 19, "z0": -19, "z1": -8, "floors": 3, "color": "#7898cc", "front": 1, "style": "siding", "door": "#c4483c", "roof": "hut", "shutters": "#fff4e2" },
+    { "id": "Rosewood", "x0": 33, "x1": 45, "z0": -19, "z1": -8, "floors": 5, "color": "#bd7f9c", "front": 1, "style": "brick", "door": "#3f8f8b", "roof": "tank", "shutters": null },
+    { "id": "Fernside", "x0": -44, "x1": -32, "z0": 8, "z1": 19, "floors": 4, "color": "#74a98c", "front": -1, "style": "brick", "door": "#8a5a9e", "roof": "tank", "shutters": "#3c5f4d" },
+    { "id": "Tangerine", "x0": 33, "x1": 45, "z0": 8, "z1": 19, "floors": 3, "color": "#dd895c", "front": -1, "style": "stucco", "door": "#35607a", "roof": "vents", "shutters": "#8a4632" }
+  ]
+}
