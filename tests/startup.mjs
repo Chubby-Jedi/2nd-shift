@@ -62,7 +62,12 @@ assert.deepEqual([kept.s.sensitivity, kept.s.weather, kept.p, kept.lines], [1.7,
 // A save but no settings means they've been on High all along
 const save = await page.evaluate(() => { const g = window.__game; g.save(); return localStorage.getItem('2nd-shift/save'); });
 await open(null, save);
-assert.equal(await preset(), 'high');
+assert.equal(await preset(), 'basic', 'but not without a graphics card');
+await open({ quality: 'auto', auto: 'medium', volume: 0 });
+assert.equal(await preset(), 'basic', 'nor does an old Medium win');
+// From here on, pretend there is a card
+const card = (auto) => page.evaluate((auto) => { const g = window.__game; g.gpu = 'Test card'; Object.assign(g.settings, { auto, autoFor: g.gpu }); g.applyQuality(); }, auto);
+await card('high');
 
 // The safety net. Slow frames are faked by feeding them in
 const crawl = (ms, n) => page.evaluate(([ms, n]) => { const g = window.__game; g.mode = 'play'; for (let i = 0; i < n; i++) { g.meter.gap = ms; const end = g.meter.end; g.meter.end = () => {}; g.watchSpeed(performance.now(), false); g.meter.end = end; } g.mode = 'title'; return [g.gfx.name, g.settings.quality, g.settings.auto]; }, [ms, n]);
@@ -70,10 +75,22 @@ await page.evaluate(() => window.__game.renderer.setAnimationLoop(null));
 assert.deepEqual(await crawl(16, 900), ['high', 'auto', 'high'], '60 FPS leaves it alone');
 assert.deepEqual(await crawl(50, 200), ['medium', 'auto', 'medium'], '20 FPS steps down once and remembers');
 await open({ quality: 'high', volume: 0 });
-await page.evaluate(() => window.__game.renderer.setAnimationLoop(null));
+await page.evaluate(() => { window.__game.gpu = 'Test card'; window.__game.renderer.setAnimationLoop(null); });
 assert.deepEqual(await crawl(50, 400), ['high', 'high', null], 'a preset you picked only gets a hint when slow');
-assert.deepEqual(await crawl(400, 25), ['medium', 'high', null], "at 2 FPS it's overruled for this visit, and your setting stays saved");
+assert.deepEqual(await crawl(400, 14), ['low', 'high', null], "at 2 FPS it's overruled for this visit, and your setting stays saved");
 assert.equal((await settings())?.quality, 'high');
+
+// Without a card: straight to the bottom, then fewer pixels, then it says why
+await open({ quality: 'medium', volume: 0 });
+await page.evaluate(() => window.__game.renderer.setAnimationLoop(null));
+const wide = () => page.evaluate(() => window.__game.renderer.domElement.width);
+assert.equal((await crawl(400, 15))[0], 'basic');
+const w0 = await wide();
+await crawl(60, 160);
+const w1 = await wide();
+await crawl(60, 400);
+assert.ok(w1 < w0 && await wide() < w1 && await wide() > 400, `${w0}, ${w1}, ${await wide()} pixels wide`);
+assert.ok(await page.locator('text=as fast as it gets').count());
 
 // Losing the graphics card
 await open({ quality: 'low', volume: 0 });

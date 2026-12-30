@@ -7,7 +7,7 @@ import { Colliders } from '../src/world/collision.js';
 import { breeze, boosts, shelfAtBench } from '../src/core/layout.js';
 import { STRAINS, PLANT, CANS, DEMAND, STAGES, GEAR } from '../src/config.js';
 
-import { detect, resolve, below, Governor, PRESETS } from '../src/render/quality.js';
+import { detect, resolve, below, rescue, trimmed, Governor, PRESETS } from '../src/render/quality.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -426,7 +426,18 @@ test('graphics presets: detection, choices, overrides', () => {
   assert.equal(detect('ANGLE (Intel, Intel(R) HD Graphics 520 Direct3D11)'), 'low');
   for (const name of ['ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11)', 'Apple M2', 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics)', '', undefined]) assert.equal(detect(name), 'medium', String(name));
   assert.deepEqual([resolve({ quality: 'ultra' }, 'SwiftShader').name, resolve({ quality: 'ultra' }).picked], ['ultra', true], 'a choice beats detection');
-  assert.deepEqual([resolve({ quality: 'auto', auto: 'low' }).name, resolve({ quality: 'auto', auto: 'low' }).picked], ['low', false], 'what it learned beats detection');
+  const learned = (auto, autoFor, gpu) => resolve({ quality: 'auto', auto, autoFor }, gpu).name;
+  assert.equal(learned('low', 'GeForce', 'GeForce'), 'low', 'what it learned beats detection');
+  assert.equal(resolve({ quality: 'auto', auto: 'low', autoFor: 'GeForce' }, 'GeForce').picked, false);
+  assert.equal(learned('basic', 'SwiftShader', 'GeForce'), 'medium', 'turning the graphics card on starts over');
+  assert.equal(learned('high', null, 'GeForce'), 'high', 'players from before presets');
+  for (const a of ['medium', 'high']) assert.equal(learned(a, null, 'SwiftShader'), 'basic', 'nothing learned earlier outranks having no graphics card');
+  assert.deepEqual([rescue('medium', 'SwiftShader'), rescue('ultra', 'GeForce'), rescue('low', 'GeForce'), rescue('basic', 'GeForce')], ['basic', 'medium', 'basic', null]);
+  const basic = resolve({}, 'SwiftShader');
+  assert.equal(trimmed(basic, 1280, 720, 0, 'SwiftShader'), 0.5, 'a small window keeps its sharpness');
+  const k = trimmed(basic, 1920, 1080, 0, 'SwiftShader');
+  assert.ok(Math.abs(1920 * 1080 * k * k - 250000) < 1 && trimmed(basic, 1920, 1080, 2, 'SwiftShader') < k, 'a big one gets as many pixels as a small one');
+  assert.equal(trimmed(basic, 1920, 1080, 0, 'GeForce'), 0.5);
   assert.equal(resolve({ quality: 'constructor', auto: 'toString' }).name, 'medium', 'junk settings');
   assert.deepEqual([resolve({ quality: 'low', gfx: { shadows: 9 } }).shadows, below('medium'), below('basic')], [3, 'low', null]);
   assert.ok(Object.values(PRESETS).every((p) => p.cap && p.lamps && p.far));

@@ -173,9 +173,17 @@ export class Panels {
       el('h1', {}, el('span', {}, '2nd'), ' Shift'),
       el('p', {}, 'Small apartment, big electric bill. Grow it, bag it, sell it, buy another light.'),
       el('div.stack', {}, hasSave && el('button.primary', { onclick: () => g.play() }, `Continue, day ${g.state.data.clock.day}`), fresh, el('button', { onclick: () => this.graphics() }, 'Graphics')),
-      noCard(g.gpu) && el('p.warn', { role: 'note' }, el('b', {}, "Your browser isn't using your graphics card."), ' It will run slowly. Turn on hardware (or graphics) acceleration in the browser\'s system settings, then restart it.'),
+      this.noCard(),
       this.controls()), {});
     if (!hasSave) fresh.classList.add('primary');
+  }
+
+  /** Shown on the title and the pause menu while the browser is drawing with the processor. */
+  noCard() {
+    if (!noCard(this.game.gpu)) return null;
+    return el('p.warn', { role: 'note' }, el('b', {}, "Your browser isn't using your graphics card."), /firefox/i.test(navigator.userAgent)
+      ? ' That makes the game slow. In Firefox: Settings, General, Performance, tick "Use hardware acceleration when available", then restart Firefox.'
+      : ' That makes the game slow. In Chrome or Edge: Settings, System, turn on "Use graphics acceleration when available", then relaunch.');
   }
 
   pause() {
@@ -185,6 +193,7 @@ export class Panels {
     const save = el('button', { onclick: () => { save.textContent = g.save() ? 'Saved' : 'This browser blocked saving'; } }, 'Save game');
     this.show('pause', el('section.card', { role: 'dialog', ariaLabel: 'Paused' },
       el('header', {}, el('h2', {}, 'On break')),
+      this.noCard(),
       el('div.stack', {}, el('button.primary', { onclick: () => g.play() }, 'Resume'), save, el('button', { onclick: () => this.graphics() }, 'Graphics'), el('button', { onclick: () => g.toTitle() }, 'Save and quit to title')),
       slider('Mouse speed', 'sensitivity', 0.2, 3, 0.1), slider('Volume', 'volume', 0, 1, 0.05),
       el('label.set', {}, el('span', {}, 'Minigames'), el('span.check', {}, el('input', { type: 'checkbox', checked: !!s.easy, onchange: (e) => g.setSetting('easy', e.target.checked) }), 'No timing, easier aiming')), this.controls()), {});
