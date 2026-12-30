@@ -83,7 +83,7 @@ def blade(side):
     """Half a pair of scissors, turning about the screw at the origin. The fingers sit in the loops, toward +z."""
     s = side
     red = '#e2574c' if s > 0 else '#c9483e'
-    extrude([(-.004, 0), (.006 * s + .001, .010), (.0085 * s, .050), (0, .128), (-.0085 * s, .045), (-.007 * s, 0)], .0045, '#dfe7ea', x=s * .0024, y=0, z=0, rot=(-math.pi / 2, 0, math.pi / 2))
+    extrude([(-.004, 0), (.006 * s + .001, .010), (.0085 * s, .050), (0, .128), (-.0085 * s, .045), (-.007 * s, 0)], .0045, '#dfe7ea', x=s * .0024, y=0, z=0, rot=(0, -math.pi / 2, math.pi / 2))
     tube([(s * .0024, 0, .004), (s * .0024, -s * .010, .028), (s * .0024, -s * .020, .046)], .0065, red, n=8)
     ring(s * .0024, -s * .034, .066, .0205, .0062, red, n=18, m=8, rot=(0, 0, math.pi / 2))
     if s > 0: lathe(.004, 0, 0, [(.0085, 0), (.0085, .003), (0, .005)], '#f2c14b', n=12, rot=(0, 0, -math.pi / 2))

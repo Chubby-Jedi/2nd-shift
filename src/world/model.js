@@ -1,10 +1,12 @@
 // Loads the city modelled in Blender (see blender/) and dresses it in the game's materials.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { bedsideFace } from './details.js';
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import cityUrl from '../assets/city.glb?url';
 import liteUrl from '../assets/city-lite.glb?url';
+import seamsUrl from '../assets/city-seams.glb?url'; // lines between paving slabs, for the light version
 import dezUrl from '../assets/dez.glb?url';
 import pilarUrl from '../assets/pilar.glb?url';
 import vernUrl from '../assets/vern.glb?url';
@@ -84,6 +86,7 @@ export function furnitureShapes(parts) {
       }
       g.add(o);
     }
+    if (type === 'nightstand') g.add(bedsideFace());
     if (type === 'fan') {
       const blades = new THREE.Group();
       blades.name = 'blades';
@@ -108,11 +111,11 @@ function lighter(geo) {
 }
 
 export async function loadCity(onProgress) {
-  const [gltf, small, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(liteUrl), read(dezUrl), read(pilarUrl), read(vernUrl)]);
+  const [gltf, small, seams, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(liteUrl), read(seamsUrl), read(dezUrl), read(pilarUrl), read(vernUrl)]);
   const city = new THREE.Group();
   city.userData.blocks = true;
   const parts = {};
-  for (const [o, lite] of [...meshesIn(gltf).map((o) => [o, false]), ...meshesIn(small).map((o) => [o, true])]) {
+  for (const [o, lite] of [...meshesIn(gltf).map((o) => [o, false]), ...[...meshesIn(small), ...meshesIn(seams)].map((o) => [o, true])]) {
     const name = nameOf(o);
     const [zone, cast, look] = name.split('|');
     const bright = look === 'lamp' || look === 'glow'; // tiny and easy to spot: always the full version

@@ -5,6 +5,7 @@ import { model, plantMesh, lightParts, potParts, packingParts, baggieParts, bagP
 import { STRAIN_IDS } from '../config.js';
 import { ITEMS, realSize } from '../core/grid.js';
 import { boosts } from '../core/layout.js';
+import { beamMaterial, poolMaterial } from './details.js';
 
 const DRY = new THREE.Color('#9c7550');
 const WET = new THREE.Color('#4d3223');
@@ -36,7 +37,14 @@ export class Greenhouse {
       light: badge((g) => { g.beginPath(); g.arc(64, 56, 21, 0, 7); g.fill(); g.fillRect(54, 74, 20, 18); g.lineWidth = 8; g.beginPath(); g.moveTo(34, 94); g.lineTo(94, 34); g.stroke(); }, '#5c5f78'),
       harvest: badge((g) => { g.lineWidth = 13; g.beginPath(); g.moveTo(38, 66); g.lineTo(57, 85); g.lineTo(92, 44); g.stroke(); }, '#2f9a5a'),
     };
-    this.beamMat = new THREE.MeshBasicMaterial({ color: '#ff9fdc', transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    this.beamMat = beamMaterial();
+    this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 20, 1).translate(0, 0.5, 0);
+    this.poolMat = poolMaterial();
+    this.poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    this.wireMat = new THREE.LineBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.8, toneMapped: false, fog: false });
+    this.wireGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.66, 0.1, 0.42)).translate(0, 1.51, 0);
+    this.bare = null; // id of the pot whose buds are being picked by hand
+    this.openTop = false; // building view: hoods become outlines, so you can see what's under them
     // One real light, parked over the first grow station. Extra stations glow without costing extra.
     this.lamp = new THREE.PointLight('#ff9fdc', 0, 5, 1.6);
     scene.add(this.lamp);
@@ -63,14 +71,19 @@ export class Greenhouse {
       group.position.set(it.x, floor + (lit ? TRAY : 0), it.z);
       group.rotation.y = (it.rot * Math.PI) / 2;
       if (it.type === 'light') {
-        group.add((v.solid = model(lightParts)));
-        const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.86, 1.36, 4, 1, true), this.beamMat);
-        beam.rotation.y = Math.PI / 4;
-        const wrap = new THREE.Group();
-        wrap.add(beam);
-        wrap.scale.set(1.45, 1, 0.55);
-        wrap.position.y = 0.77;
-        group.add(wrap);
+        group.add((v.solid = model(lightParts, 'base')), (v.top = model(lightParts, 'top')));
+        const beam = new THREE.Mesh(this.beamGeo, this.beamMat);
+        beam.scale.set(0.98, 1.36, 0.46);
+        beam.position.y = 0.09;
+        const pool = new THREE.Mesh(this.poolGeo, this.poolMat);
+        pool.scale.set(1.9, 1, 0.95);
+        pool.position.y = 0.098;
+        v.glow = new THREE.Group();
+        v.glow.name = 'effects';
+        v.glow.add(beam, pool);
+        v.outline = new THREE.LineSegments(this.wireGeo, this.wireMat);
+        v.outline.visible = false;
+        group.add(v.glow, v.outline);
         v.collider = this.colliders.addAt(it.x, it.z, ...realSize('light', it.rot));
       } else if (it.type !== 'pot') {
         group.add(this.shapes[it.type](it.rot % 2 === 1));
@@ -120,24 +133,28 @@ export class Greenhouse {
     }));
   }
 
-  /** hidden: id of an item currently being carried. shake: { id, amount } while harvesting. */
-  update(dt, hidden = null, shake = null) {
+  /** hidden: id of an item currently being carried. busy: the pot being worked on. */
+  update(dt, hidden = null, busy = null) {
+    this.busy = busy;
     this.time += dt;
     this.updateBench();
     for (const v of this.views.values()) if (v.blades) v.blades.rotation.z -= dt * 16;
-    this.beamMat.opacity = 0.1 + Math.sin(this.time * 1.7) * 0.015;
+    this.beamMat.uniforms.power.value = 1 + Math.sin(this.time * 1.7) * 0.08;
     const carried = hidden && this.state.item(hidden);
     const riders = carried?.type === 'light' ? this.state.potsUnder(carried).map((p) => p.id) : [];
     for (const [id, v] of this.views) {
       v.group.visible = id !== hidden && !riders.includes(id);
+      if (v.top) { v.top.visible = v.glow.visible = !this.openTop; v.outline.visible = this.openTop; }
       if (v.it.type !== 'pot') continue;
       const info = this.state.plantInfo(v.it);
-      const key = info.empty ? '' : `${info.strain}${info.stage}`;
+      const picking = this.bare === id && info.mature;
+      const key = info.empty ? '' : `${info.strain}${info.stage}${picking}`;
       if (key !== v.key) {
+        const same = v.key.replace(/true|false/, '') === key.replace(/true|false/, '');
         v.key = key;
         v.holder.clear();
-        v.plant = info.empty ? null : plantMesh(info.strain, info.stage, v.mat);
-        if (v.plant) { v.holder.add(v.plant); v.pop = v.fresh ? 1 : 0; }
+        v.plant = info.empty ? null : plantMesh(info.strain, info.stage, v.mat, picking);
+        if (v.plant) { v.holder.add(v.plant); v.pop = v.fresh && !same ? 1 : 0; }
       }
       v.fresh = true; // stages reached while watching get a little pop
       const thirst = info.empty || info.mature ? 0 : THREE.MathUtils.clamp(1 - info.water / 0.3, 0, 1);
@@ -147,11 +164,11 @@ export class Greenhouse {
         v.pop = Math.max(0, (v.pop ?? 0) - dt * 2);
         const grow = 0.86 + info.progress * 0.16 + Math.sin(v.pop * Math.PI) * 0.16;
         v.plant.scale.set(grow * (1 + thirst * 0.05), grow * (1 - thirst * 0.22), grow * (1 + thirst * 0.05));
-        const wob = shake?.id === id ? Math.sin(this.time * 38) * 0.13 * shake.amount : Math.sin(this.time * (v.airy ? 7 : 1.3) + v.it.x * 5) * (v.airy ? 0.045 : 0.018);
+        const wob = Math.sin(this.time * (v.airy ? 7 : 1.3) + v.it.x * 5) * (v.airy ? 0.045 : 0.018);
         v.plant.rotation.set(wob * 0.6, id * 1.3, wob + thirst * 0.13);
       }
       const need = info.empty ? null : info.need;
-      v.badge.visible = !!need && shake?.id !== id;
+      v.badge.visible = !!need && this.busy !== id;
       if (need) {
         v.badge.material = this.badges[need];
         v.badge.position.y = POT_TOP + [0.3, 0.42, 0.62, 0.85, 0.98, 1.08][info.stage] + Math.sin(this.time * 3 + id) * 0.025;

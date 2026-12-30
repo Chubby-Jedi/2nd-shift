@@ -1,11 +1,12 @@
 import { newData, startingItems, toWorld, GameState } from './state.js';
+import { readBar, settle } from './hotbar.js';
 import { readOrders } from './orders.js';
 import { FURNITURE, isItem, planOf, footprint, centre, snap, problem, nearest } from './grid.js';
 import { STRAINS, STRAIN_IDS, CANS, PACKING, LIGHT, POT, DEMAND, GEAR } from '../config.js';
 
 const KEY = '2nd-shift/save';
 const SETTINGS_KEY = '2nd-shift/settings';
-const SETTINGS = { sensitivity: 1, volume: 0.6, quality: 'auto', auto: null, gfx: {}, weather: 'auto', scenery: false, fps: false, limit: 0 };
+const SETTINGS = { sensitivity: 1, volume: 0.6, quality: 'auto', auto: null, gfx: {}, weather: 'auto', scenery: false, fps: false, limit: 0, easy: false };
 
 const count = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : fallback);
 const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
@@ -28,6 +29,7 @@ function migrateV1(raw) {
     + inMachine + [0, 70, 250][Math.min(2, count(st.level))]);
   common(raw, d);
   d.migrated = true;
+  readBar(null, d);
   return d;
 }
 
@@ -120,6 +122,7 @@ function layOut(home, list, version, room, d) {
 
 /** The saved form: grid squares instead of metres, so a building can move or be remodelled without breaking saves. */
 export function pack(data) {
+  settle(data);
   const state = new GameState(data);
   const properties = {};
   for (const [home, { placed }] of Object.entries(data.properties)) {
@@ -171,6 +174,7 @@ export function sanitize(raw) {
   // Never hand back a game with nothing to grow in.
   if (room.light === LIGHT.max && !d.lights) d.lights = 1;
   if (room.pot === POT.max && !d.pots) d.pots = 1;
+  readBar(raw.bar, d);
 
   for (const [id, c] of Object.entries(d.customers)) {
     const r = raw.customers?.[id];

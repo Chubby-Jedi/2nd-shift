@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Core gameplay, inventory and polish
+- Hotbar: ten slots on 1 to 0, with the wheel and the mouse. What you pick is in your hands. Drag to rearrange, drop on the same thing to combine, right-click to split. Anything without a slot is listed under Tab, Character. Old saves are sorted into slots by themselves.
+- Phone moved from P to Tab: Messages, Journal, Products, Contacts, Map, Deliveries. Dealers says Coming Soon. The Character page has a locked backpack slot that holds nothing.
+- Watering, filling and harvesting are done by hand up close, with real hands on real tools. Stop with Q or Esc and nothing is lost.
+- Packing is a round of stamping tokens to a beat, with ratings and combos. Untimed option in the pause menu and at the bench.
+- Corner brackets show exactly what E or F would act on. Everything has a hitbox its own size now.
+- The grow light is a soft glow instead of a pink rectangle, overhead wires don't break up, and the clocks tell the time.
+- Building view: light hoods turn into outlines, free tray slots are ringed, squares you can't use are striped.
+- Far less is drawn: nothing outside while you're indoors except through windows, a light version of the city for distance, and simpler lighting without a graphics card.
+- The title says so when the browser isn't using the graphics card.
+
+### Fixed
+- A plant could say "Leave it alone" while offering to be watered.
+- Journal and next-up steps count things you did early or out of order.
+- A pot standing in the dark is pointed out.
+
 ### Phone orders and deliveries (stage A of the roadmap)
 - Phone on P: messages, a map of the block, and the people who have your number.
 - Five customers behind five front doors: Nadine, Boyd, Odette, Kip and Skip, and Unit 5C. Each has their own tastes, order sizes, prices and opinions. Odette and 5C only take Crisp bags.

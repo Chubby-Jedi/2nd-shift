@@ -324,5 +324,11 @@ for k in keep:
 for (z, cast, m), parts in sorted(bins.items()):
     scene.collection.objects.link(make(f"{z}|{'cast' if cast else 'flat'}|{m}", list(parts.items()), [m]))
 glb = os.path.join(OUT, f'{OUTNAME}-raw.glb')
-bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', export_yup=True, export_normals=True, export_texcoords=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_materials='EXPORT', export_animations=False, export_apply=False)
+def export(path, only):
+    for o in scene.objects: o.select_set(only(o.name))
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_yup=True, export_normals=True, export_texcoords=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_materials='EXPORT', export_animations=False, export_apply=False)
+
+
+export(glb, lambda n: not n.startswith('seams'))
+if LITE: export(os.path.join(OUT, 'city-seams-raw.glb'), lambda n: n.startswith('seams'))
 log(f'{len(bins)} meshes, raw {os.path.getsize(glb) // 1024} kB')

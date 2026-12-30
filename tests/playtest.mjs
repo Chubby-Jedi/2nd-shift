@@ -1,15 +1,15 @@
-// Ten minutes of actual play: real key presses and mouse, several full days of business, with the books checked at the end.
+// Fifteen minutes of actual play: real key presses and mouse, several full days of business, with the books checked at the end.
 // Its browser profile is thrown away afterwards, so it never touches a real save.
 //   node tests/playtest.mjs [minutes] [folder for pictures]     SITE=http://... to play a finished build
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { makeBot } from './bot.mjs';
 
-const minutes = Number(process.argv[2] ?? 10);
+const minutes = Number(process.argv[2] ?? 15);
 const shots = process.argv[3];
 if (shots) mkdirSync(shots, { recursive: true });
 const bot = await makeBot(5231);
-const { page, kb, G, data, log, walk, creep, use, choose, frames, until, idle, go, putDown, tend, packAll, sellTo, errors, close } = bot;
+const { page, kb, G, data, log, walk, creep, use, choose, frames, until, idle, go, putDown, carry, work, tend, packAll, sellTo, errors, close } = bot;
 const began = Date.now();
 const left = () => minutes * 60000 - (Date.now() - began);
 const SPOT = [-22.5, -11.9];
@@ -33,7 +33,7 @@ const during = async (name, fn) => {
 const slots = () => G(() => { const s = window.__game.state; return s.lights.flatMap((l) => s.freeSlots(l)); });
 const placePots = async () => {
   while ((await data()).pots && (await slots()).length) {
-    if (!(await G(() => window.__game.placement.active))) { await kb.press('Tab'); await page.locator('.slot', { hasText: 'in use' }).last().getByRole('button').click(); await frames(); }
+    if (!(await G(() => window.__game.placement.active))) await carry('pot', -22.4, -12.4);
     await putDown(...Object.values((await slots())[0]));
   }
   if (await G(() => window.__game.placement.active)) await kb.press('KeyQ');
@@ -110,8 +110,9 @@ const DOORS = { nadine: [[-36.5, -6.3]], boyd: [[-32.8, -6.2], [-32.8, 6], [-39.
 const answerTexts = async () => {
   const wanted = await G(() => { const { orders } = window.__game.state; return orders.offers.filter((o) => orders.ready(o)).map((o) => o.who); });
   if (!wanted.length) return;
-  await kb.press('KeyP');
+  await kb.press('Tab');
   await frames();
+  if (wanted.length) await page.locator('.app', { hasText: 'Messages' }).click();
   for (const who of wanted) {
     const yes = page.locator('.phone .text:not(.taken)', { hasText: NAMES[who] }).getByRole('button', { name: 'On my way' });
     if (!(await yes.count()) || await yes.isDisabled()) continue;
@@ -119,7 +120,7 @@ const answerTexts = async () => {
     await frames();
     tally.promised++;
   }
-  await kb.press('KeyP');
+  await kb.press('Tab');
   await frames();
 };
 const deliverAll = async () => {
@@ -166,8 +167,7 @@ try {
   await until(() => window.__game.mode === 'play');
   log('a new player gets the preset:', await G(() => window.__game.gfx.name), 'on', await G(() => window.__game.gpu));
   await creep(...SPOT, 0.28);
-  await kb.press('Tab');
-  await page.locator('.slot', { hasText: 'Grow light' }).getByRole('button').click();
+  await carry('light', -22.4, -13.2);
   await kb.press('KeyR');
   await putDown(-22.4, -13.2);
   await placePots();
@@ -183,12 +183,12 @@ try {
     while (await G(() => { const s = window.__game.state; return s.pots.some((p) => p.plant && !s.plantInfo(p).mature); })) { await during('apartment', tend); await page.waitForTimeout(500); }
     for (const p of (await data()).placed.filter((q) => q.plant)) {
       await use(`item:${p.id}`);
-      await until((i) => !window.__game.state.item(i).plant, p.id);
-      await idle();
+      await during('harvesting', work);
+      assert.equal(await G((i) => window.__game.state.item(i).plant, p.id), null);
       tally.harvests++;
     }
     await walk([-20.3, -12.4]);
-    await packAll();
+    await during('packing', packAll);
     await outside(); // a reload shuts the door again
     await answerTexts();
     await during('street, auto', deliverAll);

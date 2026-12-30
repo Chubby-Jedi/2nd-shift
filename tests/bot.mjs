@@ -99,7 +99,45 @@ const go = {
   homeFromStore: () => walk([-1, -9.5], [-1, -6.2], [-20.5, -6.2], [-20.5, -9.4]),
 };
 const until = (fn, arg, timeout = 20000) => page.waitForFunction(fn, arg, { timeout });
-const idle = () => until(() => !window.__game.actions.busy);
+const idle = () => until(() => !window.__game.actions.busy && !window.__game.jobs.busy);
+
+/** Put a certain thing in your hands with its number key. */
+async function hold(id) {
+  const slot = await G((i) => window.__game.state.data.bar.slots.findIndex((s) => s?.id === i), id);
+  if (slot < 0) throw new Error(`no ${id} in the hotbar`);
+  await kb.press(`Digit${(slot + 1) % 10}`);
+  await frames();
+}
+/** Hold it, look at some empty floor, and start putting it down. */
+async function carry(id, x, z) {
+  await hold(id);
+  await face(x, z, 0.15);
+  await frames();
+  await kb.press('KeyE');
+  await until((i) => window.__game.placement.active?.type === i, id, 5000);
+}
+/** Do the watering, filling or harvesting that just started: hold E and steer with the mouse. */
+async function work() {
+  await until(() => window.__game.jobs.busy, null, 5000);
+  await kb.down('KeyE');
+  const from = Date.now();
+  for (;;) {
+    const d = await G(() => {
+      const { job, cursor } = window.__game.jobs;
+      if (!job || job.finished) return null;
+      if (job.kind === 'fill' || job.t < 0.35) return [0, 0];
+      const p = window.__game.jobs.onScreen(job.kind === 'water' ? window.__game.jobs.ring.position : job.buds[[...job.rules.left][0]].home);
+      return [p.x - cursor.x, p.y - cursor.y];
+    });
+    if (!d) break;
+    if (Date.now() - from > 25000) throw new Error('the job never ended');
+    const k = 1.7 / 360;
+    await mouse(d[0] / (k / (640 / 360) * 1.2), -d[1] / k);
+    await frames();
+  }
+  await kb.up('KeyE');
+  await idle();
+}
 
 /** Aim at a floor spot and set down whatever is being carried. */
 async function putDown(x, z) {
@@ -115,21 +153,24 @@ async function tend() {
   for (;;) {
     const id = await G(() => { const s = window.__game.state; return s.pots.find((p) => { const i = s.plantInfo(p); return !i.empty && !i.mature && i.left > 5 && i.water < 0.45; })?.id ?? null; });
     if (!id) return;
-    if (!(await data()).can.charges) { await use('sink'); await idle(); log('refilled the can'); }
+    if (!(await data()).can.charges) { await walk([-24.4, -12.2], [-24.4, -13.7]); await use('sink'); await work(); log('refilled the can'); await walk([-24.4, -12.2], [-22.5, -11.9]); await creep(-22.5, -11.9, 0.28); }
     await use(`item:${id}`);
-    await until((i) => { const p = window.__game.state.item(i); return p.plant.water > 0.9 || window.__game.state.plantInfo(p).mature; }, id);
-    await idle();
+    await work();
   }
 }
-/** Pack everything of one strain, letting go when the fill reaches the band. */
+/** Pack everything of one strain, stamping each token as it crosses the line. */
 async function packAll() {
   await use('bench', 'pack');
   while (await G(() => { const d = window.__game.state.data; return d.baggies > 0 && window.__game.state.budTotal > 0; })) {
     const before = (await data()).stats.packed;
     await frames();
-    await kb.down('KeyE');
-    await page.waitForFunction(() => { const f = window.__game.panels.filler; return f.pouring && f.level > f.center - 0.05; }, null, { polling: 'raf', timeout: 8000 });
-    await kb.up('KeyE');
+    await kb.press('KeyE');
+    await until(() => window.__game.packing.job, null, 5000);
+    for (;;) {
+      const lane = await (await page.waitForFunction(() => { const { job, t } = window.__game.packing; if (!job?.next) return { over: true }; return job.easy || t >= job.next.at - 0.04 ? { lane: job.next.lane } : null; }, null, { polling: 'raf', timeout: 8000 })).jsonValue();
+      if (lane.over) break;
+      await kb.press(`Digit${lane.lane + 1}`);
+    }
     await until((n) => window.__game.state.data.stats.packed > n, before);
   }
   await kb.press('Escape');
@@ -147,5 +188,5 @@ async function sellTo(id) {
   await kb.press('KeyE');
   return shown;
 }
-return { page, kb, G, data, log, face, walk, creep, use, choose, frames, until, idle, go, putDown, tend, packAll, sellTo, errors, close };
+return { page, kb, G, data, log, face, walk, creep, use, choose, frames, until, idle, go, putDown, hold, carry, work, mouse, tend, packAll, sellTo, errors, close };
 }

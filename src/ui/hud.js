@@ -13,6 +13,7 @@ export class Hud {
     this.dist = el('span.dist');
     this.promptText = el('span');
     this.promptKey = el('span.main', {}, el('kbd', {}, 'E'), this.promptText);
+    this.noText = el('span.no');
     this.altText = el('span');
     this.alt = el('span.alt', {}, el('kbd', {}, 'F'), this.altText);
     this.growBar = el('i');
@@ -23,13 +24,13 @@ export class Hud {
     this.pHelp = el('p.help');
     this.pBars = el('div.bars', {}, el('span', {}, 'Growth'), el('div.meter', {}, this.growBar), el('span', {}, 'Water'), el('div.meter.water', {}, this.waterBar));
     this.plant = el('div.plant', {}, el('div.row', {}, this.pName, this.pStage), this.pBars, this.pStatus, this.pHelp);
-    this.prompt = el('div.prompt', {}, el('div.keys', {}, this.promptKey, this.alt), this.plant);
+    this.prompt = el('div.prompt', {}, el('div.keys', {}, this.promptKey, this.noText, this.alt), this.plant);
     this.carry = el('div.carry');
     this.cross = el('div.cross');
     this.toasts = el('div.toasts', { role: 'status' });
     this.machine = el('div.machine');
     this.phoneText = el('span');
-    this.phone = el('div.phone-chip', {}, el('kbd', {}, 'P'), this.phoneText);
+    this.phone = el('div.phone-chip', {}, el('kbd', {}, 'Tab'), this.phoneText);
     this.lookHint = el('div.look-hint', {}, 'Click to capture the mouse, or hold and drag to look around');
     this.root = el('div.hud', {},
       el('div.timecard', {}, el('div.row', {}, this.day, this.clock), this.money, this.machine),
@@ -82,9 +83,11 @@ export class Hud {
 
   resetMoney() { this.shown = null; }
 
-  /** main/alt: labels for E and F. plant: state.plantInfo() for the pot being looked at. */
-  setPrompt({ main, alt, plant } = {}) {
-    this.prompt.classList.toggle('on', !!(main || alt || plant));
+  /** no: why E won't do anything here. main/alt: labels for E and F. plant: state.plantInfo() for the pot being looked at. */
+  setPrompt({ main, alt, plant, no } = {}) {
+    this.prompt.classList.toggle('on', !!(main || alt || plant || no));
+    this.noText.hidden = !no || !!main;
+    if (no) this.set(this.noText, no);
     this.cross.classList.toggle('on', !!(main || alt));
     this.promptKey.hidden = !main;
     this.alt.hidden = !alt;

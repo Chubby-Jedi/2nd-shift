@@ -55,12 +55,18 @@ export class Sound {
     o.stop(t + length + 0.02);
   }
 
+  /** One note up a friendly scale: each bud, or each hit in a row, a step higher. */
+  pluck(step) { const f = 392 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24][Math.min(10, Math.max(0, step))] / 12); this.note(f, 0, 0.16, 'triangle', 0.18); this.note(f * 2, 0.02, 0.1, 'sine', 0.06); }
+
   play(name) {
     const n = (...a) => this.note(...a);
     ({
       pour: () => { for (let i = 0; i < 9; i++) n(500 + Math.random() * 700, i * 0.06, 0.07, 'sine', 0.05, 1.5); },
       snip: () => { n(1900, 0, 0.03, 'square', 0.05); n(1300, 0.04, 0.04, 'square', 0.05); },
       rustle: () => { for (let i = 0; i < 5; i++) n(900 + Math.random() * 900, i * 0.04, 0.03, 'triangle', 0.05); },
+      open: () => { n(494, 0, 0.07, 'sine', 0.1); n(740, 0.05, 0.12, 'sine', 0.1); },
+      pick: () => n(700, 0, 0.035, 'triangle', 0.07),
+      tap: () => n(440, 0, 0.09, 'triangle', 0.16, 0.9),
       dig: () => { n(130, 0, 0.09, 'triangle', 0.2, 0.6); n(110, 0.1, 0.1, 'triangle', 0.2, 0.6); },
       place: () => n(120, 0, 0.14, 'triangle', 0.3, 0.5),
       flap: () => { for (let i = 0; i < 7; i++) n(170 + Math.random() * 90, i * 0.055, 0.05, 'triangle', 0.06, 0.6); },

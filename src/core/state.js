@@ -5,6 +5,7 @@ import {
   BAGGIES, CANS, PACKING, CRISP_BONUS, CUSTOMERS, DEMAND, GEAR, CLIENTS,
 } from '../config.js';
 import { ITEMS, FURNITURE, isItem, planOf, snap, centre } from './grid.js';
+import { settle } from './hotbar.js';
 import { OrderBook, newOrders, newClients } from './orders.js';
 import { toWorld, toLocal, boosts, growSpeed, drySpeed, shelfAtBench, advice, tally } from './layout.js';
 
@@ -22,11 +23,11 @@ export const startingItems = (home) => planOf(home).def.start.map((s) => ({ type
 
 export function newData() {
   const placed = startingItems('apartment').map((it, i) => ({ id: i + 1, ...it }));
-  return {
+  const d = {
     version: 3,
     money: START.money,
     seeds: perStrain((s) => START.seeds[s] ?? 0),
-    pots: START.pots, // in your pockets, not yet placed
+    pots: START.pots, // owned, not yet placed
     lights: START.lights,
     baggies: START.baggies,
     buds: perStrain(() => 0),
@@ -46,6 +47,8 @@ export function newData() {
     clients: newClients(),
     stats: { sold: 0, earned: 0, harvested: 0, packed: 0, delivered: 0 },
   };
+  settle(d); // what's in which hotbar slot
+  return d;
 }
 
 export class GameState extends EventTarget {
@@ -58,7 +61,7 @@ export class GameState extends EventTarget {
     this.news = null; // the order the last 'text' or 'missed' event was about
   }
 
-  changed(type = 'change') { this.dispatchEvent(new Event(type)); }
+  changed(type = 'change') { if (type === 'change') settle(this.data); this.dispatchEvent(new Event(type)); }
 
   // ---- Lookups ----
   get plan() { return planOf(this.data.home); }
@@ -137,7 +140,7 @@ export class GameState extends EventTarget {
       harvest: 'Ready to harvest.',
       light: 'Needs light. Move it under a grow light.',
       water: p.water > 0 ? 'Getting thirsty.' : p.watered ? 'Bone dry. Growth has stopped.' : 'Needs its first drink to start growing.',
-    }[need] ?? 'Happy. Leave it alone.';
+    }[need] ?? (p.water > PLANT.refuseAbove ? 'Happy. Leave it alone.' : 'Growing. Could take a top-up.');
     return { empty: false, name: def.name, strain: p.strain, progress, mature, stage, stageName: STAGES[stage].name, water: p.water, lit, need, left, status, help, perfect: !p.dried };
   }
 
@@ -457,7 +460,7 @@ export class GameState extends EventTarget {
     const selling = sell();
     if (away && selling) return selling; // finish the trip before nagging about chores at home
 
-    if (!this.lights.length && d.lights) return go('Press Tab and place your grow light in the apartment.', 'room');
+    if (!this.lights.length && d.lights) return go('Pick the grow light in your hotbar and press E to put it down.', 'room');
     const ripe = needs('harvest');
     if (ripe) return go(`Your ${ripe.info.name} is ready. Harvest it.`, at(ripe.pot));
     const dry = needs('water');
@@ -465,21 +468,23 @@ export class GameState extends EventTarget {
     if (dry) return go(`Water the ${dry.info.name}.`, at(dry.pot));
     const dark = needs('light');
     if (dark) return go('A plant is in the dark. Look at it and press F to move it.', at(dark.pot));
-    if (d.pots && light) return go('Press Tab and place a pot under the grow light.', `item:${light.id}`);
+    if (d.pots && light) return go('Pick a pot in your hotbar and press E to put it under the light.', `item:${light.id}`);
+    const astray = light && pots.find(({ info }) => info.empty && !info.lit);
+    if (astray && this.seedTotal && !pots.some(({ info }) => info.lit)) return go('That pot gets no light. Look at it and press F to move it under the grow light.', at(astray.pot));
     const empty = pots.find(({ info }) => info.empty && info.lit);
     if (empty && this.seedTotal) return go('Plant a seed in the empty pot.', at(empty.pot));
     if (this.budTotal && d.baggies) return go('Pack your buds at the workbench.', 'bench');
     if (deliver) return deliver;
-    if (!d.stats.delivered && orders.offers.length && !orders.active.length) return go('Someone texted you. Press P to look at your phone.', 'room');
+    if (!d.stats.delivered && orders.offers.length && !orders.active.length) return go('Someone texted you. Press Tab for your phone.', 'room');
     if (selling) return selling;
     if (this.budTotal) return go('You need baggies. Pilar sells them at Mostly Open.', 'pilar');
     if (empty) return go('Buy seeds from Pilar at Mostly Open.', 'pilar');
-    if (d.lights) return go('Press Tab and place your grow light in the apartment.', 'room');
+    if (d.lights) return go('Pick the grow light in your hotbar and press E to put it down.', 'room');
     const gear = Object.keys(GEAR).find((t) => this.stock(t));
     if (gear) return go(`Press B and find a good spot for your ${ITEMS[gear].name.toLowerCase()}.`, gear === 'shelf' ? 'bench' : 'room');
     const growing = pots.filter(({ info }) => !info.empty);
     if (growing.length) {
-      if (orders.offers.length && orders.active.length < orders.calls) return go('Someone wants a delivery. Press P to look at your phone.', 'room');
+      if (orders.offers.length && orders.active.length < orders.calls) return go('Someone wants a delivery. Press Tab for your phone.', 'room');
       const soon = Math.min(...growing.map(({ info }) => info.left));
       const want = this.catalog().find((i) => (['pot', 'light', 'can', 'packing'].includes(i.id) || i.id.startsWith('gear:')) && i.left > 0 && d.money >= i.price);
       if (want && soon > 25) return go(`Growing. ${soon}s to go. You can afford a ${want.name} at Mostly Open.`, 'pilar');

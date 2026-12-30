@@ -17,25 +17,27 @@ Then open the address Vite prints, usually http://localhost:5173.
 | --- | --- |
 | WASD, mouse | Move, look |
 | Shift | Sprint |
-| E | Interact, or put down what you're carrying |
+| 1 to 0, mouse wheel | Pick a hotbar slot |
+| E | Interact, or put down what you're holding or carrying |
 | F | Pick up a pot, a grow light or furniture to move it |
 | B | Building view: see the room from above and arrange it with the mouse |
 | R, Q | While carrying: turn, or put it away |
-| Tab | Inventory |
+| Tab | Phone and character. Tab or Esc closes it |
+| Q | Stop watering, filling or harvesting |
 | Esc | Pause |
 
 ## The loop
 
-1. Press Tab and place your grow light, then a pot under it. Each light fits three pots.
-2. Press E on a pot to plant a seed, then again to water it. Plants only grow while lit and watered. Refill the can at the kitchen sink.
-3. Harvest when it's mature. A plant that never ran dry gives an extra bud.
-4. Pack buds at the workbench: hold to fill, let go in the gold band. Those bags are Crisp and sell for more.
+1. Pick the grow light in your hotbar (3) and press E to put it down, then a pot under it. Each light fits three pots.
+2. Press E on a pot to plant a seed, then again to water it: hold E or the mouse button and keep the pour on the ring. Plants only grow while lit and watered. Refill the can at the kitchen sink.
+3. Harvest when it's mature: click each marked bud, or hold and sweep across them. A plant that never ran dry gives an extra bud.
+4. Pack buds at the workbench: press 1, 2 or 3 as each token crosses the line. 70% accuracy makes the round Crisp, which sells for more. The pause menu has a no-timing option for all of these.
 5. Sell to Dez at the court or Vern in the park. Each wants a particular strain and pays extra for it, and each only takes so many bags at a time. Prices go up from 8 PM to 5 AM.
 6. Spend it at Mostly Open on seeds, pots, lights, better cans and better packing gear.
 
 ## Phone orders
 
-Press P. After your first harvest people start texting orders: say yes, bring the bags to their building, and press E at the door. The map in the phone shows where everyone is, and the marker leads you there once you have enough bags. Turn up with half the time left for a tip. Missing a promise costs reputation; ignoring a text costs nothing. Reputation brings more customers and more orders at once.
+Press Tab. After your first harvest people start texting orders: say yes, bring the bags to their building, and press E at the door. The map in the phone shows where everyone is, and the marker leads you there once you have enough bags. Turn up with half the time left for a tip. Missing a promise costs reputation; ignoring a text costs nothing. Reputation brings more customers and more orders at once.
 
 People, ranks and prices are in `src/config.js` (`CLIENTS`, `RANKS`, `ORDERS`), the rules in `src/core/orders.js`, the phone in `src/ui/phone.js`, and the doors in `src/world/doors.js`. To add a customer, add an entry to `CLIENTS` with the id of a building in `src/world/layout.json`.
 
@@ -51,7 +53,7 @@ Pilar sells three things that only help from the right spot. While you arrange, 
 
 - **Water barrel:** pots within 1.5 m stay wet twice as long. You can fill the can there too.
 - **Fan:** blows in a straight lane, 4.2 m long. Plants in it grow 35% faster and dry out 40% faster. Furniture and walls stop the breeze; lights and pots don't.
-- **Supply shelf:** flush against the workbench, it adds one bag to every fill.
+- **Supply shelf:** flush against the workbench, it adds one bag to every round.
 
 ## Where things are
 
@@ -73,7 +75,10 @@ Pilar sells three things that only help from the right spot. While you arrange, 
 | `src/world/growmodels.js`, `greenhouse.js` | Plant and gear models, and showing what you've placed |
 | `src/entities/` | Player and NPCs |
 | `src/systems/` | Interaction, placement, the building view, hands-on animations, packing, conversations |
-| `src/ui/` | HUD and panels |
+| `src/core/hotbar.js`, `jobs.js`, `journal.js` | Rules for the ten slots, the three minigames, and the phone's journal |
+| `src/systems/hands.js`, `jobs.js` | Your hands on screen, and watering, filling and harvesting up close |
+| `src/render/sight.js` | Works out what can't be seen, so it isn't drawn |
+| `src/ui/` | HUD, hotbar, phone, packing and other panels |
 
 ## Changing the city
 
@@ -94,7 +99,7 @@ The build also writes `blender/out/city.blend`, with every object separate and n
 npm test
 ```
 
-These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, `npm run test:orders` delivers to every front door, and `npm run test:playtest` plays for ten minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
+These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, `npm run test:feel` covers the hotbar, the phone and calling off every hands-on job, `npm run test:orders` delivers to every front door, and `npm run test:playtest` plays for fifteen minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Publishing
 

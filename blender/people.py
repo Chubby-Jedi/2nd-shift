@@ -14,8 +14,8 @@ from kit import rgb, mul, mix
 
 R = random.Random(3)
 WHO = next((a for a in sys.argv[1:] if not a.startswith('-')), 'dez')
-DEZ, PILAR, VERN = WHO == 'dez', WHO == 'pilar', WHO == 'vern'
-SKIN = dict(dez='#8f573a', pilar='#c98a5e', vern='#e6b08c')[WHO]
+DEZ, PILAR, VERN, YOU = WHO == 'dez', WHO == 'pilar', WHO == 'vern', WHO == 'you'  # you: only ever a portrait, for the character page
+SKIN = dict(dez='#8f573a', pilar='#c98a5e', vern='#e6b08c', you='#c08860')[WHO]
 CREAM = '#fbf0de'
 TEX = 1024
 PARTS = []   # (bmesh, material key, weight function)
@@ -315,6 +315,14 @@ def build():
         belt(.975, .030, .012, 'pocket', torso_w)
         for s in (-1, 1): part(limb([(s * .084, 1.275, .118, .0075), (s * .088, 1.35, .098, .0075), (s * .078, 1.415, .055, .0075), (s * .064, 1.452, .0, .0075), (0, 1.462, -.070, .0075)], 7), 'pocket', 'chest')
         part(loft([(0, 1.405, -.004, .112, .092), (0, 1.425, -.006, .108, .090), (0, 1.440, -.010, .085, .074), (0, 1.425, -.010, .075, .064)], 24, 2.1, (False, False)), 'jersey', 'chest')
+    if YOU:
+        # Beanie, hair poking out, hood lying on the shoulders, drawstrings, front pocket
+        shell(lambda v: -.055 - v.z * .1 < v.y < .075 and v.z < .055, 'hair', 1.05, -.012)
+        shell(lambda v: v.y > .066 + v.z * .06, 'cap', 1.115, -.014)
+        part(loft([(*HC(0, .060, .006), .160, .167), (*HC(0, .062, .006), .1720, .1790), (*HC(0, .102, .003), .1735, .1800), (*HC(0, .106, .002), .162, .168)], 40, 2.05, (False, False)), 'capband', 'head')
+        part(limb([(s * .098, y, z, r) for s, y, z, r in ((1.05, 1.385, .058, .020), (1.12, 1.425, .000, .030), (.85, 1.445, -.070, .042), (0, 1.440, -.115, .050), (-.85, 1.445, -.070, .042), (-1.12, 1.425, .000, .030), (-1.05, 1.385, .058, .020))], 14), 'jersey', 'chest')
+        over([(1.06, .085), (1.05, .095), (.98, .118), (.915, .128), (.905, .126)], 'pocket', torso_w, .008, .007)
+        for s in (-1, 1): part(limb([(s * .042, 1.395, .090, .005), (s * .046, 1.33, .130, .005), (s * (.045 + .004 * s), 1.25 - .02 * s, .142, .005)], 6), 'cream', 'chest')
     if VERN:
         # White fringe, big moustache, flat cap
         shell(lambda v: -.075 - v.z * .25 < v.y < .075 and v.z < .035, 'hair', 1.06, -.014)
@@ -343,15 +351,17 @@ def build():
 TOP, SLEEVE, LEGS, SHOE, HAIR = dict(
     dez=('#ee7a34', '#2f3f66', '#2f3f66', '#f2ece0', '#231a1c'),
     pilar=('#eab63f', '#eab63f', '#5b4a6b', '#4a3a4c', '#4e2b20'),
-    vern=('#c6d2dc', '#c6d2dc', '#80613f', '#4a3022', '#e9e5dc'))[WHO]
+    vern=('#c6d2dc', '#c6d2dc', '#80613f', '#4a3022', '#e9e5dc'),
+    you=('#35607a', '#35607a', '#3a3f4d', '#e9e2d2', '#2b2020'))[WHO]
 WEAVE = 'mesh' if DEZ else 'cloth'
 MATS = {  # colour, roughness, bump recipe
     'skin': (SKIN, .52, 'skin'), 'ear': (SKIN, .5, 'skin'), 'jersey': (TOP, .78, WEAVE), 'sleeve': (SLEEVE, .85, 'cloth'), 'cream': (CREAM, .8, 'cloth'), 'shorts': (LEGS, .8, 'cloth'),
     'stripe': ('#d8473d', .82, 'cloth'), 'welt': ('#d8473d' if DEZ else '#2a2226', .8, None), 'sock': ('#8f7a9a' if PILAR else '#8a8f98', .9, 'cloth'), 'shoe': (SHOE, .45, 'leather'),
-    'eye': ('#fffdf6', .12, None), 'iris': (dict(dez='#5a3318', pilar='#5d5a24', vern='#4a7ba6')[WHO], .15, None), 'pupil': ('#15100f', .08, None),
-    'glint': ('#ffffff', .1, None), 'hair': (HAIR, .9 if DEZ else .62, 'curl' if DEZ else 'strands'), 'fade': ('#332320', .92, 'curl'), 'mouth': ('#4a1d1c', .5, None), 'lip': (dict(dez='#7f463a', pilar='#b5574c', vern='#c98370')[WHO], .4, None),
+    'eye': ('#fffdf6', .12, None), 'iris': (dict(dez='#5a3318', pilar='#5d5a24', vern='#4a7ba6', you='#4a3320')[WHO], .15, None), 'pupil': ('#15100f', .08, None),
+    'glint': ('#ffffff', .1, None), 'hair': (HAIR, .9 if DEZ else .62, 'curl' if DEZ else 'strands'), 'fade': ('#332320', .92, 'curl'), 'mouth': ('#4a1d1c', .5, None), 'lip': (dict(dez='#7f463a', pilar='#b5574c', vern='#c98370', you='#9c5f4a')[WHO], .4, None),
     'glasses': ('#c9382f', .22, None), 'gold': ('#d9a63c', .3, None), 'apron': ('#2f8a85', .85, 'cloth'), 'pocket': ('#236b68', .85, 'cloth'),
     'vest': ('#62784a', .92, 'knit'), 'cap': ('#6d5949', .9, 'cloth'), 'capband': ('#5b4a3d', .88, 'cloth')}
+if YOU: MATS.update(cap=('#e8743a', .92, 'knit'), capband=('#d3622b', .92, 'knit'), pocket=('#2c5169', .85, 'cloth'))
 
 
 def material(key):
@@ -393,6 +403,23 @@ def material(key):
     return m
 
 
+def portrait(sc, path):
+    """A picture with a clear background, for the character page."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    for m in bpy.data.materials: next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Emission Strength'].default_value = 0
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam
+    for energy, rot, col in ((3.4, (.75, .1, .55), (1, .93, .82)), (1.3, (1.0, 0, -1.2), (.7, .82, 1)), (2.2, (-1.0, 0, 2.6), (1, .75, .5))):
+        l = bpy.data.lights.new('l', 'SUN'); l.energy = energy; l.angle = .25; l.color = col
+        o = bpy.data.objects.new('l', l); o.rotation_euler = rot; sc.collection.objects.link(o)
+    w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True
+    w.node_tree.nodes['Background'].inputs[0].default_value = (.62, .72, .9, 1); w.node_tree.nodes['Background'].inputs[1].default_value = .55
+    loc, at = Vector((.95, -3.0, 1.25)), Vector((0, 0, .93))
+    cam.location = loc; cam.data.lens = 50; cam.rotation_euler = (at - loc).to_track_quat('-Z', 'Y').to_euler()
+    sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 48; sc.render.film_transparent = True
+    sc.render.resolution_x, sc.render.resolution_y = 520, 960; sc.view_settings.view_transform = 'Standard'
+    sc.render.filepath = path; bpy.ops.render.render(write_still=True)
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.preferences.addon_enable(module='cycles')
@@ -418,6 +445,7 @@ def main():
     for k in used: me.materials.append(mats[k])
     ob = bpy.data.objects.new(WHO, me); sc.collection.objects.link(ob)
     for b in bones: ob.vertex_groups.new(name=b)
+    if YOU: return portrait(sc, os.path.join(HERE, 'out', 'you.png'))
     print('triangles', sum(len(p.vertices) - 2 for p in me.polygons), 'vertices', len(me.vertices))
     bpy.context.view_layer.objects.active = ob; ob.select_set(True)
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')

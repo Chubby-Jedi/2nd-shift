@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { GameState, newData, formatClock, toWorld, toLocal } from '../src/core/state.js';
 import { sanitize, pack } from '../src/core/save.js';
 import { Plan, PROPERTIES, planOf, problem, nearest, snap, centre, squares, reachable, clashes, floorSpace, sizeText, OUTSIDE } from '../src/core/grid.js';
-import { Filler } from '../src/systems/filler.js';
 import { Colliders } from '../src/world/collision.js';
 import { breeze, boosts, shelfAtBench } from '../src/core/layout.js';
 import { STRAINS, PLANT, CANS, DEMAND, STAGES, GEAR } from '../src/config.js';
@@ -389,20 +388,11 @@ test('sleeping lands on the next 4 PM', () => {
   assert.equal(formatClock(963), '4:00 PM');
 });
 
-test('filling a bag rewards letting go in the band', () => {
-  const run = (at) => { const f = new Filler(0.07, () => 0.5); f.start(); while (f.level < at(f.center) && !f.update(0.01)); return f.release(); };
-  assert.equal(run((c) => c), 'crisp');
-  assert.equal(run((c) => c - 0.2), 'plain');
-  assert.equal(run(() => 2), 'plain');
-  assert.equal(run(() => 0.05), 'tap');
-  assert.equal(new Filler(0.1).release(), null);
-});
-
 test('objectives walk a new player through the whole loop', () => {
   const g = new GameState(newData(), () => 0.5);
   const says = (re) => assert.match(g.objective().text, re);
-  says(/place your grow light/);
-  const { item: light } = g.place('light', -22, -12, 0); says(/place a pot/);
+  says(/grow light in your hotbar/);
+  const { item: light } = g.place('light', -22, -12, 0); says(/pot in your hotbar/);
   while (g.data.pots) { const s = g.freeSlots(light)[0]; g.place('pot', s.x, s.z); }
   says(/Plant a seed/);
   for (const p of g.pots) g.plant(p.id, 'porch');

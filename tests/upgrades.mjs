@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { makeBot } from './bot.mjs';
 
 const bot = await makeBot(5196);
-const { page, kb, G, data, log, face, walk, creep, use, choose, frames, until, idle, packAll, sellTo, errors, close } = bot;
+const { page, kb, G, data, log, face, walk, creep, use, choose, frames, until, idle, work, packAll, sellTo, errors, close } = bot;
 
 try {
   // An old phase 1 save should open as a bought-out business
@@ -37,8 +37,8 @@ try {
     g.player.place({ x: -22.4, z: -11.9, yaw: 0, pitch: 0 });
   });
   await use(`item:${(await data()).placed[1].id}`);
-  await until(() => window.__game.state.pots.every((p) => p.plant.water > 0.9));
-  await idle();
+  await work();
+  assert.ok(await G(() => window.__game.state.pots.every((p) => p.plant.water > 0.9)));
   log('Shower Can waters every pot under the light');
 
   // Move the whole station with F: the plants ride along
@@ -70,14 +70,14 @@ try {
   // Quit halfway through a harvest: no loss, no duplicate
   await G(() => { for (const p of window.__game.state.pots) p.plant.grown = 90; });
   await use(`item:${pot.id}`);
-  await until(() => window.__game.actions.busy);
+  await until(() => window.__game.jobs.busy);
   await page.reload();
   await page.waitForSelector('body[data-ready]');
   await page.click('text=Continue');
   d = await data();
   assert.equal(d.buds.porch, 0);
   assert.equal(await G(() => window.__game.state.pots.filter((p) => window.__game.state.plantInfo(p).mature).length), 2);
-  for (const p of d.placed.filter((q) => q.type === 'pot')) { await use(`item:${p.id}`); await until((i) => !window.__game.state.item(i).plant, p.id); await idle(); }
+  for (const p of d.placed.filter((q) => q.type === 'pot')) { await use(`item:${p.id}`); await work(); }
   assert.equal((await data()).buds.porch, 8);
   log('quit mid-harvest: plant kept, then harvested once');
 
@@ -85,7 +85,7 @@ try {
   await packAll();
   d = await data();
   assert.equal(d.bags.porch.crisp + d.bags.porch.plain, 8);
-  log('Bag-O-Matic packed 8 bags in fills of 4');
+  log('Bag-O-Matic packed 8 bags in rounds of 4');
 
   await G(() => window.__game.player.place({ x: -18.3, z: 19.8, yaw: 3.1, pitch: 0 }));
   await sellTo('vern');

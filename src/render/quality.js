@@ -19,8 +19,11 @@ export const SHADOWS = [
 export const TUNABLE = ['shadows', 'reflections', 'particles', 'resolution', 'motionBlur'];
 
 /** Starting preset for a graphics card, going by the name the browser gives it. Unknown names get Medium. */
+/** Is the browser drawing with the processor, because it has no graphics card or won't use it? */
+export const noCard = (gpu = '') => /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu);
+
 export function detect(gpu = '') {
-  if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu)) return 'basic'; // no graphics card at all
+  if (noCard(gpu)) return 'basic'; // no graphics card at all
   if (/mali|adreno|powervr|videocore|intel.*(hd graphics|gma)/i.test(gpu)) return 'low';
   return 'medium';
 }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { makeBot } from './bot.mjs';
 
 const bot = await makeBot(5192);
-const { page, kb, G, data, log, walk, creep, use, choose, frames, until, idle, go, putDown, tend, packAll, sellTo, errors, close } = bot;
+const { page, kb, G, data, log, walk, creep, use, choose, frames, until, idle, go, putDown, carry, work, tend, packAll, sellTo, errors, close } = bot;
 const SPOT = [-22.5, -11.9]; // stand here to work on the first light
 
 try {
@@ -12,17 +12,15 @@ try {
   await frames();
   log('pointer lock:', await G(() => window.__game.input.locked));
 
-  // Place the light and both pots from the inventory
+  // Place the light and both pots from the hotbar
   await creep(...SPOT, 0.28);
-  await kb.press('Tab');
-  await page.locator('.slot', { hasText: 'Grow light' }).getByRole('button').click();
+  await carry('light', -22.4, -13.2);
   await kb.press('KeyR');
   await putDown(-22.4, -13.2);
-  await kb.press('Tab');
-  await page.locator('.slot', { hasText: 'in use' }).last().getByRole('button').click();
+  await carry('pot', -22.4, -12.4);
   const slots = () => G(() => window.__game.state.freeSlots(window.__game.state.lights[0]));
   await putDown(...Object.values((await slots())[1]));
-  await putDown(...Object.values((await slots())[0])); // the second pot follows without reopening Tab
+  await putDown(...Object.values((await slots())[0])); // the second pot follows without picking it again
   let d = await data();
   assert.deepEqual([d.lights, d.pots, d.placed.length], [0, 0, 3]);
   assert.equal(await G(() => window.__game.state.pots.filter((p) => window.__game.state.lightFor(p)).length), 2);
@@ -69,13 +67,12 @@ try {
   }
   log('ripe. Stages seen after the reload:', [...seen].join(', '));
 
-  // Harvest: nothing changes until the animation ends, then the pot is free
+  // Harvest: nothing changes until the last bud is cut, then the pot is free
   for (const id of (await data()).placed.filter((p) => p.type === 'pot').map((p) => p.id)) {
     const was = (await data()).buds.porch;
     await use(`item:${id}`);
     assert.equal((await data()).buds.porch, was);
-    await until((i) => !window.__game.state.item(i).plant, id);
-    await idle();
+    await work();
     assert.equal((await data()).buds.porch, was + 4);
   }
   log('harvested 8 buds, both bonus buds earned');
@@ -110,8 +107,7 @@ try {
   await go.homeFromStore();
   await walk(SPOT);
   await creep(...SPOT, 0.28);
-  await kb.press('Tab');
-  await page.locator('.slot', { hasText: 'in use' }).last().getByRole('button').click();
+  await carry('pot', -22.4, -12.4);
   await putDown(...Object.values((await slots())[0]));
   for (const [i, p] of (await data()).placed.filter((q) => q.type === 'pot').entries()) {
     await use(`item:${p.id}`, 'dialog');

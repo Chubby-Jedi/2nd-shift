@@ -27,15 +27,20 @@ def blotch(x, z, r, y, color, n=14, wob=.25):
 
 
 def slabs(x0, x1, z0, z1, w, d):
-    if LITE: span(x0, x1, Y - .05, Y - .004, z0, z1, WALK)  # shows through any hairline between slabs
+    if LITE:  # one flat sheet with painted seams. Separate slabs meet in hairlines that break up into dots
+        span(x0, x1, Y - .05, Y - .004, z0, z1, WALK)
+        plane(x0, x1, z0, z1, Y, WALK, 1, jit=.03)
+        def seam(*at):  # its own group: build.py packs these untouched, or the simplifier eats them
+            with obj('Seams floor', 'seams', cast=False): plane(*at, Y + .005, mul(WALK, .62), 1)
+        for i in range(1, math.ceil((x1 - x0) / w - .01)): seam(x0 + i * w - .014, x0 + i * w + .014, z0, z1)
+        for i in range(1, math.ceil((z1 - z0) / d - .01)): seam(x0, x1, z0 + i * d - .014, z0 + i * d + .014)
     x = x0
     while x < x1 - .01:
         z = z0
         while z < z1 - .01:
             a, b = min(x + w, x1), min(z + d, z1)
             k = rng.uniform(.93, 1.05)
-            if LITE:  # no gaps: from far off they're thinner than a pixel, and flicker
-                rng.uniform(0, 1); span(x, a, Y - .06, Y, z, b, mul(WALK, k)); z += d; continue
+            if LITE: rng.uniform(0, 1); z += d; continue  # same dice as the full version, so everything after lands in the same place
             span(x + .015, a - .015, Y - .06, Y + rng.uniform(-.003, .005), z + .015, b - .015, mul(WALK, k), r=.014, top_only=True, cut=.65)
             z += d
         x += w

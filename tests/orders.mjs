@@ -21,15 +21,17 @@ const send = (who, qty, strain, more = false) => G(([who, qty, strain, more]) =>
   o.unit = orders.unit(who, strain);
   data.orders.list = [...data.orders.list.filter((x) => x.id !== o.id), o];
 }, [who, qty, strain, more]);
+const app = async (name) => { await page.locator('.phone .app', { hasText: name }).click(); await frames(); };
 const say = async (label) => { await page.locator('.phone .text', { hasText: label }).getByRole('button', { name: 'On my way' }).click(); await frames(); };
 
 try {
   await page.click('button:has-text("New game")');
   await until(() => window.__game.mode === 'play');
-  await kb.press('KeyP');
+  await kb.press('Tab');
   assert.equal(await kind(), 'phone');
-  assert.ok(await page.getByText('No messages.').count(), 'quiet until the first harvest');
-  await kb.press('KeyP');
+  await app('Messages');
+  assert.equal(await page.locator('.phone .text').count(), 0, 'quiet until the first harvest');
+  await kb.press('Tab');
   assert.equal(await kind(), null);
 
   // The first text arrives by itself
@@ -37,29 +39,34 @@ try {
   await until(() => window.__game.state.orders.offers.length === 1);
   await until(() => document.querySelector('.phone-chip').classList.contains('new'));
   log('first text arrived');
-  await kb.press('KeyP');
+  await kb.press('Tab');
+  await picture('phone-home');
+  await app('Messages');
   await picture('phone-orders');
   const name = await page.locator('.phone .from b').first().innerText();
   await say(name);
   assert.equal(await G(() => window.__game.state.orders.active.length), 1);
-  await page.locator('.phone .tab', { hasText: 'Map' }).click();
-  for (const n of ['Home', 'Marigold', 'Fernside', 'Bluebell', 'Rosewood', 'Tangerine', 'Mostly Open', name]) assert.ok(await page.locator('.map text', { hasText: n }).count(), `${n} is on the map`);
+  await kb.press('Backspace');
+  await app('Map');
+  for (const n of ['Home', 'Shop', 'Dez', 'Vern']) assert.ok(await page.locator('.map text', { hasText: n }).count(), `${n} is on the map`);
+  for (const n of ['Marigold', 'Fernside', 'Bluebell', 'Rosewood', 'Tangerine', name]) assert.ok(await page.locator('.places li', { hasText: n }).count(), `${n} is under the map`);
   await picture('phone-map');
-  await kb.press('Digit3');
+  await kb.press('Backspace');
+  await app('Contacts');
   await picture('phone-people');
   await kb.press('Escape');
   await until(() => window.__game.mode === 'play' && !window.__game.panels.open);
 
   // Backing out of a promise asks first, then costs reputation
   await G(() => { window.__game.state.data.rep = 500; });
-  await kb.press('KeyP');
-  await kb.press('Digit1');
+  await kb.press('Tab');
+  await app('Deliveries');
   const cancel = page.locator('.phone .taken .reply button');
   await cancel.click();
   assert.equal(await G(() => window.__game.state.orders.active.length), 1, 'asks first');
   await cancel.click();
   assert.deepEqual(await G(() => [window.__game.state.orders.active.length, window.__game.state.data.rep]), [0, 496]);
-  await kb.press('KeyP');
+  await kb.press('Tab');
   log('accepted, cancelled, reputation down');
 
   // Every door in the neighborhood, on foot
@@ -75,9 +82,10 @@ try {
   ];
   for (const t of trips) {
     await send(t.who, t.qty, t.strain, t.more);
-    await kb.press('KeyP');
+    await kb.press('Tab');
+    await app('Messages');
     await say(t.name);
-    await kb.press('KeyP');
+    await kb.press('Tab');
     const goal = await page.locator('.goal p').innerText().catch(() => '');
     await frames();
     await walk(...t.way);
@@ -116,7 +124,7 @@ try {
   await kb.press('KeyE');
   await send('twins', 6, 'couch');
   await G(() => Object.assign(window.__game.state.data.bags.couch, { crisp: 1, plain: 2 }));
-  await kb.press('KeyP'); await say('Kip and Skip'); await kb.press('KeyP');
+  await kb.press('Tab'); await app('Messages'); await say('Kip and Skip'); await kb.press('Tab');
   await use('door:twins', 'dialog');
   assert.match(await page.locator('.line').innerText(), /You have 3/);
   await kb.press('KeyE');
