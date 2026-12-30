@@ -166,9 +166,9 @@ export function dress(mat, { surfaces = false, thin = 0, sway = false, skin = fa
         float through = ${skin ? 'thinness' : `max(${thin.toFixed(2)}, fract(Q.w) * 2.0)`};
         if (through > 0.0) {
           vec3 sv = normalize((viewMatrix * vec4(sunDir, 0.0)).xyz);
-          float back = pow(clamp(dot(normalize(vViewPosition), -sv), 0.0, 1.0), 3.0) * 0.9 + clamp(-dot(normal, sv), 0.0, 1.0) * 0.45;
+          float back = pow(clamp(dot(normalize(vViewPosition), -sv), 0.0, 1.0), 3.0) * 0.9 + clamp(-dot(normal, sv), 0.0, 1.0) * ${skin ? '0.12' : '0.45'};
           float open = ${skin || sway ? '1.0 - inside' : '1.0'};
-          reflectedLight.directDiffuse += diffuseColor.rgb * sunCol * back * through * open * ${skin ? 'vec3(0.55, 0.16, 0.10)' : 'vec3(0.30, 0.34, 0.16)'};
+          reflectedLight.directDiffuse += diffuseColor.rgb * sunCol * back * through * open * ${skin ? 'vec3(0.40, 0.17, 0.11)' : 'vec3(0.30, 0.34, 0.16)'};
         }`)
       .replace('#include <opaque_fragment>', `
         ${surfaces ? `

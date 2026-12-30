@@ -4,11 +4,9 @@ import '@fontsource/barlow-semi-condensed/latin-700.css';
 import './ui/style.css';
 import { Game } from './game.js';
 import { loadCity } from './world/model.js';
-import { loadSettings } from './core/save.js';
-import { resolve } from './render/quality.js';
 
 const boot = document.getElementById('boot');
-const loading = loadCity(resolve(loadSettings()).city, (p) => { boot.lastElementChild.style.setProperty('--p', p); });
+const loading = loadCity((p) => { boot.lastElementChild.style.setProperty('--p', p); });
 loading.catch(() => {}); // reported below
 
 // Signs are painted onto canvases, so the sign font has to be ready first.

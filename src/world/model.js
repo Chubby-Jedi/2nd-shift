@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import cityUrl from '../assets/city.glb?url';
-import lowUrl from '../assets/city-low.glb?url';
 import dezUrl from '../assets/dez.glb?url';
 import { materials } from './kit.js';
 
@@ -49,10 +48,8 @@ const meshesIn = ({ scene }) => {
 // Named "zone|cast|material" by blender/build.py. The packer may put the name on the parent.
 const nameOf = (o) => o.userData.name ?? (o.name.includes('|') ? o.name : o.parent.userData.name ?? o.parent.name);
 
-const files = { high: cityUrl, low: lowUrl };
-
-export async function loadCity(detail, onProgress) {
-  const [gltf, dez] = await Promise.all([read(files[detail], (e) => e.total && onProgress?.(e.loaded / e.total)), read(dezUrl)]);
+export async function loadCity(onProgress) {
+  const [gltf, dez] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(dezUrl)]);
   const city = new THREE.Group();
   const parts = {};
   for (const o of meshesIn(gltf)) {
@@ -69,23 +66,5 @@ export async function loadCity(detail, onProgress) {
     mesh.matrixAutoUpdate = false;
     city.add(mesh);
   }
-  city.userData.detail = detail;
   return { city, parts, dez };
-}
-
-/** Trade the city's meshes for the detailed or the light version, in place. */
-export async function setDetail(city, detail) {
-  if (city.userData.detail === detail) return;
-  city.userData.detail = detail;
-  const next = new Map(meshesIn(await read(files[detail])).map((o) => [nameOf(o), o]));
-  if (city.userData.detail !== detail) return; // changed again while loading
-  for (const mesh of city.children) {
-    const o = next.get(mesh.name);
-    mesh.visible = !!o; // a few tiny things don't survive simplifying
-    if (!o) continue;
-    mesh.geometry.dispose();
-    mesh.geometry = o.geometry;
-    mesh.matrix.copy(o.matrixWorld);
-    mesh.matrixWorldNeedsUpdate = true;
-  }
 }

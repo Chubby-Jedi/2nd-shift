@@ -79,3 +79,11 @@ These drive the real game in a browser: `npm run test:world` checks for holes in
 2. Open Actions > Deploy to GitHub Pages > **Run workflow**.
 
 `npm run build:single` makes `dist-single/2nd-shift.html`, the whole game in one file that opens without a server.
+
+## Graphics
+
+`src/render/` draws the frame: `quality.js` (presets), `surfaces.js` (textured materials), `pipeline.js` (contact shading, bloom, fog, light shafts, motion blur, colour), `mirror.js` (puddle and shop window reflections), `effects.js` (rain, dust, leaves, moths, steam, lamp beams), `weather.js` (scenery only, never affects prices).
+
+- `python blender/textures.py` makes `src/assets/surfaces.webp`. These tiles are computed noise, not baked from models.
+- `python blender/dez.py` models, unwraps, bakes, rigs and animates Dez, and saves an editable `blender/out/dez.blend`.
+- `src/world/surfaces.json` says how each surface looks. `blender/build.py` tags faces with it, for now only on the main street test area and in the apartment. `--everywhere` tags the whole map.

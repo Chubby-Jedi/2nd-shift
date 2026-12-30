@@ -213,7 +213,7 @@ export class NPC {
     const left = Math.hypot(dx, dz);
     const step = left > 0.05 && gap > 1.6; // never walks into the player
     this.gait += ((step ? 1 : 0) - this.gait) * Math.min(1, dt * 7);
-    const facing = step ? Math.atan2(dx, dz) : def.face;
+    const facing = step ? Math.atan2(dx, dz) : gap < 5 ? Math.atan2(player.x - this.x, player.z - this.z) : def.face;
     const off = Math.atan2(Math.sin(facing - this.face), Math.cos(facing - this.face));
     this.face += THREE.MathUtils.clamp(off, -dt * 5, dt * 5);
     if (step) {

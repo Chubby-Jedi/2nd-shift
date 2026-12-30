@@ -19,7 +19,6 @@ import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
 import { el } from './ui/dom.js';
 import { STRAINS } from './config.js';
-import { setDetail } from './world/model.js';
 import { resolve, SHADOWS } from './render/quality.js';
 import { loadSurfaces, wear } from './render/surfaces.js';
 import { Pipeline } from './render/pipeline.js';
@@ -61,7 +60,6 @@ export class Game {
     this.panels = new Panels(ui, this);
     this.talks = new Conversations(this);
     this.marker = this.makeMarker();
-    this.model = model.city;
     this.weather = new Weather();
     this.effects = new Effects(this.scene, this.city);
     this.pipeline = new Pipeline(this.renderer, this.scene, this.camera);
@@ -374,7 +372,6 @@ export class Game {
     this.sky.rich = gfx.post;
     this.sky.envKey = '';
     wear(this.scene, gfx.post);
-    setDetail(this.model, gfx.city).then(() => { for (const l of this.lampShadows) l.shadow.needsUpdate = true; }).catch((e) => console.warn('Kept the current city detail', e));
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     this.resize();
   }
@@ -439,6 +436,9 @@ export class Game {
     if (now - (this.fpsAt ?? 0) < 500) return;
     this.fps = Math.round((this.frames * 1000) / (now - (this.fpsAt ?? now - 1000)));
     this.fpsAt = now; this.frames = 0;
+    // Say so once if it's struggling, rather than quietly changing the look
+    this.slow = this.mode === 'play' && this.gfx.post && this.fps < 35 ? (this.slow ?? 0) + 1 : 0;
+    if (this.slow === 16 && !this.hinted) { this.hinted = true; this.hud.toast('Running slow? Press Esc, then Graphics, and try a lower preset.'); }
     this.hud.setFps(this.settings.fps ? this.fps : null);
   }
 
