@@ -1,0 +1,12 @@
+# Made by the editor, rebuilt on demand
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]serSettings/
+/[Bb]uild/
+/[Bb]uilds/
+*.csproj
+*.sln
+*.slnx
+!/CoreTests/CoreTests.csproj

@@ -9,9 +9,33 @@ whole-map graphics pass: it builds and renders, but its full test run was never 
 | --- | --- |
 | Game rules in C# (`Assets/Scripts/Core`) | Ported. Checked against the original outside Unity, never run inside Unity |
 | Save reading and repair | Ported. Same checks |
-| Everything below that says "to do" | Not started. No Unity editor has been available yet |
+| Rigged Dez, Pilar, Vern (`Assets/Art/People/*.fbx`) | Exported and re-read in Blender. Not imported into Unity yet |
+| Everything below that says "to do" | Not started |
 
 There is no Unity project here yet, only scripts. The editor creates `ProjectSettings` and `Packages` for its own version.
+
+## Next session: start here
+
+This runs on Mike's PC, with Unity 6000.3.10f1 plus its Web and Windows build modules.
+
+1. Look at what is really installed (Unity editor and license, any Unity plugin or MCP server, Blender, Blood Code). Do not invent results
+   for a missing tool. Blood Code could not be found earlier.
+2. Create a URP project in this `unity/` folder without losing `Assets/Scripts/Core`, `Assets/Art` or `CoreTests`.
+   Add `com.unity.nuget.newtonsoft-json`, which the save code needs. Commit the `.meta` files.
+3. Import one neighborhood: the apartment, its street, the shop (Pilar), the court (Dez) and the park (Vern). The city must be exported
+   from Blender first. FBX does not carry roughness, so export that as its own texture. Surface types are stored in the vertex colour
+   alpha as (id * 8 + 4) / 255; the table is `src/world/surfaces.json`.
+4. Make the whole loop work there: place light and pots, plant, water, harvest, pack, sell, buy, sleep, save and load.
+5. Test in play mode and in real Windows and web builds. Measure FPS on the real graphics card and report what was not tested.
+6. Show Mike the result and wait for approval before migrating the rest of the world.
+
+What Mike asked for: the 12 graphics techniques (procedural noise, normal maps, roughness/smoothness maps, ambient occlusion, HDRI
+environment lighting, soft shadows, planar reflections, subsurface scattering approximation, particles, volumetric light, optional motion
+blur, cinematic color grading), better movement, physics and animation, adjustable graphics settings, 60 FPS, GitHub as the source,
+a web build for GitHub Pages if it fits, and a Windows build. Low-poly cartoon look throughout.
+
+Known limits to check early: GitHub rejects single files over 100 MB, and Pages cannot set compression headers, so a web build needs
+Unity's "Decompression Fallback" setting or no compression.
 
 ## Audit of the browser version
 
