@@ -33,9 +33,25 @@ Then open the address Vite prints, usually http://localhost:5173.
 5. Sell to Dez at the court or Vern in the park. Each wants a particular strain and pays extra for it, and each only takes so many bags at a time. Prices go up from 8 PM to 5 AM.
 6. Spend it at Mostly Open on seeds, pots, lights, better cans and better packing gear.
 
+## Phone orders
+
+Press P. After your first harvest people start texting orders: say yes, bring the bags to their building, and press E at the door. The map in the phone shows where everyone is, and the marker leads you there once you have enough bags. Turn up with half the time left for a tip. Missing a promise costs reputation; ignoring a text costs nothing. Reputation brings more customers and more orders at once.
+
+People, ranks and prices are in `src/config.js` (`CLIENTS`, `RANKS`, `ORDERS`), the rules in `src/core/orders.js`, the phone in `src/ui/phone.js`, and the doors in `src/world/doors.js`. To add a customer, add an entry to `CLIENTS` with the id of a building in `src/world/layout.json`.
+
 ## Arranging a place
 
-Press B at home. The roof comes off and a grid appears: thick lines are tiles (1.2 m), thin lines are half tiles, which is what things snap to. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the bar says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants.
+Press B at home. The roof comes off and a grid appears: thick lines are tiles (1.2 m), thin lines are half tiles, which is what things snap to. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the label by the mouse says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants.
+
+Ctrl Z and Ctrl Y undo and redo. The strip along the bottom shows how much floor is left, and the label by the mouse says why something won't fit. History lasts until you close the page (`src/core/history.js`).
+
+### Where you put it matters
+
+Pilar sells three things that only help from the right spot. While you arrange, the floor shows what each one reaches and the label says what you'd get.
+
+- **Water barrel:** pots within 1.5 m stay wet twice as long. You can fill the can there too.
+- **Fan:** blows in a straight lane, 4.2 m long. Plants in it grow 35% faster and dry out 40% faster. Furniture and walls stop the breeze; lights and pots don't.
+- **Supply shelf:** flush against the workbench, it adds one bag to every fill.
 
 ## Where things are
 
@@ -44,6 +60,7 @@ Press B at home. The roof comes off and a grid appears: thick lines are tiles (1
 | `src/config.js` | Every price, timer, strain and upgrade |
 | `src/core/state.js` | The rules, with no graphics code, so they can be tested alone |
 | `src/core/grid.js` | The building grid's rules: floor plans, footprints, overlaps, keeping paths clear |
+| `src/core/layout.js` | What barrels, fans and shelves do for the things around them |
 | `src/world/properties.json` | Every property's size, shape, fixed parts and starting furniture. Only the apartment is built so far |
 | `src/world/items.json` | Every placeable thing and its real size |
 | `src/core/save.js` | Saving, and repairing damaged saves |
@@ -77,7 +94,7 @@ The build also writes `blender/out/city.blend`, with every object separate and n
 npm test
 ```
 
-These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:lights` looks at every streetlight and checks for broken pixels. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
+These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, `npm run test:orders` delivers to every front door, and `npm run test:playtest` plays for ten minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Publishing
 
@@ -89,6 +106,8 @@ These drive the real game in a browser: `npm run test:world` checks for holes in
 `npm run build:single` makes `dist-single/2nd-shift.html`, the whole game in one file that opens without a server.
 
 ## Graphics
+
+New players get a preset picked from the name of their graphics card: Bare minimum without one, Low for older built-in graphics, Medium for the rest. If it runs under 28 FPS for a while the game steps down by itself and remembers. A preset you pick yourself is only overruled below 8 FPS, and only for that visit. The title is a still picture (`src/assets/title.webp`) unless "Moving title" is on, and nothing is drawn while paused. Graphics, Show FPS has frame times and draw counts.
 
 `src/render/` draws the frame: `quality.js` (presets), `surfaces.js` (textured materials), `pipeline.js` (contact shading, bloom, fog, light shafts, motion blur, colour), `mirror.js` (puddle and shop window reflections), `effects.js` (rain, dust, leaves, moths, steam, lamp beams), `weather.js` (scenery only, never affects prices).
 

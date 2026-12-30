@@ -49,6 +49,7 @@ for b in L['buildings']:
         buildings.building(b)
         if b.get('escape'): buildings.fire_escape(b['escape'], b['z1'], b['floors'])
 interiors.apartment()
+interiors.gear()
 interiors.store()
 with obj('Skyline', 'sky', cast=False, cut=6):
     i = 0
@@ -175,6 +176,7 @@ WALLS = {'concrete': '#fff0d8 #fff4e2 ' + STONE, 'gravel': '#6f6a68', 'wood': WO
 TABLES = {
     'Apartment furniture': {'wood': WOOD, 'ceramic': '#fbf0dc #e9ecee #f3ead8 #eadabc', 'satin': '#62ada8 #478f8c #6dbab4 #2e4d4e', 'chrome': '#aab3b9 #f2c14b #e8b04a #b9835a #dfe7ea',
                             'fabric': '#bd5360 #d8707d #c95f3c #e8a23f #f6d28a #4f73bb #6f91d0 #e2a13c #f2b632 #35607a #fff8ea', 'sheer': '#3f8f8d'},
+    'Fan blades': {'chrome': '*'},
     'Apartment shell': {'plaster': '#f1e0bf #fff6e2 #fffaf0 #fff4e2', 'brick': '#c9614c', 'chrome': '#b9835a'},
     'Floorboards': {'woodZ': '*'}, 'part_door': {'chrome': '#f2c14b', 'satin': '*'}, 'part_pigeon': {},
     'Mostly Open shell': {'plaster': '#3a8683 #f3e8cf', 'concrete': '#fff4e2 #bdb5a6 #8d8578', 'fabric': '#ea7434', 'metal': STEEL, 'chrome': '#f2b632'},
@@ -299,8 +301,9 @@ for ob in list(bpy.data.objects): bpy.data.objects.remove(ob)
 def zone(k):
     o = OBJECTS[k]
     if o.group != 'auto': return o.group
+    # Squares of the map about 17 m across, so whatever is behind you or past the fog isn't drawn
     x = sum(v.x for v in o.verts) / len(o.verts); z = sum(v.z for v in o.verts) / len(o.verts)
-    return 'park' if z > 8 and -30 < x < 19 else 'west' if x < -13 else 'mid' if x < 20 else 'east'
+    return f'city{int((x + 60) // 17)}{int((z + 40) // 17)}'
 
 
 bins = {}
@@ -308,7 +311,7 @@ for k, o in enumerate(OBJECTS):
     if o.group == 'ground':  # split the ground so off-screen parts can be skipped
         for i, f in enumerate(o.faces):
             c = o.verts[f[0]]
-            bins.setdefault((f"ground{'W' if c.x < -13 else 'M' if c.x < 19 else 'E'}{'S' if c.z > 8 else 'N'}", False, o.mats[i]), {}).setdefault(k, []).append(i)
+            bins.setdefault((f"ground{int((c.x + 60) // 24)}{int((c.z + 40) // 24)}", False, o.mats[i]), {}).setdefault(k, []).append(i)
         continue
     if not o.faces: continue
     where = zone(k)

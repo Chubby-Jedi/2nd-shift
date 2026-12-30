@@ -9,8 +9,8 @@ export class Input {
     this.onKey = null; // (code, event) => void, ignores auto-repeat
     this.onKeyUp = null;
     this.onLockLost = null;
-    this.releasing = false;
-    this.wanted = false;
+    this.wanted = false; // does the game want the mouse right now?
+    this.askedAt = -1e9;
     this.lostAt = -1e9;
 
     addEventListener('keydown', (e) => {
@@ -37,8 +37,11 @@ export class Input {
         return;
       }
       this.clear();
-      if (!this.releasing) { this.lostAt = performance.now(); this.onLockLost?.(); }
-      this.releasing = false;
+      if (!this.wanted) return; // the game let go of it
+      // Panels opening and closing quickly: this is the last release arriving late, not the player pressing Esc
+      if (performance.now() - this.askedAt < 400) { this.lock(); return; }
+      this.lostAt = performance.now();
+      this.onLockLost?.();
     });
   }
 
@@ -46,6 +49,7 @@ export class Input {
 
   async lock() {
     this.wanted = true;
+    this.askedAt = performance.now(); // even if it still looks locked: a release may be on its way
     if (this.locked) return;
     try { await this.canvas.requestPointerLock(); } catch { /* drag to look still works */ }
   }
@@ -53,7 +57,6 @@ export class Input {
   unlock() {
     this.wanted = false;
     if (!this.locked) return;
-    this.releasing = true;
     document.exitPointerLock();
   }
 

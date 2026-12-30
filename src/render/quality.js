@@ -1,10 +1,14 @@
-// Graphics presets, plus the sliders that override them.
+// Graphics presets, plus the sliders that override them, and the rules for picking one when the player hasn't.
+// cap: most device pixels drawn per screen pixel. lamps: streetlights that really light things (the rest keep their glow on the ground). far: where the fog closes, and nothing past it is drawn.
 export const PRESETS = {
-  low: { shadows: 0, reflections: 0, particles: 0.3, resolution: 0.75, motionBlur: 0, post: false, samples: 0, ao: 0, bloom: false, volumetrics: false },
-  medium: { shadows: 1, reflections: 0, particles: 0.6, resolution: 1, motionBlur: 0, post: true, samples: 0, ao: 0, bloom: true, volumetrics: false },
-  high: { shadows: 2, reflections: 1, particles: 1, resolution: 1, motionBlur: 0.35, post: true, samples: 4, ao: 8, bloom: true, volumetrics: true },
-  ultra: { shadows: 3, reflections: 2, particles: 1.6, resolution: 1.5, motionBlur: 0.35, post: true, samples: 4, ao: 14, bloom: true, volumetrics: true },
+  basic: { shadows: 0, reflections: 0, particles: 0, resolution: 0.5, motionBlur: 0, post: false, samples: 0, ao: 0, bloom: false, volumetrics: false, cap: 1, lamps: 2, far: 62 },
+  low: { shadows: 0, reflections: 0, particles: 0.3, resolution: 0.75, motionBlur: 0, post: false, samples: 0, ao: 0, bloom: false, volumetrics: false, cap: 1, lamps: 4, far: 130 },
+  medium: { shadows: 1, reflections: 0, particles: 0.6, resolution: 1, motionBlur: 0, post: true, samples: 0, ao: 0, bloom: true, volumetrics: false, cap: 1.25, lamps: 6, far: 130 },
+  high: { shadows: 2, reflections: 1, particles: 1, resolution: 1, motionBlur: 0.35, post: true, samples: 4, ao: 8, bloom: true, volumetrics: true, cap: 2, lamps: 6, far: 130 },
+  ultra: { shadows: 3, reflections: 2, particles: 1.6, resolution: 1.5, motionBlur: 0.35, post: true, samples: 4, ao: 14, bloom: true, volumetrics: true, cap: 2, lamps: 6, far: 130 },
 };
+export const NAMES = { basic: 'Bare minimum', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
+const LADDER = Object.keys(PRESETS);
 export const SHADOWS = [
   { name: 'Off' },
   { name: 'Low', size: 1024, radius: 1.6, lamps: false },
@@ -13,11 +17,45 @@ export const SHADOWS = [
 ];
 export const TUNABLE = ['shadows', 'reflections', 'particles', 'resolution', 'motionBlur'];
 
-/** The preset, with anything the player moved by hand on top. */
-export function resolve(settings) {
-  const base = PRESETS[settings.quality] ?? PRESETS.high;
-  const out = { ...base, name: PRESETS[settings.quality] ? settings.quality : 'high' };
+/** Starting preset for a graphics card, going by the name the browser gives it. Unknown names get Medium. */
+export function detect(gpu = '') {
+  if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu)) return 'basic'; // no graphics card at all
+  if (/mali|adreno|powervr|videocore|intel.*(hd graphics|gma)/i.test(gpu)) return 'low';
+  return 'medium';
+}
+
+/** The preset in use. `picked` is false when the game chose it, which means the game may also lower it. */
+export function resolve(settings, gpu = '') {
+  const picked = Object.hasOwn(PRESETS, settings.quality);
+  const auto = Object.hasOwn(PRESETS, settings.auto ?? '') ? settings.auto : detect(gpu);
+  const name = picked ? settings.quality : auto;
+  const out = { ...PRESETS[name], name, picked };
   for (const k of TUNABLE) if (Number.isFinite(settings.gfx?.[k])) out[k] = settings.gfx[k];
   out.shadows = Math.max(0, Math.min(3, Math.round(out.shadows)));
   return out;
+}
+
+export const below = (name) => LADDER[LADDER.indexOf(name) - 1] ?? null;
+
+const WINDOW = 3000; // ms looked at in one go
+const SETTLE = 2500; // ms ignored after a change, while shaders compile
+const SLOW = 36; // average ms a frame, about 28 FPS
+const DIRE = 125; // 8 FPS: not playable, whoever picked the preset
+
+/** Watches frame times and says when to drop a preset: 'slow' after two bad windows in a row, 'dire' if it can't be played. */
+export class Governor {
+  constructor() { this.reset(); }
+  reset() { this.wait = SETTLE; this.time = 0; this.count = 0; this.bad = 0; this.dire = 0; }
+  feed(ms) {
+    if (this.wait > 0) { this.wait -= ms; return null; }
+    if (ms > 2000) return null; // a stall or a sleeping laptop says nothing about the preset
+    this.time += ms; this.count++;
+    if (this.time < WINDOW || this.count < 4) return null;
+    const avg = this.time / this.count;
+    this.time = this.count = 0;
+    this.bad = avg > SLOW ? this.bad + 1 : 0;
+    this.dire = avg > DIRE ? this.dire + 1 : 0;
+    if (this.dire >= 2) return 'dire';
+    return this.bad >= 2 ? 'slow' : null;
+  }
 }

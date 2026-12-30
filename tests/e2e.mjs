@@ -5,7 +5,7 @@ import { makeBot } from './bot.mjs';
 
 const bot = await makeBot(5192);
 const { page, kb, G, data, log, walk, creep, use, choose, frames, until, idle, go, putDown, tend, packAll, sellTo, errors, close } = bot;
-const SPOT = [-22.5, -11.8]; // stand here to work on the first light
+const SPOT = [-22.5, -11.9]; // stand here to work on the first light
 
 try {
   await page.click('text=New game');
@@ -13,7 +13,7 @@ try {
   log('pointer lock:', await G(() => window.__game.input.locked));
 
   // Place the light and both pots from the inventory
-  await creep(...SPOT);
+  await creep(...SPOT, 0.28);
   await kb.press('Tab');
   await page.locator('.slot', { hasText: 'Grow light' }).getByRole('button').click();
   await kb.press('KeyR');
@@ -109,7 +109,7 @@ try {
 
   await go.homeFromStore();
   await walk(SPOT);
-  await creep(...SPOT);
+  await creep(...SPOT, 0.28);
   await kb.press('Tab');
   await page.locator('.slot', { hasText: 'in use' }).last().getByRole('button').click();
   await putDown(...Object.values((await slots())[0]));

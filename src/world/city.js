@@ -105,7 +105,8 @@ function radial() {
   c.width = c.height = 128;
   const g = c.getContext('2d');
   const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  r.addColorStop(0, '#fff'); r.addColorStop(0.5, '#666'); r.addColorStop(1, '#000');
+  // Fades out smoothly, so there's no visible edge to the circle
+  for (let i = 0; i <= 10; i++) { const v = Math.round(255 * (1 - (i / 10) ** 2) ** 2.5); r.addColorStop(i / 10, `rgb(${v} ${v} ${v})`); }
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(c);
 }

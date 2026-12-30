@@ -16,7 +16,8 @@ try {
 
   await use('pilar', 'shop');
   const buy = async (name) => { await page.getByRole('button', { name: `Buy ${name}`, exact: true }).click(); await frames(); };
-  await buy('Big Can'); await buy('Shower Can'); await buy('Foot Sealer'); await buy('Bag-O-Matic'); await buy('Grow light');
+  const think = () => page.waitForTimeout(550); // the next tier can't be bought by the same double-click
+  await buy('Big Can'); await think(); await buy('Shower Can'); await buy('Foot Sealer'); await think(); await buy('Bag-O-Matic'); await buy('Grow light');
   await buy('3 × 5 empty baggies');
   let d = await data();
   assert.equal(d.money, 1167 - 40 - 130 - 90 - 240 - 60 - 15);

@@ -7,6 +7,13 @@ import table from '../world/surfaces.json';
 import { materials, seeThrough } from '../world/kit.js';
 import { wind, foliageSway } from '../world/model.js';
 
+// Three.js runs the full lighting sum for every lamp on every pixel, even lamps that are off or too far away to reach it.
+// Those add exactly nothing, so skipping them changes no pixel and saves a lot.
+const chunk = 'lights_fragment_begin';
+const sum = /(getPointLight\w*Info\([\s\S]*?)(RE_Direct\([^;]*;)/;
+if (!sum.test(THREE.ShaderChunk[chunk])) console.warn('Lamp skipping needs updating for this version of three.js');
+THREE.ShaderChunk[chunk] = THREE.ShaderChunk[chunk].replace(sum, '$1if ( directLight.visible ) { $2 }');
+
 const SIZE = 512;
 const COUNT = 9;
 
@@ -30,7 +37,11 @@ export const shared = {
   wind,
 };
 
-export async function loadSurfaces(renderer) {
+let loading = null;
+/** The surface textures. Only Medium and up use them, so Low never downloads them. */
+export const loadSurfaces = (renderer) => (loading ??= load(renderer).catch((err) => { loading = null; throw err; }));
+
+async function load(renderer) {
   const img = await new THREE.ImageLoader().loadAsync(atlasUrl);
   const c = document.createElement('canvas');
   c.width = SIZE * 4; c.height = SIZE * COUNT;
@@ -162,6 +173,9 @@ export function dress(mat, { surfaces = false, thin = 0, sway = false, skin = fa
         float skylight = mix(1.0, room1 > room2 ? roomLight.x : roomLight.y, inside);
 ${surfaces ? `        // Flat upright things (signs, van sides) can catch a lamp dead on and flare
         if (abs(gn.y) < 0.5) reflectedLight.directSpecular *= min(1.0, 0.35 / max(1e-3, max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b))));` : ''}
+        // A lamp caught dead centre in a puddle can come out thousands of times brighter than white. Past this it looks the same,
+        // and without a ceiling the sum can overflow, which some cards show as a blown-out blob.
+        reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(60.0));
         reflectedLight.indirectDiffuse *= skylight;
         reflectedLight.indirectSpecular *= min(1.0, skylight * skylight) * mix(1.0, 0.6, inside);
         // Thin things glow when the sun is behind them

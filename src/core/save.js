@@ -1,10 +1,11 @@
 import { newData, startingItems, toWorld, GameState } from './state.js';
+import { readOrders } from './orders.js';
 import { FURNITURE, isItem, planOf, footprint, centre, snap, problem, nearest } from './grid.js';
-import { STRAINS, STRAIN_IDS, CANS, PACKING, LIGHT, POT, DEMAND } from '../config.js';
+import { STRAINS, STRAIN_IDS, CANS, PACKING, LIGHT, POT, DEMAND, GEAR } from '../config.js';
 
 const KEY = '2nd-shift/save';
 const SETTINGS_KEY = '2nd-shift/settings';
-const SETTINGS = { sensitivity: 1, volume: 0.6, quality: 'high', gfx: {}, weather: 'auto', fps: false };
+const SETTINGS = { sensitivity: 1, volume: 0.6, quality: 'auto', auto: null, gfx: {}, weather: 'auto', scenery: false, fps: false, limit: 0 };
 
 const count = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : fallback);
 const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
@@ -72,7 +73,7 @@ function layOut(home, list, version, room, d) {
   const seen = {};
   for (const [i, it] of list.entries()) {
     if (!it || !isItem(it.type) || (allowed && !allowed.includes(it.type))) continue;
-    if (it.type in room) { if (room[it.type] < 1) continue; } else if ((seen[it.type] = (seen[it.type] ?? 0) + 1) > 1) continue;
+    if (it.type in room) { if (room[it.type] < 1) continue; } else if ((seen[it.type] = (seen[it.type] ?? 0) + 1) > (GEAR[it.type]?.max ?? 1)) continue;
     if (it.type === 'pot') { free.push(it); continue; }
     const rot = count(it.rot) % 4;
     let { x, z, col, row } = it;
@@ -151,6 +152,7 @@ export function sanitize(raw) {
     d.tried[s] = !!raw.tried?.[s] || d.seeds[s] > 0;
   }
   for (const s of Object.keys(d.stats)) d.stats[s] = count(raw.stats?.[s]);
+  readOrders(raw, d);
   d.can.level = Math.min(count(raw.can?.level), CANS.length - 1);
   d.can.charges = Math.min(count(raw.can?.charges), CANS[d.can.level].charges);
   d.packing = Math.min(count(raw.packing), PACKING.length - 1);
@@ -162,6 +164,8 @@ export function sanitize(raw) {
   d.properties = {};
   for (const id of Object.keys(homes)) if (planOf(id)?.def.built) d.properties[id] = { placed: layOut(id, homes[id]?.placed, raw.version, room, d) };
   if (!d.properties.apartment) d.properties.apartment = { placed: layOut('apartment', null, 3, room, d) };
+  // Never more of anything than you could own
+  for (const t of FURNITURE) d.stored[t] = Math.min(d.stored[t], Math.max(0, (GEAR[t]?.max ?? 1) - Object.values(d.properties).reduce((n, p) => n + p.placed.filter((i) => i.type === t).length, 0)));
   d.home = Object.hasOwn(d.properties, raw.home ?? '') ? raw.home : 'apartment';
   for (const [key, type] of [['pots', 'pot'], ['lights', 'light']]) d[key] = Math.min(d[key] + count(raw[key]), room[type] + d[key]);
   // Never hand back a game with nothing to grow in.
@@ -186,5 +190,10 @@ function write(key, value) {
 
 export const loadGame = () => sanitize(read(KEY));
 export const saveGame = (data) => write(KEY, pack(data));
-export const loadSettings = () => ({ ...SETTINGS, ...read(SETTINGS_KEY) });
+export function loadSettings() {
+  const stored = read(SETTINGS_KEY);
+  // Someone with a save but no settings has been playing on High, the old default. Leave them there; the game can still step down.
+  if (!stored && read(KEY)) return { ...SETTINGS, auto: 'high' };
+  return { ...SETTINGS, ...stored };
+}
 export const saveSettings = (s) => write(SETTINGS_KEY, s);

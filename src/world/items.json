@@ -9,5 +9,8 @@
   "table": { "name": "Coffee table", "size": [1.15, 0.6], "height": 0.5 },
   "boxes": { "name": "Moving boxes", "size": [0.6, 0.57], "height": 0.7 },
   "lamp": { "name": "Floor lamp", "size": [0.54, 0.54], "height": 1.5 },
+  "barrel": { "name": "Water barrel", "size": [0.58, 0.58], "use": true, "height": 0.7 },
+  "fan": { "name": "Fan", "size": [0.56, 0.5], "height": 0.6 },
+  "shelf": { "name": "Supply shelf", "size": [1.12, 0.52], "height": 1.0 },
   "rug": { "name": "Rug", "size": [3.58, 2.3], "flat": true, "height": 0.17 }
 }

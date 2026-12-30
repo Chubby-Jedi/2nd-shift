@@ -64,6 +64,8 @@ export class Sound {
       dig: () => { n(130, 0, 0.09, 'triangle', 0.2, 0.6); n(110, 0.1, 0.1, 'triangle', 0.2, 0.6); },
       place: () => n(120, 0, 0.14, 'triangle', 0.3, 0.5),
       flap: () => { for (let i = 0; i < 7; i++) n(170 + Math.random() * 90, i * 0.055, 0.05, 'triangle', 0.06, 0.6); },
+      text: () => { n(1047, 0, 0.09, 'sine', 0.16); n(1397, 0.11, 0.16, 'sine', 0.16); },
+      buzz: () => { n(118, 0, 0.3, 'sawtooth', 0.05); n(121, 0, 0.3, 'square', 0.03); },
       step: () => n(95 + Math.random() * 25, 0, 0.07, 'triangle', 0.1, 0.5),
       click: () => n(520, 0, 0.05, 'triangle', 0.1),
       deny: () => { n(180, 0, 0.1, 'square', 0.05); n(140, 0.09, 0.14, 'square', 0.05); },

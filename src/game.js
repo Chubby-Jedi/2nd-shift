@@ -22,16 +22,36 @@ import { Conversations } from './systems/conversations.js';
 import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
 import { el } from './ui/dom.js';
-import { STRAINS } from './config.js';
-import { resolve, SHADOWS } from './render/quality.js';
-import { loadSurfaces, wear } from './render/surfaces.js';
+import { STRAINS, GEAR, CLIENTS, RANKS } from './config.js';
+import { Doors } from './world/doors.js';
+import { Phone } from './ui/phone.js';
+import { Zones } from './world/zones.js';
+import { resolve, below, Governor, NAMES, SHADOWS } from './render/quality.js';
+import { loadSurfaces, wear, shared } from './render/surfaces.js';
 import { Pipeline } from './render/pipeline.js';
 import { Effects } from './render/effects.js';
+import { Meter } from './render/meter.js';
 import { Weather } from './render/weather.js';
 
 const AUTOSAVE = 20;
 const CASTERS = 2; // streetlights that throw shadows at any one time
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** One drawing context for the whole visit. Smoothing is only worth paying for on Low: the higher presets do their own, and without a graphics card it's too slow. */
+function openWebGL(canvas, settings) {
+  const probe = document.createElement('canvas').getContext('webgl2');
+  if (!probe) throw new Error('No WebGL 2');
+  const { name } = resolve(settings, gpuName(probe));
+  probe.getExtension('WEBGL_lose_context')?.loseContext();
+  const gl = canvas.getContext('webgl2', { alpha: true, // the item pictures are drawn on this canvas too, and need a see-through background
+     depth: true, stencil: false, antialias: name === 'low', powerPreference: 'high-performance' });
+  if (!gl) throw new Error('No WebGL 2');
+  return gl;
+}
+function gpuName(gl) {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+}
 
 export class Game {
   constructor(canvas, ui, model) {
@@ -39,7 +59,11 @@ export class Game {
     const saved = loadGame();
     this.state = new GameState(saved ?? undefined);
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const gl = openWebGL(canvas, this.settings);
+    this.gpu = gpuName(gl);
+    this.governor = new Governor();
+    this.renderer = new THREE.WebGLRenderer({ canvas, context: gl });
+    this.meter = new Meter(gl);
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene = new THREE.Scene();
@@ -63,10 +87,13 @@ export class Game {
     this.fade = el('div.fade');
     ui.append(this.fade);
     this.hud = new Hud(ui);
+    this.zones = new Zones(this.scene, this.state);
     this.builder = new Builder(this, canvas);
     this.bar = new BuildBar(ui, this);
     this.panels = new Panels(ui, this);
     this.talks = new Conversations(this);
+    this.phone = new Phone(this);
+    this.doors = new Doors(this.scene);
     this.marker = this.makeMarker();
     this.weather = new Weather();
     this.effects = new Effects(this.scene, this.city);
@@ -74,7 +101,6 @@ export class Game {
     this.pipeline.prepass(model.city);
     Pipeline.tagReflected(this.scene);
     this.marker.layers.set(0);
-    this.ready = loadSurfaces(this.renderer);
     this.setupInteractions();
     this.setupInput(canvas);
     this.bindState();
@@ -83,8 +109,11 @@ export class Game {
     this.sinceSave = 0;
     this.player.place(this.state.data.player ?? APARTMENT.spawn);
     this.applyQuality();
+    this.ready = this.dressed;
     addEventListener('resize', () => this.resize());
-    addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'play') this.save(); this.pause(); } });
+    canvas.addEventListener('webglcontextlost', () => this.lostGraphics());
+    canvas.addEventListener('webglcontextrestored', () => location.reload());
+    addEventListener('visibilitychange', () => { this.stale = true; this.governor.reset(); if (document.hidden) { if (this.mode === 'play') this.save(); this.pause(); } });
     addEventListener('pagehide', () => { if (this.mode !== 'title') this.save(); });
 
     if (this.atHome) this.builder.free(); // furniture may have shifted since that save
@@ -103,6 +132,9 @@ export class Game {
 
   bindState() {
     this.state.addEventListener('ripe', () => { this.hud.toast('A plant is ready to harvest', 'gain'); this.sound.play('ready'); });
+    this.state.addEventListener('text', () => { const { who } = this.state.news; this.hud.toast(`${CLIENTS[who].name} texted you. Press P.`); this.sound.play('text'); });
+    this.state.addEventListener('missed', () => { const { who } = this.state.news; this.hud.toast(`You left ${CLIENTS[who].name} waiting too long. Word gets around.`, '', 5000); this.sound.play('miss'); });
+    this.state.addEventListener('rank', () => { this.promoted = true; });
     this.state.addEventListener('layout', () => { this.greenhouse.sync(); this.syncInteractions(); });
     this.state.addEventListener('change', () => { if (this.mode === 'play') this.save(); });
   }
@@ -132,8 +164,11 @@ export class Game {
         act: () => { npc.greet(); this.openPanel(() => this.talks.talk(npc.id)); },
       });
     }
+    for (const [id, door] of Object.entries(this.doors.list)) {
+      it.add({ id: `door:${id}`, pos: door.pos, reach: 2.6, cone: 0.86, label: () => this.talks.doorLabel(id), act: () => { this.sound.play('buzz'); this.openPanel(() => this.talks.door(id)); } });
+    }
     const focus = (id) => this.npcs[id].focus;
-    this.targets = { sink: new THREE.Vector3(SINK.x, SINK.y, SINK.z), room: new THREE.Vector3(-22.4, 1, -12), dez: focus('dez'), vern: focus('vern'), pilar: focus('pilar') };
+    this.targets = { ...Object.fromEntries(Object.entries(this.doors.list).map(([id, d]) => [`door:${id}`, d.pos])), sink: new THREE.Vector3(SINK.x, SINK.y, SINK.z), room: new THREE.Vector3(-22.4, 1, -12), dez: focus('dez'), vern: focus('vern'), pilar: focus('pilar') };
     this.syncInteractions();
   }
 
@@ -144,8 +179,8 @@ export class Game {
     for (const item of this.state.placed) {
       const { name, height, use } = ITEMS[item.type];
       if (!['light', 'pot'].includes(item.type)) {
-        const does = { bench: ['Pack buds', () => this.openPanel(() => this.panels.pack())], bed: ['Sleep', () => this.openPanel(() => this.talks.bed())] }[item.type];
-        it.add({ itemId: item.id, id: item.type, pos: new THREE.Vector3(item.x, height, item.z), cone: use ? 0.82 : 0.95, reach: use ? 3.2 : 2.6, label: () => does?.[0] ?? '', altLabel: () => `Move ${name.toLowerCase()}`, act: does?.[1] });
+        const does = { barrel: [() => `Fill the can (${this.state.data.can.charges}/${this.state.can.charges})`, () => this.fillCan(new THREE.Vector3(item.x, 0.95, item.z))], bench: ['Pack buds', () => this.openPanel(() => this.panels.pack())], bed: ['Sleep', () => this.openPanel(() => this.talks.bed())] }[item.type];
+        it.add({ itemId: item.id, id: GEAR[item.type] ? `item:${item.id}` : item.type, pos: new THREE.Vector3(item.x, height, item.z), cone: use ? 0.82 : 0.95, reach: use ? 3.2 : 2.6, label: () => (typeof does?.[0] === 'function' ? does[0]() : does?.[0] ?? ''), altLabel: () => `Move ${name.toLowerCase()}`, act: does?.[1] });
         continue;
       }
       if (item.type === 'light') {
@@ -175,7 +210,7 @@ export class Game {
 
   setupInput(canvas) {
     this.input.onLockLost = () => this.pause(); // the browser eats Esc while the mouse is captured
-    this.input.onKey = (code) => {
+    this.input.onKey = (code, e) => {
       this.sound.wake();
       if (this.mode === 'title') return;
       if (code === 'Escape') {
@@ -188,13 +223,19 @@ export class Game {
         return;
       }
       if (this.mode !== 'play') return;
-      if (this.builder.on) { this.buildingKey(code); return; }
+      if (this.builder.on) { this.buildingKey(code, e); return; }
       if (code === 'Tab') {
         if (this.panels.kind === 'inventory') this.closePanel();
         else if (!this.panels.open) this.openPanel(() => this.panels.inventory());
         return;
       }
       if (this.panels.open) { this.panels.key(code); return; }
+      if (code === 'KeyP' && !this.actions.busy && !this.asleep) {
+        this.placement.stop();
+        this.sound.play('click');
+        this.openPanel(() => this.phone.open(this.state.orders.offers.length ? 'orders' : this.phone.tab));
+        return;
+      }
       if (this.actions.busy || this.asleep) return;
       if (this.placement.active) { this.placingKey(code); return; }
       if (code === 'KeyB') { this.startBuilding(); return; }
@@ -210,6 +251,7 @@ export class Game {
   // ---- Modes ----
   play() {
     this.mode = 'play';
+    this.governor.reset();
     this.panels.clear();
     this.input.clear();
     this.input.lock();
@@ -223,19 +265,24 @@ export class Game {
     this.stopHands();
     this.mode = 'pause';
     this.input.unlock();
+    this.stale = true;
     this.panels.pause();
   }
 
   toTitle(hasSave) {
     if (this.mode !== 'title') { this.save(); hasSave = true; }
     this.mode = 'title';
+    this.hasSave = hasSave;
     document.body.classList.remove('playing');
+    this.showScenery();
     this.panels.title(hasSave);
+    this.warmUp();
   }
 
   newGame() {
     this.stopHands();
     this.state.data = new GameState().data;
+    this.state.history.clear();
     this.state.changed('layout');
     this.hud.resetMoney();
     const { door } = this.city.apartment;
@@ -270,13 +317,27 @@ export class Game {
     this.save();
   }
 
-  buildingKey(code) {
+  buildingKey(code, e = {}) {
     const { active } = this.placement;
+    if (e.ctrlKey || e.metaKey) {
+      if (code === 'KeyZ' || code === 'KeyY') e.preventDefault?.();
+      if (code === 'KeyZ') this.stepBack(e.shiftKey ? 'redo' : 'undo');
+      if (code === 'KeyY') this.stepBack('redo');
+      return;
+    }
+    if (code === 'KeyC') this.builder.recentre();
     if (code === 'KeyB') { this.stopBuilding(); return; }
-    if (code === 'KeyR' && active) { this.placement.turn(); this.sound.play('click'); }
+    if (code === 'KeyR' && active) { this.placement.turn(e.shiftKey ? -1 : 1); this.sound.play('click'); }
     const id = active?.id ?? this.builder.hover;
     if (code === 'KeyX' && id) this.putAway(id);
     else if (code === 'KeyX' && active) this.placement.stop();
+  }
+
+  /** Undo or redo a change to the layout. If you're holding something, undo just lets go of it. */
+  stepBack(way) {
+    if (this.placement.active) { this.placement.stop(); if (way === 'undo') return; }
+    const r = this.state[way]();
+    if (r.ok) this.sound.play('place'); else this.refuse(r);
   }
 
   putAway(id) {
@@ -297,12 +358,18 @@ export class Game {
   refuse(result) { this.sound.play('deny'); this.hud.toast(result.reason); }
 
   buy(item, count) {
+    // Buying an upgrade puts the next, dearer one under the mouse. The second half of a double-click shouldn't buy that too.
+    const oneOff = item.left === 1;
+    if (oneOff && this.bought?.id === item.id && performance.now() - this.bought.at < 500) return;
     const r = this.state.buy(item.id, count);
     if (!r.ok) { this.refuse(r); return; }
-    const big = ['can', 'packing', 'light'].includes(item.id);
+    this.bought = { id: item.id, at: performance.now() };
+    this.panels.spent = r.cost;
+    const gear = item.id.startsWith('gear:');
+    const big = gear || ['can', 'packing', 'light'].includes(item.id);
     this.sound.play(big ? 'upgrade' : 'cash');
     this.hud.toast(`Bought ${count > 1 ? `${count} × ` : ''}${r.name}`, 'gain');
-    this.panels.shop(big ? 'Delivered before you get home. Do not ask how.' : 'Pleasure. Allegedly.');
+    this.panels.shop(gear ? 'It works better in some spots than others. Like most of us.' : big ? 'Delivered before you get home. Do not ask how.' : 'Pleasure. Allegedly.');
   }
 
   startPlacing(type, id = null) {
@@ -357,21 +424,51 @@ export class Game {
     this.closePanel();
   }
 
-  fillCan() {
+  fillCan(from = this.targets.sink) {
     if (this.state.data.can.charges >= this.state.can.charges) { this.hud.toast('The can is already full.'); return; }
-    this.actions.fill(this.targets.sink, this.state.data.can.level, () => { this.state.fillCan(); this.sound.play('collect'); });
+    this.actions.fill(from, this.state.data.can.level, () => { this.state.fillCan(); this.sound.play('collect'); });
   }
 
   sell(id, cart) {
+    if (this.actions.busy) return; // a second click on the same button
     const q = this.state.quote(id, cart);
     const npc = this.npcs[id];
     this.panels.clear(); // stay unlocked: the receipt opens in a moment
     npc.greet();
     this.actions.trade(npc.focus, q.lines[0], () => {
-      const r = this.state.sell(id, cart);
+      const r = this.state.sell(id, cart, q);
       if (!r.ok) { this.refuse(r); this.closePanel(); return; }
       this.panels.receipt(npc.name, r);
+      this.celebrate();
     });
+  }
+
+  /** Through the mail slot it goes. */
+  deliver(order, more) {
+    if (this.actions.busy) return; // a second click on the same button
+    const { orders } = this.state;
+    const bill = orders.bill(order, more);
+    if (!bill.ok) { this.refuse(bill); return; }
+    const { name, thanks } = CLIENTS[order.who];
+    this.panels.clear();
+    this.actions.trade(this.doors.list[order.who].slot, bill.lines[0], () => {
+      const r = orders.deliver(order.id, more, bill);
+      if (!r.ok) { this.refuse(r); this.closePanel(); return; }
+      this.panels.receipt(name, r, thanks[(this.state.data.clients[order.who].done - 1) % thanks.length]);
+      this.celebrate();
+    });
+  }
+
+  /** A new rank, with who can text you now. */
+  celebrate() {
+    if (!this.promoted) return;
+    this.promoted = false;
+    const { orders } = this.state;
+    const rank = RANKS[orders.rank];
+    const met = Object.values(CLIENTS).filter((c) => c.rank === orders.rank).map((c) => c.name);
+    const juggle = rank.calls > RANKS[orders.rank - 1].calls ? ` You can take ${rank.calls} orders at once.` : '';
+    this.sound.play('upgrade');
+    this.hud.toast(`New reputation: ${rank.name}.${met.length ? ` ${met.join(' and ')} got your number.` : ''}${juggle}`, 'gain', 7000);
   }
 
   sleep() {
@@ -390,7 +487,10 @@ export class Game {
   save() {
     this.state.data.player = this.player.snapshot();
     this.sinceSave = 0;
-    return saveGame(this.state.data);
+    const kept = saveGame(this.state.data);
+    if (!kept && !this.unsaved) this.hud.toast("This browser isn't letting the game save. Progress will be lost when you close the tab.", '', 9000);
+    this.unsaved = !kept;
+    return kept;
   }
 
   setSetting(key, value) {
@@ -398,13 +498,24 @@ export class Game {
     saveSettings(this.settings);
     if (key === 'volume') this.sound.setVolume(value);
     if (key === 'quality') this.settings.gfx = {}; // a preset replaces hand-made changes
+    if (key === 'quality') { this.settings.auto = null; this.eased = null; }
     if (key === 'quality' || key === 'gfx') this.applyQuality();
     if (key === 'weather') this.weather.first = true;
+    if (key === 'scenery') this.showScenery();
     if (key === 'quality') saveSettings(this.settings);
+    this.stale = true;
   }
 
   applyQuality() {
-    const gfx = (this.gfx = resolve(this.settings));
+    const gfx = (this.gfx = resolve(this.settings, this.gpu));
+    if (this.eased) Object.assign(gfx, resolve({ quality: this.eased }), { picked: true });
+    this.stale = true;
+    this.governor.reset();
+    this.dressed = gfx.post ? loadSurfaces(this.renderer).then(() => { this.stale = true; }) : Promise.resolve();
+    if (this.last) this.dressed.catch(() => this.hud.toast("The detailed textures didn't load. Check your connection, or use Low."));
+    this.city.lampLights.forEach((l, i) => { l.visible = i < gfx.lamps; });
+    this.scene.fog.near = Math.min(45, gfx.far * 0.45);
+    this.scene.fog.far = gfx.far;
     if (calm.matches) gfx.motionBlur = 0;
     const sh = SHADOWS[gfx.shadows];
     this.renderer.shadowMap.enabled = !!sh.size;
@@ -430,13 +541,15 @@ export class Game {
   }
 
   resize() {
-    const dpr = Math.min(devicePixelRatio, 2);
-    this.renderer.setPixelRatio(Math.min(dpr * this.gfx.resolution, Math.max(2, dpr)));
+    const dpr = Math.min(devicePixelRatio, this.gfx.cap);
+    this.renderer.setPixelRatio(Math.min(dpr * this.gfx.resolution, 2));
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.pipeline.configure(this.gfx);
     this.effects.configure(this.gfx, this.renderer.domElement.height);
+    this.stale = true;
+    if (this.mode === 'title') this.warmUp();
   }
 
   makeMarker() {
@@ -449,6 +562,12 @@ export class Game {
 
   // ---- Loop ----
   frame(now) {
+    // Nothing moves behind the menus, so nothing needs drawing: the last picture stays up until something changes it
+    const still = (this.mode === 'title' && !this.settings.scenery) || (this.mode === 'pause' && !this.stale);
+    if (still) { this.last = now; this.meter.skip(); return; }
+    if (this.settings.limit && now - this.last < 1000 / this.settings.limit - 3) return;
+    this.stale = false;
+    this.meter.begin(now);
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     if (this.mode === 'play') this.step(dt);
@@ -461,6 +580,8 @@ export class Game {
     this.sky.update(minutes, this.camera.position, dt, this.weather);
     if (this.mode !== 'pause') for (const n of Object.values(this.npcs)) n.update(dt, this.mode === 'play' ? this.player : { x: 99, z: 99 });
     if (this.mode === 'play') this.actions.update(dt);
+    this.doors.update(this.state.orders, now / 1000);
+    this.zones.update(this.mode === 'pause' ? 0 : dt, this.placement.active, this.builder.on);
     this.city.apartment.door.update(dt);
     this.greenhouse.update(this.mode === 'pause' ? 0 : dt, this.placement.active?.id ?? null, this.actions.current?.shake ?? null);
     const near = Math.min(9, ...this.state.lights.map((l) => Math.hypot(this.player.x - l.x, this.player.z - l.z)));
@@ -469,15 +590,17 @@ export class Game {
     // Shadows move slowly enough that redrawing them every other frame can't be seen, and it halves their cost.
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = (this.tickTock = !this.tickTock);
-    this.draw(minutes, dt);
-    this.countFrames(now);
+    // The shop and inventory cover the view, so the street behind them can tick over slowly
+    const covered = this.mode === 'play' && (this.panels.kind === 'shop' || this.panels.kind === 'inventory');
+    if (!covered || now - this.drawn > 120) { this.drawn = now; this.meter.startDraw(); this.draw(minutes, dt); this.meter.endDraw(); }
+    this.watchSpeed(now, covered);
   }
 
   /** Shadows for every streetlight would be slow, so the two casters move to the lamps closest to you. */
-  passShadows({ x, z }) {
+  passShadows({ x, z }, casters) {
     const lights = this.city.lampLights;
     const far = (l) => Math.hypot(l.position.x - x, l.position.z - z);
-    const [cast, plain] = [lights.slice(0, CASTERS), lights.slice(CASTERS)];
+    const [cast, plain] = [lights.slice(0, casters), lights.slice(casters)];
     const from = cast.reduce((a, b) => (far(b) > far(a) ? b : a));
     const to = plain.reduce((a, b) => (far(b) < far(a) ? b : a));
     if (far(to) + 3 > far(from)) return; // some slack, so they don't trade back and forth
@@ -489,7 +612,9 @@ export class Game {
   }
 
   draw(minutes, dt) {
-    if (this.gfx.shadows > 1) this.passShadows(this.camera.position);
+    const near = this.gfx.shadows > 1 ? CASTERS : this.gfx.lamps;
+    if (near < this.city.lampLights.length) this.passShadows(this.camera.position, near);
+    this.hideFar();
     this.sky.capture(minutes);
     const { x, z } = this.camera.position;
     const above = this.builder.on;
@@ -501,15 +626,58 @@ export class Game {
     this.pipeline.render(this.sky, this.weather, dt);
   }
 
-  countFrames(now) {
-    this.frames = (this.frames ?? 0) + 1;
-    if (now - (this.fpsAt ?? 0) < 500) return;
-    this.fps = Math.round((this.frames * 1000) / (now - (this.fpsAt ?? now - 1000)));
-    this.fpsAt = now; this.frames = 0;
-    // Say so once if it's struggling, rather than quietly changing the look
-    this.slow = this.mode === 'play' && this.gfx.post && this.fps < 35 ? (this.slow ?? 0) + 1 : 0;
-    if (this.slow === 16 && !this.hinted) { this.hinted = true; this.hud.toast('Running slow? Press Esc, then Graphics, and try a lower preset.'); }
-    this.hud.setFps(this.settings.fps ? this.fps : null);
+  /** Lower presets close the fog early. Whatever is behind it doesn't need drawing. */
+  hideFar() {
+    const { far } = this.gfx;
+    const p = this.camera.position;
+    for (const m of this.blocks ??= this.scene.children.find((o) => o.userData.blocks).children) m.visible = m.geometry.boundingSphere ? m.userData.middle.distanceTo(p) - m.userData.reach < far : true;
+  }
+
+  /** Frame counter, and the safety net: a preset the game picked gets lowered if it runs badly. One you picked is only overruled when it can't be played. */
+  watchSpeed(now, covered) {
+    const { meter } = this;
+    meter.end(now);
+    this.hud.setFps(this.settings.fps ? meter.report(this, this.settings.fps === 'full') : null);
+    if (this.mode !== 'play' || covered) return;
+    const verdict = this.governor.feed(meter.gap);
+    if (!verdict) return;
+    const next = below(this.gfx.name);
+    if (this.gfx.picked && verdict === 'slow') {
+      if (!this.hinted && next) { this.hinted = true; this.hud.toast('Running slow? Press Esc, then Graphics, and try a lower preset.'); }
+      this.governor.reset();
+      return;
+    }
+    this.governor.reset();
+    if (!next) return;
+    if (this.gfx.picked) this.eased = next; // for this visit only: your setting stays saved
+    else { this.settings.auto = next; saveSettings(this.settings); }
+    this.hud.toast(`Graphics lowered to ${NAMES[next]} to keep things moving. Change it under Esc, Graphics.`, '', 6000);
+    this.applyQuality();
+  }
+
+  /** The title screen shows a still picture unless the player asked for the moving one. */
+  showScenery() { document.body.classList.toggle('scenery', !!this.settings.scenery); }
+
+  /** Compile shaders while the player reads the title, so the first steps don't stutter. Never blocks the buttons for long. */
+  async warmUp() {
+    const turn = (this.warming = (this.warming ?? 0) + 1);
+    await this.dressed.catch(() => {});
+    await new Promise((r) => setTimeout(r, 300));
+    if (this.mode !== 'title' || turn !== this.warming) return;
+    const { minutes, day } = this.state.data.clock;
+    this.weather.first = true;
+    this.weather.update(this.settings.weather, day, minutes, 0);
+    this.sky.update(minutes, this.camera.position, 0, this.weather);
+    this.sky.capture(minutes);
+    await this.pipeline.compile();
+  }
+
+  lostGraphics() {
+    if (this.mode === 'play') this.save();
+    this.renderer.setAnimationLoop(null);
+    this.settings.auto = below(this.gfx.name) ?? 'basic';
+    saveSettings(this.settings);
+    this.panels.lost();
   }
 
   step(dt) {

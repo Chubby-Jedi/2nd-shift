@@ -1,6 +1,6 @@
 // Carrying something: a see-through copy follows your aim and snaps to the grid, green where it fits, red where it doesn't.
 import * as THREE from 'three';
-import { ITEMS, squares, snap, centre, problem, CELL } from '../core/grid.js';
+import { ITEMS, squares, snap, centre, problem, clashes, footprint, CELL } from '../core/grid.js';
 
 const dir = new THREE.Vector3();
 export const GOOD = new THREE.Color('#6fe39a');
@@ -26,6 +26,23 @@ export class Placement {
     this.spots.count = 0;
     this.spots.userData.unseen = true;
     scene.add(this.spots);
+    // An outline round the footprint, so its size reads at a glance
+    this.edge = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ depthWrite: false, depthTest: false, toneMapped: false, transparent: true, fog: false }), 4);
+    Object.assign(this.edge, { frustumCulled: false, renderOrder: 8, count: 0 });
+    this.edge.userData.unseen = true;
+    scene.add(this.edge);
+  }
+
+  /** Four thin strips round a block of squares. */
+  outline(col, row, w, d) {
+    const { plan } = this.state;
+    const [x0, z0, x1, z1] = [plan.x + col * CELL, plan.z + row * CELL, plan.x + (col + w) * CELL, plan.z + (row + d) * CELL];
+    const T = 0.05;
+    const m = new THREE.Matrix4();
+    [[(x0 + x1) / 2, z0, x1 - x0 + T, T], [(x0 + x1) / 2, z1, x1 - x0 + T, T], [x0, (z0 + z1) / 2, T, z1 - z0], [x1, (z0 + z1) / 2, T, z1 - z0]]
+      .forEach(([x, z, sx, sz], i) => this.edge.setMatrixAt(i, m.makeScale(sx, 1, sz).setPosition(x, plan.floor + 0.055, z)));
+    this.edge.count = 4;
+    this.edge.instanceMatrix.needsUpdate = true;
   }
 
   ghost(type) {
@@ -50,9 +67,10 @@ export class Placement {
     if (this.active) this.ghost(this.active.type).visible = false;
     this.active = null;
     this.spots.count = 0;
+    this.edge.count = 0;
   }
 
-  turn() { if (this.active) { this.active.rot = (this.active.rot + 1) % 4; this.update(); } }
+  turn(by = 1) { if (this.active) { this.active.rot = (this.active.rot + by + 4) % 4; this.update(); } }
 
   /** Where on the floor you are pointing. The building view sets `point` from the mouse. */
   aim() {
@@ -85,19 +103,25 @@ export class Placement {
     // The rules walk the whole floor, so only ask again when something changed
     const you = this.point ? null : this.player;
     const key = [a.slot, a.x, a.z, a.rot, you && Math.round(you.x * 10), you && Math.round(you.z * 10)].join();
-    if (key !== a.key) { a.key = key; a.why = a.slot ? '' : this.problem(a, you); a.ok = !a.why; }
+    if (key !== a.key) { a.key = key; a.why = a.slot ? '' : this.problem(a, you); a.ok = !a.why; a.tip = a.ok ? this.state.advice(a) : ''; a.bad = a.slot ? new Set() : clashes(plan, this.state.onGrid(a.id), a); }
 
     const g = this.ghost(a.type);
     g.position.set(a.x, plan.floor + (a.slot ? 0.085 : 0.01), a.z);
     g.rotation.y = (a.rot * Math.PI) / 2;
     const colour = a.ok ? GOOD : BAD;
     this.mat.uniforms.color.value.copy(colour);
-    this.spots.material.color.copy(colour);
-    this.spots.count = 0;
+    this.edge.material.color.copy(colour);
+    this.spots.count = this.edge.count = 0;
     if (!a.slot) {
       const m = new THREE.Matrix4();
-      for (const [c, r] of squares(a)) { const q = plan.middle(c, r); this.spots.setMatrixAt(this.spots.count++, m.makeTranslation(q.x, plan.floor + 0.05, q.z)); }
-      this.spots.instanceMatrix.needsUpdate = true;
+      for (const [c, r] of squares(a)) {
+        const q = plan.middle(c, r);
+        // Only the squares in trouble go red. If the squares are fine but the spot isn't (it blocks a path, say), they all do.
+        this.spots.setColorAt(this.spots.count, a.ok || (a.bad.size && !a.bad.has(`${c},${r}`)) ? GOOD : BAD);
+        this.spots.setMatrixAt(this.spots.count++, m.makeTranslation(q.x, plan.floor + 0.05, q.z));
+      }
+      this.spots.instanceMatrix.needsUpdate = this.spots.instanceColor.needsUpdate = true;
+      this.outline(a.col, a.row, ...footprint(a.type, a.rot));
     }
   }
 

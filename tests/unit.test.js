@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameState, newData, formatClock, toWorld, toLocal } from '../src/core/state.js';
 import { sanitize, pack } from '../src/core/save.js';
-import { Plan, PROPERTIES, planOf, problem, nearest, snap, centre, squares, reachable, FURNITURE, OUTSIDE } from '../src/core/grid.js';
+import { Plan, PROPERTIES, planOf, problem, nearest, snap, centre, squares, reachable, clashes, floorSpace, sizeText, OUTSIDE } from '../src/core/grid.js';
 import { Filler } from '../src/systems/filler.js';
 import { Colliders } from '../src/world/collision.js';
-import { STRAINS, PLANT, CANS, DEMAND, STAGES } from '../src/config.js';
+import { breeze, boosts, shelfAtBench } from '../src/core/layout.js';
+import { STRAINS, PLANT, CANS, DEMAND, STAGES, GEAR } from '../src/config.js';
+
+import { detect, resolve, below, Governor, PRESETS } from '../src/render/quality.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -196,7 +199,7 @@ test('a version 2 save keeps every light, pot and plant when it moves onto the g
     const now = gear(d);
     const has = (t) => now.filter((p) => p.type === t).length;
     assert.deepEqual([has('light') + d.lights, has('pot') + d.pots, now.filter((p) => p.plant).length + d.seeds.porch], [lights, pots, plants]);
-    assert.equal(d.properties.apartment.placed.length - now.length + Object.values(d.stored).reduce((a, b) => a + b), FURNITURE.length);
+    assert.equal(d.properties.apartment.placed.length - now.length + Object.values(d.stored).reduce((a, b) => a + b), planOf('apartment').def.start.length);
     const g = new GameState(d);
     for (const item of g.onGrid()) assert.equal(problem(g.plan, g.onGrid().filter((o) => o.col !== item.col || o.row !== item.row || o.type !== item.type), item), '');
     const again = sanitize(clone(pack(d)));
@@ -272,6 +275,109 @@ test('L-shaped, notched and divided floor plans work', () => {
   }
 });
 
+/** A bare apartment with one planted light, running across the room. */
+function bare(...gear) {
+  const g = new GameState(newData(), () => 0.5);
+  g.placed = [];
+  g.changed('layout');
+  const put = (type, col, row, rot = 0) => { const at = centre(g.plan, { type, col, row, rot }); g.addStock(type, 1); return g.place(type, at.x, at.z, rot).item; };
+  const light = put('light', 6, 5);
+  for (const s of g.freeSlots(light).slice(0, 2)) g.place('pot', s.x, s.z);
+  for (const p of g.pots) { g.plant(p.id, 'porch'); g.water(p.id); }
+  gear.forEach((a) => put(...a));
+  return { g, put, light, pots: g.pots };
+}
+
+test('a fan speeds up plants in front of it, and only those', () => {
+  const plain = bare();
+  const front = bare(['fan', 3, 5, 1]); // to the left, blowing right, along the light
+  const behind = bare(['fan', 3, 5, 3]); // same spot, wrong way round
+  for (const x of [plain, front, behind]) x.g.tick(10);
+  const grown = (x) => x.pots.map((p) => Math.round(p.plant.grown * 100) / 100);
+  assert.deepEqual([grown(plain), grown(front), grown(behind)], [[10, 10], [13.5, 13.5], [10, 10]]);
+  const water = (x) => x.pots[0].plant.water;
+  assert.ok(Math.abs((1 - water(front)) / (1 - water(plain)) - GEAR.fan.dry) < 1e-9);
+  assert.equal(water(behind), water(plain));
+  assert.equal(front.g.plantInfo(front.pots[0]).left, Math.ceil((90 - 13.5) / 1.35), 'the countdown should match');
+});
+
+test('furniture and walls stop the breeze; lights and pots do not', () => {
+  const { g, put, pots } = bare();
+  const fan = put('fan', 2, 5, 1);
+  const far = () => breeze(g.plan, g.placed, fan);
+  assert.equal(far(), GEAR.fan.reach, 'a light in the lane is fine');
+  const box = put('boxes', 4, 5);
+  assert.ok(far() < 1.5);
+  assert.deepEqual(boosts(g.plan, g.placed, pots[0]), { barrel: false, fan: false });
+  g.stow(box.id);
+  put('couch', 4, 8); // beside the lane
+  assert.equal(far(), GEAR.fan.reach);
+  const wall = put('fan', 14, 1, 1);
+  assert.ok(breeze(g.plan, g.placed, wall) < 1.1);
+  for (const rot of [0, 1, 2, 3]) { // the same in every direction
+    const f = { type: 'fan', x: -22.9, z: -11.8, rot };
+    const [dx, dz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][rot];
+    const at = (n) => boosts(g.plan, [f], { x: f.x + dx * n, z: f.z + dz * n }).fan;
+    assert.deepEqual([at(2), at(-2)], [true, false], `rot ${rot}`);
+  }
+});
+
+test('a barrel keeps nearby pots wet twice as long, and two do not stack', () => {
+  const plain = bare();
+  const near = bare(['barrel', 7, 7]);
+  const two = bare(['barrel', 7, 7], ['barrel', 6, 7]);
+  const away = bare(['barrel', 13, 11]);
+  for (const x of [plain, near, two, away]) x.g.tick(20);
+  const used = (x) => Math.round((1 - x.pots[0].plant.water) * 1000) / 1000;
+  assert.deepEqual([used(plain), used(near), used(two), used(away)], [0.4, 0.2, 0.2, 0.4]);
+});
+
+test('barrel and fan together: one drink takes a Porch Light all the way', () => {
+  const both = bare(['fan', 3, 5, 1], ['barrel', 7, 7]);
+  const fan = bare(['fan', 3, 5, 1]);
+  for (const x of [both, fan]) x.g.tick(200);
+  assert.deepEqual([both.g.plantInfo(both.pots[0]).mature, both.pots[0].plant.dried], [true, false]);
+  assert.equal(fan.g.plantInfo(fan.pots[0]).mature, false);
+});
+
+test('the shelf adds a bag per fill only when it touches the workbench', () => {
+  const { g, put } = bare();
+  put('bench', 14, 3);
+  const shelf = put('shelf', 12, 1);
+  assert.equal(g.perFill, 1, 'corner to corner is not touching');
+  const at = centre(g.plan, { type: 'shelf', col: 14, row: 1, rot: 0 });
+  g.move(shelf.id, at.x, at.z, 0);
+  assert.equal(g.perFill, 1, 'a gap');
+  const flush = centre(g.plan, { type: 'shelf', col: 14, row: 2, rot: 0 });
+  g.move(shelf.id, flush.x, flush.z, 0);
+  assert.equal(shelfAtBench(g.plan, g.placed), true);
+  g.data.buds.porch = 5; g.data.baggies = 9;
+  assert.equal(g.pack('porch', 'crisp').count, 2);
+});
+
+test('gear: buying, limits, saving and advice', () => {
+  const { g, light } = bare();
+  g.data.money = 1000;
+  assert.ok(g.buy('gear:barrel', 2).ok);
+  assert.equal(g.buy('gear:barrel').ok, false, 'two is the limit');
+  assert.ok(g.buy('gear:fan').ok && g.buy('gear:shelf').ok);
+  assert.equal(g.data.money, 1000 - 90 - 70 - 60);
+  const say = (type, col, row, rot = 0) => g.advice({ type, rot, ...centre(g.plan, { type, col, row, rot }) });
+  assert.equal(say('barrel', 7, 7), 'Reaches 3 of 3 plant spots');
+  assert.match(say('barrel', 13, 11), /Too far/);
+  assert.equal(say('fan', 3, 5, 1), 'Breeze reaches 3 of 3 plant spots');
+  assert.match(say('fan', 3, 5, 3), /No plant spots|in its face/);
+  const at = centre(g.plan, { type: 'fan', col: 3, row: 5, rot: 1 });
+  g.place('fan', at.x, at.z, 1);
+  assert.equal(say('boxes', 4, 5), 'Blocks the breeze to 3 plant spots');
+  assert.equal(g.advice({ type: 'light', id: light.id, x: light.x, z: light.z, rot: light.rot }), 'Breeze on 3 of 3');
+  const back = new GameState(sanitize(clone(pack(g.data))));
+  assert.deepEqual([back.stock('barrel'), back.stock('fan'), back.placed.filter((p) => p.type === 'fan').length, back.stock('shelf')], [2, 0, 1, 1]);
+  // Hand-edited saves don't get a warehouse
+  const rich = sanitize({ ...clone(pack(g.data)), stored: { barrel: 99, fan: 99 } });
+  assert.deepEqual([rich.stored.barrel, rich.stored.fan], [2, 1]);
+});
+
 test('sleeping lands on the next 4 PM', () => {
   const g = new GameState();
   g.sleep();
@@ -322,4 +428,112 @@ test('collision keeps a sprinting player out of walls and blocks reach', () => {
   assert.ok(p.x <= -0.299);
   assert.ok(c.blocked(-1, 0, 1, 0));
   assert.ok(!c.blocked(-1, 0, -0.5, 4));
+});
+
+test('graphics presets: detection, choices, overrides', () => {
+  assert.equal(detect('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)'), 'basic');
+  assert.equal(detect('Microsoft Basic Render Driver'), 'basic');
+  assert.equal(detect('ANGLE (Intel, Intel(R) HD Graphics 520 Direct3D11)'), 'low');
+  for (const name of ['ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11)', 'Apple M2', 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics)', '', undefined]) assert.equal(detect(name), 'medium', String(name));
+  assert.deepEqual([resolve({ quality: 'ultra' }, 'SwiftShader').name, resolve({ quality: 'ultra' }).picked], ['ultra', true], 'a choice beats detection');
+  assert.deepEqual([resolve({ quality: 'auto', auto: 'low' }).name, resolve({ quality: 'auto', auto: 'low' }).picked], ['low', false], 'what it learned beats detection');
+  assert.equal(resolve({ quality: 'constructor', auto: 'toString' }).name, 'medium', 'junk settings');
+  assert.deepEqual([resolve({ quality: 'low', gfx: { shadows: 9 } }).shadows, below('medium'), below('basic')], [3, 'low', null]);
+  assert.ok(Object.values(PRESETS).every((p) => p.cap && p.lamps && p.far));
+});
+
+test('the governor waits out hiccups and only acts on real slowness', () => {
+  const run = (g, ms, seconds) => { for (let t = 0; t < seconds * 1000; t += ms) { const v = g.feed(ms); if (v) return v; } return null; };
+  assert.equal(run(new Governor(), 33.4, 60), null, 'a steady 30 FPS is fine');
+  assert.equal(run(new Governor(), 50, 60), 'slow');
+  assert.equal(run(new Governor(), 400, 60), 'dire');
+  const g = new Governor();
+  assert.equal(run(g, 200, 2), null, 'shaders compiling');
+  for (let i = 0; i < 20; i++) { assert.equal(run(g, 16, 4), null); assert.equal(g.feed(900), null); }
+  assert.equal(new Governor().feed(60000), null);
+});
+
+test('undo and redo', () => {
+  const { g, light, pots } = setUp();
+  const at = () => clone(g.placed.map(({ id, x, z, rot }) => ({ id, x, z, rot })).sort((a, b) => a.id - b.id));
+  g.data.seeds.porch = 2;
+  const first = at();
+  assert.ok(g.move(light.id, light.x, light.z + 0.6, 1).ok);
+  const moved = at();
+  assert.ok(g.plant(pots[0].id, 'porch').ok);
+  const money = (g.data.money = 500);
+  assert.ok(g.undo().ok);
+  assert.deepEqual(at(), first, 'the pots ride back with the light');
+  assert.deepEqual([g.item(pots[0].id).plant.strain, g.data.money], ['porch', money], 'and nothing else changes');
+  assert.ok(g.redo().ok);
+  assert.deepEqual(at(), moved);
+  assert.ok(g.undo().ok);
+  // Undoing the pot's own placement would throw a plant away, so it refuses, and stays possible later
+  assert.ok(g.undo().ok, 'the empty pot goes back to storage');
+  assert.deepEqual([g.data.pots, g.undo().reason], [1, 'Something is growing in it now.']);
+  assert.ok(g.redo().ok);
+  assert.equal(g.data.pots, 0);
+  // Something new wipes the redo list, and ids survive the round trip
+  const lamp = g.placed.find((p) => p.type === 'lamp');
+  assert.ok(g.stow(lamp.id).ok);
+  assert.equal(g.data.stored.lamp, 1);
+  assert.ok(g.undo().ok);
+  assert.deepEqual([g.data.stored.lamp, clone(g.item(lamp.id))], [0, clone(lamp)]);
+  g.move(light.id, light.x, light.z, 1);
+  assert.equal(g.history.canRedo, g.history.future.length > 0);
+  const owned = () => ['pot', 'light', 'lamp', 'couch'].map((t) => g.owned(t));
+  const had = owned();
+  for (let i = 0; i < 100; i++) { g[i % 3 ? 'undo' : 'redo'](); assert.deepEqual(owned(), had, 'nothing is ever duplicated or lost'); }
+  assert.equal(new GameState().redo().ok, false);
+});
+
+test('floor space, footprints and which squares clash', () => {
+  const plan = planOf('apartment');
+  const g = new GameState();
+  const now = floorSpace(plan, g.onGrid());
+  assert.equal(now.used + now.free, now.total);
+  assert.deepEqual(floorSpace(plan, []).used, 0);
+  assert.equal(floorSpace(plan, [{ type: 'rug', col: 4, row: 6, rot: 0 }]).used, 0, 'you can stand things on a rug');
+  assert.equal(floorSpace(plan, [{ type: 'light', col: 6, row: 4, rot: 0 }]).used, 6);
+  assert.deepEqual([sizeText('light'), sizeText('light', 1), sizeText('pot')], ['1.8 × 0.8 m, 3 × 2 squares', '0.8 × 1.8 m, 2 × 3 squares', '0.4 × 0.4 m, 1 × 1 square']);
+  assert.deepEqual([...clashes(plan, [{ type: 'pot', col: 7, row: 5, rot: 0 }], { type: 'light', col: 6, row: 4, rot: 0 })], ['7,5']);
+  // Whatever clashes() marks, problem() refuses, on every property
+  for (const { id } of PROPERTIES) {
+    const p = planOf(id);
+    for (let row = -1; row <= p.rows; row++) for (let col = -1; col <= p.cols; col++) { const item = { type: 'couch', col, row, rot: row & 1 }; if (clashes(p, [], item).size) assert.ok(problem(p, [], item), `${id} ${col},${row}`); }
+  }
+});
+
+test('buying: exact money, limits, and nothing on a refusal', () => {
+  const g = new GameState();
+  for (const it of g.catalog()) {
+    for (const money of [it.price - 1, it.price]) {
+      const s = new GameState();
+      s.data.money = money;
+      const before = clone(s.data);
+      const r = s.buy(it.id);
+      assert.equal(r.ok, money === it.price, it.id);
+      if (r.ok) assert.equal(s.data.money, 0); else assert.deepEqual(clone(s.data), before, `${it.id} refused but changed something`);
+    }
+  }
+  for (const bad of [0, -1, 1.5, NaN, '2', Infinity]) assert.equal(g.buy('baggies', bad).ok, false);
+  g.data.money = 1e6;
+  let pots = 0;
+  while (g.buy('pot').ok) pots++;
+  assert.equal(pots + 2, g.ownedPots);
+  assert.equal(g.catalog().find((i) => i.id === 'pot').left, 0);
+});
+
+test('a sale pays what was agreed, once', () => {
+  const g = new GameState(newData(), () => 0.5);
+  g.data.bags.porch.plain = 2;
+  g.data.clock.minutes = 19 * 60 + 59;
+  const cart = g.bestCart('dez');
+  const q = g.quote('dez', cart);
+  g.data.clock.minutes = 20 * 60 + 1; // the night rate starts while the bag changes hands
+  const was = g.data.money;
+  const r = g.sell('dez', cart, q);
+  assert.deepEqual([r.total, g.data.money - was, g.bagTotal, r.balance], [q.total, q.total, 0, g.data.money]);
+  assert.equal(g.sell('dez', cart, q).ok, false, 'the same bags can not be sold twice');
+  assert.equal(g.data.money - was, q.total);
 });

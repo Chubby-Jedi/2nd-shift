@@ -5,6 +5,7 @@ import { CELL, OUTSIDE, LANDING, FIXED, squares, snap, reachable } from '../core
 const CUT = 2.0; // how much of the walls to keep, above the floor
 const FOV = 42;
 const clamp = THREE.MathUtils.clamp;
+const HOME = 1.36; // steep enough to see over the front wall to the first row
 
 export class Builder {
   constructor(game, canvas) {
@@ -27,37 +28,75 @@ export class Builder {
     canvas.addEventListener('pointermove', (e) => {
       if (!this.on) return;
       this.point(e);
-      if (this.orbiting) { this.yaw -= e.movementX * 0.006; this.tilt = clamp(this.tilt + e.movementY * 0.005, 0.7, 1.5); }
+      if (this.orbiting) { this.goal.yaw -= e.movementX * 0.006; this.goal.tilt = clamp(this.goal.tilt + e.movementY * 0.005, 0.7, 1.5); }
+      if (this.dragging) { const k = (2 * Math.tan((FOV * Math.PI) / 360) * this.far) / innerHeight; this.pan(-e.movementX * k, -e.movementY * k); }
     });
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.on) return;
       this.point(e);
       if (e.button === 2) { this.orbiting = true; canvas.setPointerCapture(e.pointerId); }
-      if (e.button === 0) { this.aim(); this.click(); }
+      if (e.button === 1) { this.dragging = true; e.preventDefault(); canvas.setPointerCapture(e.pointerId); }
+      if (e.button === 0) { this.aim(); if (this.game.placement.active || this.hover) this.click(); else { this.dragging = true; canvas.setPointerCapture(e.pointerId); } }
     });
-    addEventListener('pointerup', () => { this.orbiting = false; });
+    addEventListener('pointerup', () => { this.orbiting = this.dragging = false; });
+    addEventListener('resize', () => { if (this.on) this.recentre(); });
     canvas.addEventListener('contextmenu', (e) => { if (this.on) e.preventDefault(); });
-    canvas.addEventListener('wheel', (e) => { if (this.on) { e.preventDefault(); this.far = clamp(this.far * Math.exp(e.deltaY * 0.001), 5, this.farthest); } }, { passive: false });
+    canvas.addEventListener('wheel', (e) => { if (this.on) { e.preventDefault(); this.point(e); this.zoom(Math.exp(clamp(e.deltaY, -240, 240) * 0.0012), true); } }, { passive: false });
   }
 
   paint(color, opacity, extra = {}) { return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false, fog: false, ...extra }); }
 
   point(e) { const r = this.canvas.getBoundingClientRect(); this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2); }
 
+  pan(right, down) {
+    const { plan } = this.game.state;
+    const { goal } = this;
+    goal.x = clamp(goal.x + right * Math.cos(goal.yaw) + down * Math.sin(goal.yaw), plan.x, plan.x + plan.cols * CELL);
+    goal.z = clamp(goal.z + down * Math.cos(goal.yaw) - right * Math.sin(goal.yaw), plan.z, plan.z + plan.rows * CELL);
+  }
+
+  /** Closer (below 1) or further. Toward the mouse when it's the wheel, so what you point at stays put. */
+  zoom(by, toMouse = false) {
+    const { goal } = this;
+    const was = goal.far;
+    goal.far = clamp(was * by, 4, this.farthest);
+    const p = this.game.placement.point;
+    if (toMouse && p && goal.far < was) { const k = 1 - goal.far / was; const { plan } = this.game.state; goal.x = clamp(goal.x + (p.x - goal.x) * k, plan.x, plan.x + plan.cols * CELL); goal.z = clamp(goal.z + (p.z - goal.z) * k, plan.z, plan.z + plan.rows * CELL); }
+  }
+
+  /** Quarter turns that line the room up with the screen again. */
+  swing(way) { this.goal.yaw = (Math.round(this.goal.yaw / (Math.PI / 2)) + way) * (Math.PI / 2); }
+
+  /** Whole room, square on. */
+  recentre() {
+    const { plan } = this.game.state;
+    this.cover = this.covered();
+    Object.assign(this.goal, { x: plan.x + (plan.cols * CELL) / 2, z: plan.z + (plan.rows * CELL) / 2, yaw: Math.round(this.goal.yaw / (Math.PI * 2)) * Math.PI * 2, tilt: HOME, far: this.fit() });
+  }
+
+  /** The camera glides to where it was asked to go. */
+  glide(dt) {
+    const { goal } = this;
+    const k = dt === Infinity ? 1 : 1 - Math.exp(-dt * 14);
+    this.target.x += (goal.x - this.target.x) * k; this.target.z += (goal.z - this.target.z) * k;
+    this.yaw += (goal.yaw - this.yaw) * k; this.tilt += (goal.tilt - this.tilt) * k; this.far += (goal.far - this.far) * k;
+  }
+
   enter() {
     const { game } = this;
     const { plan } = game.state;
     this.on = true;
-    this.orbiting = false;
+    this.orbiting = this.dragging = false;
     this.mouse.set(0, 0);
     this.hover = null;
     this.target = new THREE.Vector3(plan.x + (plan.cols * CELL) / 2, plan.floor, plan.z + (plan.rows * CELL) / 2);
-    this.yaw = 0;
-    this.tilt = 1.36; // steep enough to see over the front wall to the first row
+    this.yaw = this.tilt = this.far = 0;
+    this.goal = { yaw: 0 };
     this.farthest = Math.max(plan.cols, plan.rows) * CELL * 2.6;
     document.body.classList.add('building');
     this.game.bar.update();
-    this.far = this.fit();
+    this.recentre();
+    this.glide(Infinity);
     this.draw(plan);
     this.group.visible = true;
     game.effects.group.visible = false;
@@ -90,11 +129,11 @@ export class Builder {
   fit() {
     const { plan } = this.game.state;
     const half = Math.tan((FOV * Math.PI) / 360);
-    const clear = 1 - this.covered() / innerHeight; // the bar hides the bottom of the window
+    const clear = 1 - this.cover / innerHeight; // the bar hides the bottom of the window
     return Math.min(this.farthest, Math.max((plan.rows * CELL * 0.68) / (half * clear), (plan.cols * CELL * 0.62) / (half * this.game.camera.aspect)));
   }
 
-  /** How much of the window the bar covers, in pixels. */
+  /** How much of the window the bar covers, in pixels. Measured once per visit, so a busier bar can't nudge the camera under your mouse. */
   covered() { return innerHeight - this.game.bar.node.getBoundingClientRect().top; }
 
   /** You may have put a couch where you were standing. Step out of it, somewhere that isn't walled in. */
@@ -189,7 +228,7 @@ export class Builder {
       for (const [c, r] of at) { const q = plan.middle(c, r); this.hoverSpots.setMatrixAt(this.hoverSpots.count++, m.makeTranslation(q.x, plan.floor + 0.05, q.z)); }
       this.hoverSpots.instanceMatrix.needsUpdate = true;
     }
-    this.canvas.style.cursor = game.placement.active ? 'grabbing' : item ? 'grab' : 'default';
+    this.canvas.style.cursor = game.placement.active || this.dragging ? 'grabbing' : item ? 'grab' : 'default';
   }
 
   click() {
@@ -205,19 +244,21 @@ export class Builder {
     camera.position.set(this.target.x + Math.sin(this.yaw) * flat, this.target.y + Math.sin(this.tilt) * this.far, this.target.z + Math.cos(this.yaw) * flat);
     camera.rotation.set(-this.tilt, this.yaw, 0);
     camera.fov = FOV;
-    camera.setViewOffset(innerWidth, innerHeight, 0, this.covered() / 2, innerWidth, innerHeight); // middle of the part you can see
+    camera.setViewOffset(innerWidth, innerHeight, 0, this.cover / 2, innerWidth, innerHeight); // middle of the part you can see
     camera.updateMatrixWorld();
   }
 
   update(dt) {
-    const { input, state: { plan } } = this.game;
+    const { input } = this.game;
     const h = input.held.bind(input);
     const right = h('KeyD') + h('ArrowRight') - h('KeyA') - h('ArrowLeft');
     const down = h('KeyS') + h('ArrowDown') - h('KeyW') - h('ArrowUp');
     const step = this.far * 0.7 * dt;
-    this.yaw += (h('KeyE') - h('KeyQ')) * dt * 1.8;
-    this.target.x = clamp(this.target.x + (right * Math.cos(this.yaw) + down * Math.sin(this.yaw)) * step, plan.x, plan.x + plan.cols * CELL);
-    this.target.z = clamp(this.target.z + (down * Math.cos(this.yaw) - right * Math.sin(this.yaw)) * step, plan.z, plan.z + plan.rows * CELL);
+    if (right || down) this.pan(right * step, down * step);
+    this.goal.yaw += (h('KeyE') - h('KeyQ')) * dt * 1.8;
+    const closer = h('Equal') + h('NumpadAdd') - h('Minus') - h('NumpadSubtract');
+    if (closer) this.zoom(Math.exp(-closer * dt * 1.4));
+    this.glide(dt);
     this.aim();
   }
 

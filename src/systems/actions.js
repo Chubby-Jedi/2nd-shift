@@ -22,6 +22,7 @@ export class Actions {
   get busy() { return !!this.current; }
 
   run(seconds, frame, done, props = [], shake = null) {
+    this.clear(); // never leave an earlier one's props hanging in the air
     this.current = { t: 0, seconds, frame, done, props, shake, cues: new Set() };
     for (const p of props) (p.held ? this.hand : this.scene).add(p.obj);
     frame(0, 0);

@@ -127,6 +127,10 @@ def entrance(o, ww):
         for y, h in ((.28, .6), (1.75, .24)): box(s * .24, y, back + .06, .32, h, .03, mul(c, .8), r=.012)
     box(0, 1.02, back + .055, ww - .42, .62, .03, '#8fb8cc', 'glassLit', r=.01)
     ball(ww / 2 - .2, .95, back + .1, .045, '#f2c14b', sub=2)
+    # Mail slot: brass plate, dark gap, flap
+    box(-.04, .8, back + .075, .4, .13, .025, '#d8a63c', r=.012)
+    box(-.04, .83, back + .09, .3, .055, .012, '#2b2430')
+    box(-.04, .865, back + .1, .31, .03, .014, '#f2c14b', r=.005, rot=(-.35, 0, 0))
     box(0, 2.2, back + .02, ww - .14, .32, .04, '#8fb8cc', 'glassLit')
     for s in (-1, 1):
         box(s * (ww / 2 + .1), 0, .04, .22, 2.6, .14, trim, r=.025); box(s * (ww / 2 + .1), 0, .06, .28, .25, .18, trim, r=.025)

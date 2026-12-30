@@ -4,6 +4,7 @@ import { dress } from '../render/surfaces.js';
 import { model, plantMesh, lightParts, potParts, packingParts, baggieParts, bagParts, budCluster, POT_TOP } from './growmodels.js';
 import { STRAIN_IDS } from '../config.js';
 import { ITEMS, realSize } from '../core/grid.js';
+import { boosts } from '../core/layout.js';
 
 const DRY = new THREE.Color('#9c7550');
 const WET = new THREE.Color('#4d3223');
@@ -74,6 +75,7 @@ export class Greenhouse {
       } else if (it.type !== 'pot') {
         group.add(this.shapes[it.type](it.rot % 2 === 1));
         if (it.type === 'bench') group.add(this.bench);
+        if (it.type === 'fan') v.blades = group.getObjectByName('blades');
         if (!ITEMS[it.type].flat) v.collider = this.colliders.addAt(it.x, it.z, ...realSize(it.type, it.rot));
       } else {
         group.add(model(potParts, null));
@@ -93,6 +95,7 @@ export class Greenhouse {
       this.scene.add(group);
       this.views.set(it.id, v);
     }
+    for (const v of this.views.values()) if (v.it.type === 'pot') v.airy = boosts(this.state.plan, this.state.placed, v.it).fan;
     this.onSync?.();
     const first = this.state.lights[0];
     this.lamp.intensity = first ? 2 : 0;
@@ -121,6 +124,7 @@ export class Greenhouse {
   update(dt, hidden = null, shake = null) {
     this.time += dt;
     this.updateBench();
+    for (const v of this.views.values()) if (v.blades) v.blades.rotation.z -= dt * 16;
     this.beamMat.opacity = 0.1 + Math.sin(this.time * 1.7) * 0.015;
     const carried = hidden && this.state.item(hidden);
     const riders = carried?.type === 'light' ? this.state.potsUnder(carried).map((p) => p.id) : [];
@@ -143,7 +147,7 @@ export class Greenhouse {
         v.pop = Math.max(0, (v.pop ?? 0) - dt * 2);
         const grow = 0.86 + info.progress * 0.16 + Math.sin(v.pop * Math.PI) * 0.16;
         v.plant.scale.set(grow * (1 + thirst * 0.05), grow * (1 - thirst * 0.22), grow * (1 + thirst * 0.05));
-        const wob = shake?.id === id ? Math.sin(this.time * 38) * 0.13 * shake.amount : Math.sin(this.time * 1.3 + v.it.x * 5) * 0.018;
+        const wob = shake?.id === id ? Math.sin(this.time * 38) * 0.13 * shake.amount : Math.sin(this.time * (v.airy ? 7 : 1.3) + v.it.x * 5) * (v.airy ? 0.045 : 0.018);
         v.plant.rotation.set(wob * 0.6, id * 1.3, wob + thirst * 0.13);
       }
       const need = info.empty ? null : info.need;
