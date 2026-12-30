@@ -24,15 +24,31 @@ import { Panels } from './ui/panels.js';
 import { el } from './ui/dom.js';
 import { STRAINS, GEAR } from './config.js';
 import { Zones } from './world/zones.js';
-import { resolve, SHADOWS } from './render/quality.js';
-import { loadSurfaces, wear } from './render/surfaces.js';
+import { resolve, below, Governor, NAMES, SHADOWS } from './render/quality.js';
+import { loadSurfaces, wear, shared } from './render/surfaces.js';
 import { Pipeline } from './render/pipeline.js';
 import { Effects } from './render/effects.js';
+import { Meter } from './render/meter.js';
 import { Weather } from './render/weather.js';
 
 const AUTOSAVE = 20;
 const CASTERS = 2; // streetlights that throw shadows at any one time
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** One drawing context for the whole visit. Smoothing is only worth paying for on Low: the higher presets do their own, and without a graphics card it's too slow. */
+function openWebGL(canvas, settings) {
+  const probe = document.createElement('canvas').getContext('webgl2');
+  if (!probe) throw new Error('No WebGL 2');
+  const { name } = resolve(settings, gpuName(probe));
+  probe.getExtension('WEBGL_lose_context')?.loseContext();
+  const gl = canvas.getContext('webgl2', { alpha: false, depth: true, stencil: false, antialias: name === 'low', powerPreference: 'high-performance' });
+  if (!gl) throw new Error('No WebGL 2');
+  return gl;
+}
+function gpuName(gl) {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+}
 
 export class Game {
   constructor(canvas, ui, model) {
@@ -40,7 +56,11 @@ export class Game {
     const saved = loadGame();
     this.state = new GameState(saved ?? undefined);
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const gl = openWebGL(canvas, this.settings);
+    this.gpu = gpuName(gl);
+    this.governor = new Governor();
+    this.renderer = new THREE.WebGLRenderer({ canvas, context: gl });
+    this.meter = new Meter(gl);
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene = new THREE.Scene();
@@ -76,7 +96,6 @@ export class Game {
     this.pipeline.prepass(model.city);
     Pipeline.tagReflected(this.scene);
     this.marker.layers.set(0);
-    this.ready = loadSurfaces(this.renderer);
     this.setupInteractions();
     this.setupInput(canvas);
     this.bindState();
@@ -85,8 +104,11 @@ export class Game {
     this.sinceSave = 0;
     this.player.place(this.state.data.player ?? APARTMENT.spawn);
     this.applyQuality();
+    this.ready = this.dressed;
     addEventListener('resize', () => this.resize());
-    addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'play') this.save(); this.pause(); } });
+    canvas.addEventListener('webglcontextlost', () => this.lostGraphics());
+    canvas.addEventListener('webglcontextrestored', () => location.reload());
+    addEventListener('visibilitychange', () => { this.stale = true; this.governor.reset(); if (document.hidden) { if (this.mode === 'play') this.save(); this.pause(); } });
     addEventListener('pagehide', () => { if (this.mode !== 'title') this.save(); });
 
     if (this.atHome) this.builder.free(); // furniture may have shifted since that save
@@ -212,6 +234,7 @@ export class Game {
   // ---- Modes ----
   play() {
     this.mode = 'play';
+    this.governor.reset();
     this.panels.clear();
     this.input.clear();
     this.input.lock();
@@ -225,14 +248,18 @@ export class Game {
     this.stopHands();
     this.mode = 'pause';
     this.input.unlock();
+    this.stale = true;
     this.panels.pause();
   }
 
   toTitle(hasSave) {
     if (this.mode !== 'title') { this.save(); hasSave = true; }
     this.mode = 'title';
+    this.hasSave = hasSave;
     document.body.classList.remove('playing');
+    this.showScenery();
     this.panels.title(hasSave);
+    this.warmUp();
   }
 
   newGame() {
@@ -401,13 +428,24 @@ export class Game {
     saveSettings(this.settings);
     if (key === 'volume') this.sound.setVolume(value);
     if (key === 'quality') this.settings.gfx = {}; // a preset replaces hand-made changes
+    if (key === 'quality') { this.settings.auto = null; this.eased = null; }
     if (key === 'quality' || key === 'gfx') this.applyQuality();
     if (key === 'weather') this.weather.first = true;
+    if (key === 'scenery') this.showScenery();
     if (key === 'quality') saveSettings(this.settings);
+    this.stale = true;
   }
 
   applyQuality() {
-    const gfx = (this.gfx = resolve(this.settings));
+    const gfx = (this.gfx = resolve(this.settings, this.gpu));
+    if (this.eased) Object.assign(gfx, resolve({ quality: this.eased }), { picked: true });
+    this.stale = true;
+    this.governor.reset();
+    this.dressed = gfx.post ? loadSurfaces(this.renderer).then(() => { this.stale = true; }) : Promise.resolve();
+    if (this.last) this.dressed.catch(() => this.hud.toast("The detailed textures didn't load. Check your connection, or use Low."));
+    this.city.lampLights.forEach((l, i) => { l.visible = i < gfx.lamps; });
+    this.scene.fog.near = Math.min(45, gfx.far * 0.45);
+    this.scene.fog.far = gfx.far;
     if (calm.matches) gfx.motionBlur = 0;
     const sh = SHADOWS[gfx.shadows];
     this.renderer.shadowMap.enabled = !!sh.size;
@@ -433,13 +471,15 @@ export class Game {
   }
 
   resize() {
-    const dpr = Math.min(devicePixelRatio, 2);
-    this.renderer.setPixelRatio(Math.min(dpr * this.gfx.resolution, Math.max(2, dpr)));
+    const dpr = Math.min(devicePixelRatio, this.gfx.cap);
+    this.renderer.setPixelRatio(Math.min(dpr * this.gfx.resolution, 2));
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.pipeline.configure(this.gfx);
     this.effects.configure(this.gfx, this.renderer.domElement.height);
+    this.stale = true;
+    if (this.mode === 'title') this.warmUp();
   }
 
   makeMarker() {
@@ -452,6 +492,12 @@ export class Game {
 
   // ---- Loop ----
   frame(now) {
+    // Nothing moves behind the menus, so nothing needs drawing: the last picture stays up until something changes it
+    const still = (this.mode === 'title' && !this.settings.scenery) || (this.mode === 'pause' && !this.stale);
+    if (still) { this.last = now; this.meter.skip(); return; }
+    if (this.settings.limit && now - this.last < 1000 / this.settings.limit - 3) return;
+    this.stale = false;
+    this.meter.begin(now);
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     if (this.mode === 'play') this.step(dt);
@@ -473,15 +519,17 @@ export class Game {
     // Shadows move slowly enough that redrawing them every other frame can't be seen, and it halves their cost.
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = (this.tickTock = !this.tickTock);
-    this.draw(minutes, dt);
-    this.countFrames(now);
+    // The shop and inventory cover the view, so the street behind them can tick over slowly
+    const covered = this.mode === 'play' && (this.panels.kind === 'shop' || this.panels.kind === 'inventory');
+    if (!covered || now - this.drawn > 120) { this.drawn = now; this.meter.startDraw(); this.draw(minutes, dt); this.meter.endDraw(); }
+    this.watchSpeed(now, covered);
   }
 
   /** Shadows for every streetlight would be slow, so the two casters move to the lamps closest to you. */
-  passShadows({ x, z }) {
+  passShadows({ x, z }, casters) {
     const lights = this.city.lampLights;
     const far = (l) => Math.hypot(l.position.x - x, l.position.z - z);
-    const [cast, plain] = [lights.slice(0, CASTERS), lights.slice(CASTERS)];
+    const [cast, plain] = [lights.slice(0, casters), lights.slice(casters)];
     const from = cast.reduce((a, b) => (far(b) > far(a) ? b : a));
     const to = plain.reduce((a, b) => (far(b) < far(a) ? b : a));
     if (far(to) + 3 > far(from)) return; // some slack, so they don't trade back and forth
@@ -493,7 +541,9 @@ export class Game {
   }
 
   draw(minutes, dt) {
-    if (this.gfx.shadows > 1) this.passShadows(this.camera.position);
+    const near = this.gfx.shadows > 1 ? CASTERS : this.gfx.lamps;
+    if (near < this.city.lampLights.length) this.passShadows(this.camera.position, near);
+    this.hideFar();
     this.sky.capture(minutes);
     const { x, z } = this.camera.position;
     const above = this.builder.on;
@@ -505,15 +555,58 @@ export class Game {
     this.pipeline.render(this.sky, this.weather, dt);
   }
 
-  countFrames(now) {
-    this.frames = (this.frames ?? 0) + 1;
-    if (now - (this.fpsAt ?? 0) < 500) return;
-    this.fps = Math.round((this.frames * 1000) / (now - (this.fpsAt ?? now - 1000)));
-    this.fpsAt = now; this.frames = 0;
-    // Say so once if it's struggling, rather than quietly changing the look
-    this.slow = this.mode === 'play' && this.gfx.post && this.fps < 35 ? (this.slow ?? 0) + 1 : 0;
-    if (this.slow === 16 && !this.hinted) { this.hinted = true; this.hud.toast('Running slow? Press Esc, then Graphics, and try a lower preset.'); }
-    this.hud.setFps(this.settings.fps ? this.fps : null);
+  /** Lower presets close the fog early. Whatever is behind it doesn't need drawing. */
+  hideFar() {
+    const { far } = this.gfx;
+    const p = this.camera.position;
+    for (const m of this.blocks ??= this.scene.children.find((o) => o.userData.blocks).children) m.visible = m.geometry.boundingSphere ? m.userData.middle.distanceTo(p) - m.userData.reach < far : true;
+  }
+
+  /** Frame counter, and the safety net: a preset the game picked gets lowered if it runs badly. One you picked is only overruled when it can't be played. */
+  watchSpeed(now, covered) {
+    const { meter } = this;
+    meter.end(now);
+    this.hud.setFps(this.settings.fps ? meter.report(this, this.settings.fps === 'full') : null);
+    if (this.mode !== 'play' || covered) return;
+    const verdict = this.governor.feed(meter.gap);
+    if (!verdict) return;
+    const next = below(this.gfx.name);
+    if (this.gfx.picked && verdict === 'slow') {
+      if (!this.hinted && next) { this.hinted = true; this.hud.toast('Running slow? Press Esc, then Graphics, and try a lower preset.'); }
+      this.governor.reset();
+      return;
+    }
+    this.governor.reset();
+    if (!next) return;
+    if (this.gfx.picked) this.eased = next; // for this visit only: your setting stays saved
+    else { this.settings.auto = next; saveSettings(this.settings); }
+    this.hud.toast(`Graphics lowered to ${NAMES[next]} to keep things moving. Change it under Esc, Graphics.`, '', 6000);
+    this.applyQuality();
+  }
+
+  /** The title screen shows a still picture unless the player asked for the moving one. */
+  showScenery() { document.body.classList.toggle('scenery', !!this.settings.scenery); }
+
+  /** Compile shaders while the player reads the title, so the first steps don't stutter. Never blocks the buttons for long. */
+  async warmUp() {
+    const turn = (this.warming = (this.warming ?? 0) + 1);
+    await this.dressed.catch(() => {});
+    await new Promise((r) => setTimeout(r, 300));
+    if (this.mode !== 'title' || turn !== this.warming) return;
+    const { minutes, day } = this.state.data.clock;
+    this.weather.first = true;
+    this.weather.update(this.settings.weather, day, minutes, 0);
+    this.sky.update(minutes, this.camera.position, 0, this.weather);
+    this.sky.capture(minutes);
+    await this.pipeline.compile();
+  }
+
+  lostGraphics() {
+    if (this.mode === 'play') this.save();
+    this.renderer.setAnimationLoop(null);
+    this.settings.auto = below(this.gfx.name) ?? 'basic';
+    saveSettings(this.settings);
+    this.panels.lost();
   }
 
   step(dt) {

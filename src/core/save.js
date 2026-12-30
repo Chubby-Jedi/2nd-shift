@@ -4,7 +4,7 @@ import { STRAINS, STRAIN_IDS, CANS, PACKING, LIGHT, POT, DEMAND, GEAR } from '..
 
 const KEY = '2nd-shift/save';
 const SETTINGS_KEY = '2nd-shift/settings';
-const SETTINGS = { sensitivity: 1, volume: 0.6, quality: 'high', gfx: {}, weather: 'auto', fps: false };
+const SETTINGS = { sensitivity: 1, volume: 0.6, quality: 'auto', auto: null, gfx: {}, weather: 'auto', scenery: false, fps: false, limit: 0 };
 
 const count = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : fallback);
 const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
@@ -188,5 +188,10 @@ function write(key, value) {
 
 export const loadGame = () => sanitize(read(KEY));
 export const saveGame = (data) => write(KEY, pack(data));
-export const loadSettings = () => ({ ...SETTINGS, ...read(SETTINGS_KEY) });
+export function loadSettings() {
+  const stored = read(SETTINGS_KEY);
+  // Someone with a save but no settings has been playing on High, the old default. Leave them there; the game can still step down.
+  if (!stored && read(KEY)) return { ...SETTINGS, auto: 'high' };
+  return { ...SETTINGS, ...stored };
+}
 export const saveSettings = (s) => write(SETTINGS_KEY, s);

@@ -37,7 +37,7 @@ export class Hud {
     this.shown = null;
   }
 
-  setFps(n) { this.set(this.fps, n === null ? '' : `${n} FPS`); }
+  setFps(text) { this.set(this.fps, text ?? ''); }
 
   set(node, text) { if (node.textContent !== text) node.textContent = text; }
 

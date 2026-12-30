@@ -96,6 +96,7 @@ export function furnitureShapes(parts) {
 export async function loadCity(onProgress) {
   const [gltf, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(dezUrl), read(pilarUrl), read(vernUrl)]);
   const city = new THREE.Group();
+  city.userData.blocks = true;
   const parts = {};
   for (const o of meshesIn(gltf)) {
     const name = nameOf(o);
@@ -109,6 +110,10 @@ export async function loadCity(onProgress) {
     if (zone.startsWith('part_')) { (parts[zone.slice(5)] ??= []).push(mesh); continue; }
     mesh.updateMatrix();
     mesh.matrixAutoUpdate = false;
+    mesh.geometry.computeBoundingSphere();
+    const s = mesh.geometry.boundingSphere;
+    mesh.userData.middle = s.center.clone().applyMatrix4(mesh.matrix);
+    mesh.userData.reach = s.radius * mesh.matrix.getMaxScaleOnAxis();
     city.add(mesh);
   }
   return { city, parts, people: { dez, pilar, vern } };

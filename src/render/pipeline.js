@@ -7,7 +7,7 @@ const quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', 
 quad.frustumCulled = false;
 const flat = new THREE.Camera();
 const VERT = 'varying vec2 uv0; void main() { uv0 = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
-const pass = (fragmentShader, uniforms, defines) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false });
+const pass = (fragmentShader, uniforms, defines = {}) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false });
 const v = (value) => ({ value });
 const LAMPS = 6;
 
@@ -29,6 +29,8 @@ export class Pipeline {
     this.blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.blank.needsUpdate = true;
     this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.white.needsUpdate = true;
     shared.mirror.value = this.blank;
+    this.panes = new THREE.Box3(new THREE.Vector3(-7.4, 0.85, -8.1), new THREE.Vector3(5.4, 2.85, -7.9));
+    this.view = new THREE.Frustum();
     this.makeGlass();
     this.prev = new THREE.Matrix4();
     this.now = new THREE.Matrix4();
@@ -156,6 +158,15 @@ export class Pipeline {
     this.cut = true;
   }
 
+  /** Get the shaders ready ahead of the first frame, off to the side where the browser can manage it. */
+  async compile() {
+    const { renderer, gfx } = this;
+    renderer.setRenderTarget(gfx.post ? this.hdr : null); // the same surface has a different shader for each kind of target
+    const done = renderer.compileAsync(this.scene, this.camera);
+    renderer.setRenderTarget(null);
+    await done;
+  }
+
   run(mat, target) { quad.material = mat; this.renderer.setRenderTarget(target); this.renderer.render(quad, flat); }
 
   reflect() {
@@ -166,7 +177,7 @@ export class Pipeline {
     this.paneMat.uniforms.mirror.value = this.blank; this.paneMat.uniforms.on.value = 0;
     const eye = cam.position;
     const streetWet = gfx.reflections > 0 && !this.inShop && !this.inHome && shared.wet.value > 0.03;
-    const nearShop = gfx.reflections > 0 && eye.z > -7.9 && eye.z < 9 && Math.abs(eye.x + 1) < 13;
+    const nearShop = gfx.reflections > 0 && eye.z > -7.9 && eye.z < 9 && Math.abs(eye.x + 1) < 13 && this.view.setFromProjectionMatrix(this.now.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsBox(this.panes);
     // When both are on screen they take turns, unless the setting says otherwise
     const both = streetWet && nearShop && gfx.reflections < 2;
     if (streetWet && (!both || this.frame % 2 === 0)) this.street.render(renderer, this.scene, cam);
@@ -174,12 +185,13 @@ export class Pipeline {
     if (streetWet) { shared.mirror.value = this.street.target.texture; shared.mirrorOn.value = 1; }
     if (nearShop) { this.paneMat.uniforms.mirror.value = this.shop.target.texture; this.paneMat.uniforms.on.value = 1; }
     renderer.shadowMap.needsUpdate = auto;
+    this.reflected = streetWet || nearShop;
   }
 
   render(sky, weather, dt) {
     const { renderer, scene, camera: cam, gfx } = this;
     this.frame++;
-    if (!gfx.post) { renderer.setRenderTarget(null); renderer.render(scene, cam); return; }
+    if (!gfx.post) { renderer.setRenderTarget(null); renderer.render(scene, cam); this.stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; return; }
     cam.updateMatrixWorld();
     const p = cam.position;
     const within = (b, m) => Math.max(0, Math.min(1, Math.min(p.x - b.x, b.z - p.x, p.z - b.y, b.w - p.z) / m + 0.5));
@@ -187,10 +199,11 @@ export class Pipeline {
     this.paneMat.uniforms.sky.value.copy(sky.air);
     this.reflect();
 
+    const mirrored = this.reflected ? { ...renderer.info.render } : { calls: 0, triangles: 0 };
     renderer.setRenderTarget(this.hdr);
     renderer.clear();
     renderer.render(scene, cam);
-    this.stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+    this.stats = { calls: renderer.info.render.calls + mirrored.calls, triangles: renderer.info.render.triangles + mirrored.triangles };
 
     const { width: w, height: h, depthTexture: depth } = this.hdr;
     if (gfx.ao) {

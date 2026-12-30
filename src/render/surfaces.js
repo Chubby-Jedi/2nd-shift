@@ -7,6 +7,13 @@ import table from '../world/surfaces.json';
 import { materials, seeThrough } from '../world/kit.js';
 import { wind, foliageSway } from '../world/model.js';
 
+// Three.js runs the full lighting sum for every lamp on every pixel, even lamps that are off or too far away to reach it.
+// Those add exactly nothing, so skipping them changes no pixel and saves a lot.
+const chunk = 'lights_fragment_begin';
+const sum = /(getPointLight\w*Info\([\s\S]*?)(RE_Direct\([^;]*;)/;
+if (!sum.test(THREE.ShaderChunk[chunk])) console.warn('Lamp skipping needs updating for this version of three.js');
+THREE.ShaderChunk[chunk] = THREE.ShaderChunk[chunk].replace(sum, '$1if ( directLight.visible ) { $2 }');
+
 const SIZE = 512;
 const COUNT = 9;
 
@@ -30,7 +37,11 @@ export const shared = {
   wind,
 };
 
-export async function loadSurfaces(renderer) {
+let loading = null;
+/** The surface textures. Only Medium and up use them, so Low never downloads them. */
+export const loadSurfaces = (renderer) => (loading ??= load(renderer).catch((err) => { loading = null; throw err; }));
+
+async function load(renderer) {
   const img = await new THREE.ImageLoader().loadAsync(atlasUrl);
   const c = document.createElement('canvas');
   c.width = SIZE * 4; c.height = SIZE * COUNT;

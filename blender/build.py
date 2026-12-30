@@ -301,8 +301,9 @@ for ob in list(bpy.data.objects): bpy.data.objects.remove(ob)
 def zone(k):
     o = OBJECTS[k]
     if o.group != 'auto': return o.group
+    # Squares of the map about 17 m across, so whatever is behind you or past the fog isn't drawn
     x = sum(v.x for v in o.verts) / len(o.verts); z = sum(v.z for v in o.verts) / len(o.verts)
-    return 'park' if z > 8 and -30 < x < 19 else 'west' if x < -13 else 'mid' if x < 20 else 'east'
+    return f'city{int((x + 60) // 17)}{int((z + 40) // 17)}'
 
 
 bins = {}
@@ -310,7 +311,7 @@ for k, o in enumerate(OBJECTS):
     if o.group == 'ground':  # split the ground so off-screen parts can be skipped
         for i, f in enumerate(o.faces):
             c = o.verts[f[0]]
-            bins.setdefault((f"ground{'W' if c.x < -13 else 'M' if c.x < 19 else 'E'}{'S' if c.z > 8 else 'N'}", False, o.mats[i]), {}).setdefault(k, []).append(i)
+            bins.setdefault((f"ground{int((c.x + 60) // 24)}{int((c.z + 40) // 24)}", False, o.mats[i]), {}).setdefault(k, []).append(i)
         continue
     if not o.faces: continue
     where = zone(k)

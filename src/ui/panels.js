@@ -1,5 +1,5 @@
 // Modal panels. One at a time; the game asks `panels.open` whether the mouse belongs to the UI.
-import { resolve, SHADOWS } from '../render/quality.js';
+import { resolve, NAMES, SHADOWS } from '../render/quality.js';
 import { el } from './dom.js';
 import { STRAINS, STRAIN_IDS, NIGHT, CRISP_BONUS, DEMAND, CUSTOMERS, GEAR } from '../config.js';
 import { ITEMS, FURNITURE } from '../core/grid.js';
@@ -231,7 +231,7 @@ export class Panels {
     this.show('title', el('section.title-block', {},
       el('h1', {}, el('span', {}, '2nd'), ' Shift'),
       el('p', {}, 'Small apartment, big electric bill. Grow it, bag it, sell it, buy another light.'),
-      el('div.stack', {}, hasSave && el('button.primary', { onclick: () => g.play() }, `Continue, day ${g.state.data.clock.day}`), fresh),
+      el('div.stack', {}, hasSave && el('button.primary', { onclick: () => g.play() }, `Continue, day ${g.state.data.clock.day}`), fresh, el('button', { onclick: () => this.graphics() }, 'Graphics')),
       this.controls()), {});
     if (!hasSave) fresh.classList.add('primary');
   }
@@ -250,23 +250,35 @@ export class Panels {
   graphics() {
     const g = this.game;
     const s = g.settings;
-    const q = resolve(s);
+    const q = g.gfx;
+    const chosen = Object.hasOwn(NAMES, s.quality) ? s.quality : 'auto';
+    const title = g.mode === 'title';
+    const back = () => (title ? this.title(g.hasSave) : this.pause());
     const row = (label, input) => el('label.set', {}, el('span', {}, label), input);
     const pick = (label, value, options, change) => row(label, el('select', { onchange: (e) => change(e.target.value) }, options.map(([v, text]) => el('option', { value: v, selected: String(v) === String(value) }, text))));
     const tune = (key, value) => { g.setSetting('gfx', { ...s.gfx, [key]: value }); note.textContent = said(); };
-    const said = () => (Object.keys(s.gfx ?? {}).length ? 'Preset with your own changes. Picking a preset again resets them.' : ' ');
+    const check = (label, key) => row(label, el('input', { type: 'checkbox', checked: s[key], onchange: (e) => g.setSetting(key, e.target.checked) }));
+    const said = () => (Object.keys(s.gfx ?? {}).length ? 'Preset with your own changes. Picking a preset again resets them.' : g.eased ? `Your ${NAMES[chosen]} setting is saved, but this visit runs on ${NAMES[q.name]} because it was too slow to play.` : chosen === 'auto' ? `Automatic picked ${NAMES[q.name]}, and drops lower if the game runs slowly.` : ' ');
     const note = el('small', {}, said());
     const slider = (label, key, min, max, step) => row(label, el('input', { type: 'range', min, max, step, value: q[key], onchange: (e) => tune(key, Number(e.target.value)) }));
     const full = q.post;
-    this.show('pause', el('section.card', { role: 'dialog', ariaLabel: 'Graphics' },
+    this.show('pause', el('section.card.graphics', { role: 'dialog', ariaLabel: 'Graphics' },
       el('header', {}, el('h2', {}, 'Graphics')),
-      pick('Preset', q.name, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], (v) => { g.setSetting('quality', v); this.graphics(); }),
+      pick('Preset', chosen, [['auto', `Automatic (${NAMES[q.name]})`], ...Object.entries(NAMES)], (v) => { g.setSetting('quality', v); this.graphics(); }),
       pick('Shadows', q.shadows, SHADOWS.map((x, i) => [i, x.name]), (v) => tune('shadows', Number(v))),
       full && pick('Reflections', q.reflections, [[0, 'Sky only'], [1, 'Mirrors, half detail'], [2, 'Mirrors, full detail']], (v) => tune('reflections', Number(v))),
       slider('Particles', 'particles', 0, 1.6, 0.1), slider('Resolution', 'resolution', 0.5, 1.5, 0.05), full && slider('Motion blur', 'motionBlur', 0, 1, 0.05),
       pick('Weather', s.weather, [['auto', 'Let it decide'], ['clear', 'Clear'], ['overcast', 'Overcast'], ['rain', 'Rain']], (v) => g.setSetting('weather', v)),
-      row('Show FPS', el('input', { type: 'checkbox', checked: s.fps, onchange: (e) => g.setSetting('fps', e.target.checked) })),
-      note, el('div.stack', {}, el('button.primary', { onclick: () => this.pause() }, 'Back'))), {});
+      pick('Frame limit', s.limit, [[0, 'None'], [60, '60 FPS'], [30, '30 FPS, steady and cool']], (v) => g.setSetting('limit', Number(v))),
+      pick('Show FPS', s.fps === 'full' ? 'full' : s.fps ? 'on' : 'off', [['off', 'Off'], ['on', 'FPS'], ['full', 'FPS, frame times and details']], (v) => g.setSetting('fps', v === 'full' ? v : v === 'on')),
+      check('Moving title', 'scenery'),
+      note, el('div.stack', {}, el('button.primary', { onclick: back }, 'Back'))), {});
+  }
+
+  lost() {
+    this.show('pause', el('section.card', { role: 'alertdialog', ariaLabel: 'Graphics stopped' }, el('header', {}, el('h2', {}, 'Lights out')),
+      el('p', {}, 'The browser took the graphics card away, usually because it ran out of memory. Your game is saved, and the next start will use lighter graphics.'),
+      el('div.stack', {}, el('button.primary', { onclick: () => location.reload() }, 'Reload'))), {});
   }
 
   controls() {
