@@ -10,6 +10,7 @@ whole-map graphics pass: it builds and renders, but its full test run was never 
 | Game rules in C# (`Assets/Scripts/Core`) | Ported. Checked against the original outside Unity, never run inside Unity |
 | Save reading and repair | Ported. Same checks |
 | Rigged Dez, Pilar, Vern (`Assets/Art/People/*.fbx`) | Exported and re-read in Blender. Not imported into Unity yet |
+| City, interiors, street, park (`Assets/Art/City/*.fbx`) and surface textures (`Assets/Art/Surfaces`) | Same |
 | Everything below that says "to do" | Not started |
 
 There is no Unity project here yet, only scripts. The editor creates `ProjectSettings` and `Packages` for its own version.
@@ -22,9 +23,13 @@ This runs on Mike's PC, with Unity 6000.3.10f1 plus its Web and Windows build mo
    for a missing tool. Blood Code could not be found earlier.
 2. Create a URP project in this `unity/` folder without losing `Assets/Scripts/Core`, `Assets/Art` or `CoreTests`.
    Add `com.unity.nuget.newtonsoft-json`, which the save code needs. Commit the `.meta` files.
-3. Import one neighborhood: the apartment, its street, the shop (Pilar), the court (Dez) and the park (Vern). The city must be exported
-   from Blender first. FBX does not carry roughness, so export that as its own texture. Surface types are stored in the vertex colour
-   alpha as (id * 8 + 4) / 255; the table is `src/world/surfaces.json`.
+3. Import one neighborhood: the apartment, its street, the shop (Pilar), the court (Dez) and the park (Vern). The art is in `Assets/Art`,
+   exported by `blender/fbx.py` and `blender/unity_surfaces.py`. What the importer needs to know:
+   - City meshes have no UVs. Their surface type is in the vertex colour alpha, stored as (id * 8 + 4) / 255. The table is
+     `src/world/surfaces.json` and `src/render/surfaces.js` shows how a shader turns it into textures. Vertex colours are linear.
+   - `surfaces.png` is a 1 x 9 flipbook for a Texture2DArray, linear: R normal x, G normal y, B roughness, A tint.
+   - `<who>_mask.png` is linear: R metallic, G occlusion, B skin thinness, A smoothness. `<who>_normal.png` is an OpenGL normal map.
+   - `Parts.fbx` holds the front door and a pigeon, which move, so they are not placed in the city.
 4. Make the whole loop work there: place light and pots, plant, water, harvest, pack, sell, buy, sleep, save and load.
 5. Test in play mode and in real Windows and web builds. Measure FPS on the real graphics card and report what was not tested.
 6. Show Mike the result and wait for approval before migrating the rest of the world.
