@@ -192,6 +192,8 @@ try {
   console.log('irregular plan: cut-out squares refuse, the rest works');
 
   // A save from before the grid: free-standing gear lands on the nearest squares, plants and all
+  await page.reload(); // leaving a game saves it, so plant the old save from the title screen
+  await page.waitForSelector('body[data-ready]');
   await G(() => localStorage.setItem('2nd-shift/save', JSON.stringify({ version: 2, money: 77, seeds: { porch: 1 }, pots: 0, lights: 0, player: { x: -22.4, z: -12, yaw: 0, pitch: 0 }, placed: [
     { id: 1, type: 'light', x: -22.4, z: -13.3, rot: 0 }, { id: 2, type: 'light', x: -24.1, z: -12.9, rot: 1 },
     ...[[-23, -13.3], [-22.4, -13.3], [-21.8, -13.3], [-20.1, -13.1]].map(([x, z], i) => ({ id: 3 + i, type: 'pot', x, z, rot: 0, plant: { strain: 'porch', grown: 30, water: 0.6, watered: true, dried: false } })),

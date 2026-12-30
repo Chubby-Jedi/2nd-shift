@@ -43,7 +43,7 @@ try {
   // Move the whole station with F: the plants ride along
   const light = (await data()).placed[0];
   await use(`item:${light.id}`, null, 'KeyF');
-  await creep(-22.4, -11.3); // close enough to still reach both pots afterwards
+  await creep(-22.4, -11.1); // close enough to still reach both pots afterwards
   await face(-23.4, -12.6, 0.15);
   await frames();
   await kb.press('KeyE');
