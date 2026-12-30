@@ -3,6 +3,7 @@ import {
   START, MINUTES_PER_SECOND, SHIFT_START, NIGHT, STRAINS, STRAIN_IDS, PLANT, STAGES, LIGHT, POT,
   BAGGIES, CANS, PACKING, CRISP_BONUS, CUSTOMERS, DEMAND,
 } from '../config.js';
+import { ITEMS, FURNITURE, isItem, planOf, snap, centre } from './grid.js';
 
 const DAY = 1440;
 export const GRADES = ['crisp', 'plain'];
@@ -11,9 +12,13 @@ const no = (reason) => ({ ok: false, reason });
 const perStrain = (fn) => Object.fromEntries(STRAIN_IDS.map((s) => [s, fn(s)]));
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 
+/** What a property comes with, standing where it always stood. */
+export const startingItems = (home) => planOf(home).def.start.map((s) => ({ type: s.type, ...centre(planOf(home), s), rot: s.rot }));
+
 export function newData() {
+  const placed = startingItems('apartment').map((it, i) => ({ id: i + 1, ...it }));
   return {
-    version: 2,
+    version: 3,
     money: START.money,
     seeds: perStrain((s) => START.seeds[s] ?? 0),
     pots: START.pots, // in your pockets, not yet placed
@@ -23,8 +28,10 @@ export function newData() {
     bags: perStrain(() => ({ crisp: 0, plain: 0 })),
     can: { level: 0, charges: CANS[0].charges },
     packing: 0,
-    placed: [], // { id, type: 'pot'|'light', x, z, rot (quarter turns), plant? }
-    nextId: 1,
+    home: 'apartment', // the property you are using now
+    properties: { apartment: { placed } }, // each keeps its own layout: { id, type, x, z, rot (quarter turns), plant? }
+    stored: Object.fromEntries(FURNITURE.map((t) => [t, 0])), // furniture that has been put away
+    nextId: placed.length + 1,
     tried: perStrain((s) => (START.seeds[s] ?? 0) > 0),
     customers: Object.fromEntries(Object.entries(CUSTOMERS).map(([id, c]) => [id, { appetite: DEMAND.appetite, regen: 0, craving: { ...c.firstCraving } }])),
     clock: { day: 1, minutes: START.minutes },
@@ -57,24 +64,40 @@ export class GameState extends EventTarget {
   changed(type = 'change') { this.dispatchEvent(new Event(type)); }
 
   // ---- Lookups ----
-  get lights() { return this.data.placed.filter((p) => p.type === 'light'); }
-  get pots() { return this.data.placed.filter((p) => p.type === 'pot'); }
-  item(id) { return this.data.placed.find((p) => p.id === id); }
+  get plan() { return planOf(this.data.home); }
+  get placed() { return this.data.properties[this.data.home].placed; }
+  set placed(list) { this.data.properties[this.data.home].placed = list; }
+  get everything() { return Object.values(this.data.properties).flatMap((p) => p.placed); }
+  get lights() { return this.placed.filter((p) => p.type === 'light'); }
+  get pots() { return this.placed.filter((p) => p.type === 'pot'); }
+  item(id) { return this.placed.find((p) => p.id === id); }
+  /** How many of something are waiting to be placed. */
+  stock(type) { return type === 'light' ? this.data.lights : type === 'pot' ? this.data.pots : this.data.stored[type] ?? 0; }
+  addStock(type, n) {
+    if (type === 'light') this.data.lights += n;
+    else if (type === 'pot') this.data.pots += n;
+    else this.data.stored[type] += n;
+  }
+  /** What stands on the grid. Pots under a light share its squares, so they don't count. */
+  onGrid(ignoreId = null) {
+    return this.placed.filter((p) => p.id !== ignoreId && !(p.type === 'pot' && this.lightFor(p))).map((p) => ({ type: p.type, rot: p.rot, ...snap(this.plan, p.type, p.x, p.z, p.rot) }));
+  }
   get can() { return CANS[this.data.can.level]; }
   get packing() { return PACKING[this.data.packing]; }
   get budTotal() { return sum(this.data.buds); }
   get seedTotal() { return sum(this.data.seeds); }
   get bagTotal() { return Object.values(this.data.bags).reduce((n, b) => n + b.crisp + b.plain, 0); }
-  get ownedPots() { return this.data.pots + this.pots.length; }
-  get ownedLights() { return this.data.lights + this.lights.length; }
+  get ownedPots() { return this.data.pots + this.everything.filter((p) => p.type === 'pot').length; }
+  get ownedLights() { return this.data.lights + this.everything.filter((p) => p.type === 'light').length; }
   get isNight() {
     const m = this.data.clock.minutes;
     return m >= NIGHT.from || m < NIGHT.to;
   }
 
   /** The grow light a pot is standing under, if any. */
-  lightFor(pot) {
-    return this.lights.find((l) => {
+  lightFor(pot, placed = this.placed) {
+    return placed.find((l) => {
+      if (l.type !== 'light') return false;
       const p = toLocal(l, pot.x, pot.z);
       return Math.abs(p.x) <= LIGHT.width / 2 && Math.abs(p.z) <= LIGHT.depth / 2;
     }) ?? null;
@@ -115,14 +138,14 @@ export class GameState extends EventTarget {
     while (clock.minutes >= DAY) { clock.minutes -= DAY; clock.day++; }
 
     let ripe = 0;
-    for (const pot of this.pots) {
+    for (const { placed } of Object.values(this.data.properties)) for (const pot of placed) {
       const p = pot.plant;
       if (!p) continue;
       const total = STRAINS[p.strain].seconds;
       if (p.grown >= total) continue;
       // Works for any dt: it can only grow for as long as the water lasts.
       const wet = Math.min(dt, p.water * PLANT.waterSeconds);
-      if (this.lightFor(pot)) p.grown = Math.min(total, p.grown + wet);
+      if (this.lightFor(pot, placed)) p.grown = Math.min(total, p.grown + wet);
       p.water = Math.max(0, p.water - dt / PLANT.waterSeconds);
       if (p.grown >= total) ripe++;
       else if (p.water === 0 && p.watered) p.dried = true;
@@ -204,11 +227,10 @@ export class GameState extends EventTarget {
   // ---- Furniture ----
   place(type, x, z, rot = 0) {
     const d = this.data;
-    const key = type === 'light' ? 'lights' : 'pots';
-    if (d[key] < 1) return no('You have none to place.');
-    d[key]--;
+    if (!isItem(type) || this.stock(type) < 1) return no('You have none to place.');
+    this.addStock(type, -1);
     const item = { id: d.nextId++, type, x, z, rot, ...(type === 'pot' && { plant: null }) };
-    d.placed.push(item);
+    this.placed.push(item);
     this.changed('layout'); this.changed();
     return ok({ item });
   }
@@ -229,8 +251,9 @@ export class GameState extends EventTarget {
     if (!item) return no('Gone.');
     if (item.plant) return no('Something is growing in it.');
     if (item.type === 'light' && this.potsUnder(item).length) return no('Move the pots out first.');
-    this.data.placed = this.data.placed.filter((p) => p !== item);
-    this.data[item.type === 'light' ? 'lights' : 'pots']++;
+    if (ITEMS[item.type].keep) return no(`You need the ${ITEMS[item.type].name.toLowerCase()}. Move it instead.`);
+    this.placed = this.placed.filter((p) => p !== item);
+    this.addStock(item.type, 1);
     this.changed('layout'); this.changed();
     return ok();
   }

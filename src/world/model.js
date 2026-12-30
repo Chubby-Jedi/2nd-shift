@@ -7,6 +7,8 @@ import dezUrl from '../assets/dez.glb?url';
 import pilarUrl from '../assets/pilar.glb?url';
 import vernUrl from '../assets/vern.glb?url';
 import { materials } from './kit.js';
+import surfaces from './surfaces.json';
+import { FURNITURE } from '../core/grid.js';
 
 const TALL = 1.8; // foliage below this barely moves
 
@@ -49,6 +51,40 @@ const meshesIn = ({ scene }) => {
 };
 // Named "zone|cast|material" by blender/build.py. The packer may put the name on the parent.
 const nameOf = (o) => o.userData.name ?? (o.name.includes('|') ? o.name : o.parent.userData.name ?? o.parent.name);
+
+const SWAP = { woodX: 'woodZ', woodZ: 'woodX' };
+/** The grain is painted in world space, so a quarter turn needs the boards' direction swapped to keep running along them. */
+function crossGrain(geo) {
+  const id = (name) => surfaces.list.findIndex((s) => s.name === name);
+  const pairs = new Map(Object.entries(SWAP).map(([a, b]) => [id(a), id(b)]));
+  const c = geo.getAttribute('color');
+  const out = new Float32Array(c.count * 4);
+  for (let i = 0; i < c.count; i++) {
+    const s = Math.floor((c.getW(i) * 255) / 8);
+    out.set([c.getX(i), c.getY(i), c.getZ(i), pairs.has(s) ? (pairs.get(s) * 8 + 4) / 255 : c.getW(i)], i * 4);
+  }
+  const g = geo.clone();
+  g.setAttribute('color', new THREE.BufferAttribute(out, 4));
+  return g;
+}
+
+/** Makers for movable furniture: shapes.couch(turned) gives a fresh group standing on y = 0. */
+export function furnitureShapes(parts) {
+  const crossed = new Map();
+  return Object.fromEntries(FURNITURE.map((type) => [type, (turned = false) => {
+    const g = new THREE.Group();
+    if (!parts[type]) throw new Error(`The city model has no ${type}`);
+    for (const m of parts[type]) {
+      const o = m.clone();
+      if (turned && m.geometry.hasAttribute('color')) {
+        if (!crossed.has(m)) crossed.set(m, crossGrain(m.geometry));
+        o.geometry = crossed.get(m);
+      }
+      g.add(o);
+    }
+    return g;
+  }]));
+}
 
 export async function loadCity(onProgress) {
   const [gltf, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(dezUrl), read(pilarUrl), read(vernUrl)]);

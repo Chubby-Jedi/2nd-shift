@@ -12,8 +12,8 @@ const room = await page.evaluate(() => {
   const spawn = { x: g.player.x, z: g.player.z };
   let best = 0;
   const spots = [];
-  for (const rot of [1, 0]) for (let x = -27.7; x <= -18.1; x += 0.1) for (let z = -15.3; z <= -8.3; z += 0.1) spots.push({ x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, rot });
-  const clear = () => { s.data.placed = []; s.changed('layout'); };
+  for (const rot of [1, 0]) for (let c = 0; c < 16; c++) for (let r = 0; r < 12; r++) spots.push({ x: s.plan.x + (c + (rot ? 1 : 1.5)) * 0.6, z: s.plan.z + (r + (rot ? 1.5 : 1)) * 0.6, rot });
+  const clear = () => { s.placed = s.placed.filter((p) => !['light', 'pot'].includes(p.type)); s.changed('layout'); };
   g.player.x = -20.5; g.player.z = -9;
   for (const order of [spots, [...spots].reverse()]) {
     clear();

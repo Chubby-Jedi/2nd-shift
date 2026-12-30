@@ -183,7 +183,7 @@ export class Pipeline {
     cam.updateMatrixWorld();
     const p = cam.position;
     const within = (b, m) => Math.max(0, Math.min(1, Math.min(p.x - b.x, b.z - p.x, p.z - b.y, b.w - p.z) / m + 0.5));
-    this.inHome = within(ROOMS[0], 1.2); this.inShop = within(ROOMS[1], 1.2);
+    this.inHome = this.dollhouse ? 1 : within(ROOMS[0], 1.2); this.inShop = this.dollhouse ? 0 : within(ROOMS[1], 1.2);
     this.paneMat.uniforms.sky.value.copy(sky.air);
     this.reflect();
 
@@ -212,10 +212,10 @@ export class Pipeline {
     f.depth.value = depth; f.colour.value = this.hdr.texture; f.ao.value = gfx.ao ? this.ao2.texture : this.white; f.bloom.value = gfx.bloom ? this.ups[0].texture : this.blank;
     f.invViewProj.value.copy(this.now).invert(); f.prevViewProj.value.copy(this.prev); this.prev.copy(this.now);
     f.res.value.set(w, h); f.eye.value.copy(p); f.seed.value = (this.frame % 8) * 5.588;
-    f.blur.value = gfx.motionBlur * Math.min(1.5, (1 / 60) / Math.max(dt, 1 / 240)); // same smear at any frame rate
+    f.blur.value = this.dollhouse ? 0 : gfx.motionBlur * Math.min(1.5, (1 / 60) / Math.max(dt, 1 / 240)); // same smear at any frame rate
     f.indoors.value = Math.max(this.inHome, this.inShop);
     f.sun.value.copy(sky.dir); f.sunCol.value.copy(sky.key.color).multiplyScalar(sky.key.intensity * (1 - sky.night * 0.8));
-    f.shafts.value = this.inHome > 0 || p.z > -8 ? 1 : 0;
+    f.shafts.value = this.dollhouse ? 0 : this.inHome > 0 || p.z > -8 ? 1 : 0;
     f.night.value = sky.night;
     sky.city.lampLights.forEach((l, i) => { if (i < LAMPS) { f.lampPos.value[i].copy(l.position); f.lampOn.value[i] = sky.night * sky.flicker[l.userData.lamp]; } });
     this.grade(f, sky, weather, 1 - 0.6 * f.indoors.value);

@@ -6,8 +6,12 @@ import { Input } from './core/input.js';
 import { Sound } from './core/audio.js';
 import { buildCity } from './world/city.js';
 import { APARTMENT, SINK } from './world/apartment.js';
+import { furnitureShapes } from './world/model.js';
+import { ITEMS } from './core/grid.js';
+import { Builder } from './systems/builder.js';
+import { BuildBar } from './ui/buildbar.js';
 import { Greenhouse } from './world/greenhouse.js';
-import { renderIcons, POT_TOP } from './world/growmodels.js';
+import { renderIcons, POT_TOP, model as build, lightParts, potParts } from './world/growmodels.js';
 import { Sky } from './world/sky.js';
 import { NPC } from './entities/npc.js';
 import { Player, RADIUS } from './entities/player.js';
@@ -46,18 +50,21 @@ export class Game {
     this.city = buildCity(this.scene, model);
     this.sky = new Sky(this.scene, this.city, this.renderer);
     this.scene.add(this.camera); // so held tools can hang off it
-    this.icons = renderIcons(this.renderer);
+    const furniture = furnitureShapes(model.parts);
+    this.icons = renderIcons(this.renderer, furniture);
     this.npcs = Object.fromEntries(['dez', 'pilar', 'vern'].map((id) => [id, new NPC(id, this.scene, this.city.colliders, model.people[id])]));
     this.player = new Player(this.camera, this.input, this.city.colliders);
     this.player.onStep = () => this.sound.play('step');
 
-    this.greenhouse = new Greenhouse(this.scene, this.city.colliders, this.state, this.city.apartment.benchPos);
-    this.placement = new Placement(this.scene, this.camera, this.city.colliders, this.state, this.player);
+    this.greenhouse = new Greenhouse(this.scene, this.city.colliders, this.state, furniture);
+    this.placement = new Placement(this.scene, this.camera, this.state, this.player, { ...furniture, light: () => build(lightParts), pot: () => build(potParts) });
     this.actions = new Actions(this.scene, this.camera, this.sound);
 
     this.fade = el('div.fade');
     ui.append(this.fade);
     this.hud = new Hud(ui);
+    this.builder = new Builder(this, canvas);
+    this.bar = new BuildBar(ui, this);
     this.panels = new Panels(ui, this);
     this.talks = new Conversations(this);
     this.marker = this.makeMarker();
@@ -80,6 +87,11 @@ export class Game {
     addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'play') this.save(); this.pause(); } });
     addEventListener('pagehide', () => { if (this.mode !== 'title') this.save(); });
 
+    if (this.atHome) this.builder.free(); // furniture may have shifted since that save
+    if (this.state.data.moved) {
+      delete this.state.data.moved;
+      this.welcome = "Some of your things didn't fit any more. They're in your inventory (Tab).";
+    }
     if (this.state.data.migrated) {
       delete this.state.data.migrated;
       this.welcome = `Someone bought out your Hum business. $${this.state.data.money} and a box of gardening gear.`;
@@ -98,11 +110,7 @@ export class Game {
   setupInteractions() {
     const { colliders, apartment } = this.city;
     const it = (this.interactions = new Interactions(this.camera, colliders));
-    const { door, benchPos } = apartment;
-    it.add({
-      id: 'bench', pos: benchPos.clone().add(new THREE.Vector3(0, 0.2, 0)), cone: 0.8, reach: 3.2, label: () => 'Pack buds',
-      act: () => this.openPanel(() => this.panels.pack()),
-    });
+    const { door } = apartment;
     it.add({
       id: 'sink', pos: new THREE.Vector3(SINK.x, SINK.y, SINK.z), cone: 0.86, reach: 3.5, // still reachable over a grow light
       label: () => `Fill the can (${this.state.data.can.charges}/${this.state.can.charges})`, act: () => this.fillCan(),
@@ -117,7 +125,6 @@ export class Game {
         this.sound.play('door');
       },
     });
-    it.add({ id: 'bed', pos: new THREE.Vector3(-26.3, 0.85, -13.4), cone: 0.84, label: () => 'Sleep', act: () => this.openPanel(() => this.talks.bed()) });
     for (const npc of Object.values(this.npcs)) {
       it.add({
         id: npc.id, pos: npc.focus, reach: npc.id === 'pilar' ? 4 : 3, // she's behind a counter
@@ -126,15 +133,21 @@ export class Game {
       });
     }
     const focus = (id) => this.npcs[id].focus;
-    this.targets = { bench: benchPos, sink: new THREE.Vector3(SINK.x, SINK.y, SINK.z), room: new THREE.Vector3(-22.4, 1, -12), dez: focus('dez'), vern: focus('vern'), pilar: focus('pilar') };
+    this.targets = { sink: new THREE.Vector3(SINK.x, SINK.y, SINK.z), room: new THREE.Vector3(-22.4, 1, -12), dez: focus('dez'), vern: focus('vern'), pilar: focus('pilar') };
     this.syncInteractions();
   }
 
-  /** One interaction per placed pot and light. */
+  /** One interaction per thing standing in the room. */
   syncInteractions() {
     const it = this.interactions;
     it.items = it.items.filter((i) => !i.itemId);
-    for (const item of this.state.data.placed) {
+    for (const item of this.state.placed) {
+      const { name, height, use } = ITEMS[item.type];
+      if (!['light', 'pot'].includes(item.type)) {
+        const does = { bench: ['Pack buds', () => this.openPanel(() => this.panels.pack())], bed: ['Sleep', () => this.openPanel(() => this.talks.bed())] }[item.type];
+        it.add({ itemId: item.id, id: item.type, pos: new THREE.Vector3(item.x, height, item.z), cone: use ? 0.82 : 0.95, reach: use ? 3.2 : 2.6, label: () => does?.[0] ?? '', altLabel: () => `Move ${name.toLowerCase()}`, act: does?.[1] });
+        continue;
+      }
       if (item.type === 'light') {
         it.add({ itemId: item.id, id: `item:${item.id}`, pos: new THREE.Vector3(item.x, 1.62, item.z), cone: 0.9, label: () => '', altLabel: () => 'Move grow light' });
         continue;
@@ -156,7 +169,7 @@ export class Game {
 
   target(name) {
     const m = /^item:(\d+)$/.exec(name);
-    const item = m && this.state.item(Number(m[1]));
+    const item = m ? this.state.item(Number(m[1])) : name === 'bench' && this.state.placed.find((p) => p.type === 'bench');
     return item ? new THREE.Vector3(item.x, item.type === 'light' ? 1.3 : 0.9, item.z) : this.targets[name] ?? this.targets.room;
   }
 
@@ -170,10 +183,12 @@ export class Game {
         if (performance.now() - this.input.lostAt < 300) return;
         if (this.mode === 'pause') this.play();
         else if (this.panels.open) this.closePanel();
+        else if (this.builder.on) { if (this.placement.active) this.placement.stop(); else this.stopBuilding(); }
         else this.pause();
         return;
       }
       if (this.mode !== 'play') return;
+      if (this.builder.on) { this.buildingKey(code); return; }
       if (code === 'Tab') {
         if (this.panels.kind === 'inventory') this.closePanel();
         else if (!this.panels.open) this.openPanel(() => this.panels.inventory());
@@ -182,12 +197,13 @@ export class Game {
       if (this.panels.open) { this.panels.key(code); return; }
       if (this.actions.busy || this.asleep) return;
       if (this.placement.active) { this.placingKey(code); return; }
+      if (code === 'KeyB') { this.startBuilding(); return; }
       const hit = this.interactions.current;
       if (code === 'KeyE' && hit?.label()) hit.act();
       if (code === 'KeyF' && hit?.itemId) this.startPlacing(this.state.item(hit.itemId).type, hit.itemId);
     };
     this.input.onKeyUp = (code) => { if (this.panels.open) this.panels.keyUp(code); };
-    canvas.addEventListener('click', () => { this.sound.wake(); if (this.mode !== 'play' || this.panels.open) return; if (this.input.locked && this.placement.active) this.putDown(); this.input.lock(); });
+    canvas.addEventListener('click', () => { this.sound.wake(); if (this.mode !== 'play' || this.panels.open || this.builder.on) return; if (this.input.locked && this.placement.active) this.putDown(); this.input.lock(); });
     addEventListener('pointerdown', () => this.sound.wake());
   }
 
@@ -231,7 +247,43 @@ export class Game {
   }
 
   /** Drop whatever is being carried or animated. Nothing in the save has changed yet, so nothing is lost. */
-  stopHands() { this.actions.clear(); this.placement.stop(); }
+  stopHands() { this.actions.clear(); this.placement.stop(); this.builder.dispose(); }
+
+  // ---- Building view ----
+  get atHome() { const [c, r] = this.state.plan.cellAt(this.player.x, this.player.z); return this.state.plan.inside(c, r); }
+
+  startBuilding() {
+    if (this.builder.on || this.asleep || this.actions.busy) return;
+    if (!this.atHome) { this.refuse({ reason: 'You can only rearrange a place while you are in it' }); return; }
+    this.placement.stop();
+    this.input.clear();
+    this.input.unlock();
+    this.builder.enter();
+    this.sound.play('click');
+  }
+
+  stopBuilding() {
+    this.placement.stop();
+    this.builder.dispose();
+    this.input.clear();
+    this.input.lock();
+    this.save();
+  }
+
+  buildingKey(code) {
+    const { active } = this.placement;
+    if (code === 'KeyB') { this.stopBuilding(); return; }
+    if (code === 'KeyR' && active) { this.placement.turn(); this.sound.play('click'); }
+    const id = active?.id ?? this.builder.hover;
+    if (code === 'KeyX' && id) this.putAway(id);
+    else if (code === 'KeyX' && active) this.placement.stop();
+  }
+
+  putAway(id) {
+    this.placement.stop();
+    const r = this.state.stow(id);
+    if (r.ok) this.sound.play('collect'); else this.refuse(r);
+  }
 
   openPanel(show) { this.input.clear(); this.input.unlock(); show(); }
 
@@ -265,10 +317,7 @@ export class Game {
     if (code === 'KeyR') { this.placement.turn(); this.sound.play('click'); }
     if (code === 'KeyF' && active.id) this.placement.stop();
     if (code === 'KeyQ') {
-      this.placement.stop();
-      if (!active.id) return;
-      const r = this.state.stow(active.id);
-      if (r.ok) this.sound.play('collect'); else this.refuse(r);
+      if (active.id) this.putAway(active.id); else this.placement.stop();
     }
   }
 
@@ -375,6 +424,7 @@ export class Game {
     this.sky.rich = gfx.post;
     this.sky.envKey = '';
     wear(this.scene, gfx.post);
+    this.greenhouse.onSync = () => wear(this.scene, this.gfx.post);
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     this.resize();
   }
@@ -442,10 +492,11 @@ export class Game {
     if (this.gfx.shadows > 1) this.passShadows(this.camera.position);
     this.sky.capture(minutes);
     const { x, z } = this.camera.position;
-    const home = x > -28 && x < -18 && z > -15.6 && z < -8;
+    const above = this.builder.on;
+    const home = above || (x > -28 && x < -18 && z > -15.6 && z < -8);
     // The lamp at home is redrawn now and then, for doors and furniture
     if (this.gfx.shadows > 1 && home && (this.lampTick = (this.lampTick ?? 0) + 1) % 20 === 0) this.city.apartment.light.shadow.needsUpdate = true;
-    this.effects.update(dt, this.camera, this.sky, this.weather, home ? 1 : 0);
+    this.effects.update(dt, this.camera, this.sky, this.weather, home && !above ? 1 : 0);
     this.sound.setRain(this.mode === 'play' ? this.weather.rain * (home || (x > -8 && x < 6 && z < -8 && z > -18) ? 0.3 : 1) : 0);
     this.pipeline.render(this.sky, this.weather, dt);
   }
@@ -462,16 +513,18 @@ export class Game {
   }
 
   step(dt) {
-    const free = !this.panels.open && !this.asleep && !this.actions.busy;
+    const free = !this.panels.open && !this.asleep && !this.actions.busy && !this.builder.on;
     const [dx, dy] = this.input.takeLook();
     if (free) this.player.look(dx, dy, this.settings.sensitivity);
     this.state.tick(dt);
     this.player.update(dt, free);
+    if (this.builder.on) this.builder.update(dt);
     this.camera.updateMatrixWorld();
     this.panels.frame?.(dt);
 
     this.placement.update();
     const carrying = this.placement.active;
+    if (this.builder.on) this.bar.update();
     this.hud.setCarry(free ? carrying : null);
     const hit = free && !carrying ? this.interactions.update() : null;
     if (!hit) this.interactions.current = null;
@@ -483,7 +536,7 @@ export class Game {
     const pos = this.target(goal.target);
     const dist = Math.hypot(pos.x - this.player.x, pos.z - this.player.z);
     this.hud.update(this.state, dist, goal);
-    this.marker.visible = dist > 3.2;
+    this.marker.visible = dist > 3.2 && !this.builder.on;
     this.marker.position.set(pos.x, pos.y + 1 + Math.sin(performance.now() / 400) * 0.08, pos.z);
     this.marker.rotation.y += dt * 1.6;
     this.marker.scale.set(1, 1.5, 1).multiplyScalar(1 + dist * 0.035);

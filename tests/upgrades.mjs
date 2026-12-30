@@ -29,7 +29,7 @@ try {
   await G(() => {
     const g = window.__game;
     const s = g.state;
-    const l = s.place('light', -22.4, -13.2, 0).item;
+    const l = s.place('light', -22.64, -13, 0).item;
     for (const q of s.freeSlots(l).slice(0, 2)) s.place('pot', q.x, q.z);
     s.data.seeds.porch = 2;
     for (const p of s.pots) s.plant(p.id, 'porch');

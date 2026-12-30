@@ -1,17 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameState, newData, formatClock, toWorld, toLocal } from '../src/core/state.js';
-import { sanitize } from '../src/core/save.js';
+import { sanitize, pack } from '../src/core/save.js';
+import { Plan, PROPERTIES, planOf, problem, nearest, snap, centre, squares, reachable, FURNITURE, OUTSIDE } from '../src/core/grid.js';
 import { Filler } from '../src/systems/filler.js';
 import { Colliders } from '../src/world/collision.js';
 import { STRAINS, PLANT, CANS, DEMAND, STAGES } from '../src/config.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
+/** Pots and lights, without the furniture. */
+const gear = (d) => d.properties.apartment.placed.filter((p) => p.type === 'pot' || p.type === 'light');
+
 /** A game with the starting light and both pots set up. */
 function setUp() {
   const g = new GameState(newData(), () => 0.5);
-  const { item: light } = g.place('light', -22, -12, 1);
+  const { item: light } = g.place('light', -21.74, -12.1, 1);
   for (let i = 0; i < 2; i++) { const s = g.freeSlots(light)[0]; assert.ok(g.place('pot', s.x, s.z).ok); }
   return { g, light, pots: g.pots };
 }
@@ -162,15 +166,110 @@ test('saves round-trip mid-growth; damaged ones are repaired; phase 1 saves are 
   const { g, pots } = setUp();
   g.plant(pots[0].id, 'porch'); g.water(pots[0].id); g.tick(17.25);
   g.data.bags.couch.crisp = 2; g.data.player = { x: 1, z: 2, yaw: 0, pitch: 0 };
-  assert.deepEqual(sanitize(clone(g.data)), clone(g.data));
+  assert.deepEqual(sanitize(clone(pack(g.data))), clone(g.data));
   assert.equal(sanitize(null), null);
   assert.equal(sanitize({ version: 99 }), null);
   const bad = sanitize({ version: 2, money: 'lots', seeds: { porch: -3 }, can: { level: 9 }, placed: [null, { type: 'toString', x: 0, z: 0 }, { type: 'pot', x: 1, z: 1, plant: { strain: 'constructor' } }, { type: 'pot', x: 'a', z: 1 }] });
-  assert.deepEqual([bad.money, bad.seeds.porch, bad.can.level, bad.placed.length, bad.placed[0].plant, bad.lights], [0, 0, 2, 1, null, 1]);
+  assert.deepEqual([bad.money, bad.seeds.porch, bad.can.level, gear(bad).length, gear(bad)[0].plant, bad.lights], [0, 0, 2, 1, null, 1]);
   const old = sanitize({ version: 1, money: 50, jars: 2, hum: { flat: 0, clean: 1, resonant: 2 }, station: { level: 1, status: 'idle' }, clock: { day: 4, minutes: 1000 } });
   assert.equal(old.money, 50 + 8 + 11 + 34 + 70);
   assert.equal(old.clock.day, 4);
   assert.equal(old.seeds.porch, 2);
+});
+
+test('a version 2 save keeps every light, pot and plant when it moves onto the grid', () => {
+  let n = 7;
+  const rnd = () => (n = (n * 16807) % 2147483647) / 2147483647;
+  for (let round = 0; round < 60; round++) {
+    const placed = [];
+    const lights = 1 + Math.floor(rnd() * 4);
+    let pots = 0;
+    for (let i = 0; i < lights; i++) {
+      const l = { id: i + 1, type: 'light', x: -27 + rnd() * 8, z: -13.5 + rnd() * 4.5, rot: Math.floor(rnd() * 4) };
+      placed.push(l);
+      for (const lx of [-0.6, 0, 0.6]) if (rnd() < 0.7) placed.push({ id: 10 + pots++, type: 'pot', ...toWorld(l, lx, 0), rot: 0, plant: rnd() < 0.8 ? { strain: 'porch', grown: 40, water: 0.5, watered: true, dried: false } : null });
+    }
+    const loose = Math.min(2, 12 - pots);
+    for (let i = 0; i < loose; i++, pots++) placed.push({ id: 40 + i, type: 'pot', x: -27 + rnd() * 8, z: -13.5 + rnd() * 4.5, rot: 0, plant: null });
+    const plants = placed.filter((p) => p.plant).length;
+    const d = sanitize({ version: 2, money: 5, seeds: { porch: 0 }, placed, pots: 0, lights: 0 });
+    const now = gear(d);
+    const has = (t) => now.filter((p) => p.type === t).length;
+    assert.deepEqual([has('light') + d.lights, has('pot') + d.pots, now.filter((p) => p.plant).length + d.seeds.porch], [lights, pots, plants]);
+    assert.equal(d.properties.apartment.placed.length - now.length + Object.values(d.stored).reduce((a, b) => a + b), FURNITURE.length);
+    const g = new GameState(d);
+    for (const item of g.onGrid()) assert.equal(problem(g.plan, g.onGrid().filter((o) => o.col !== item.col || o.row !== item.row || o.type !== item.type), item), '');
+    const again = sanitize(clone(pack(d)));
+    delete d.moved;
+    assert.deepEqual(gear(again).map((p) => [p.type, p.x, p.z]).sort(), now.map((p) => [p.type, p.x, p.z]).sort(), 'the layout drifts between saves');
+  }
+});
+
+test('each property remembers its own layout', () => {
+  const g = new GameState(newData());
+  const couch = g.placed.find((p) => p.type === 'couch');
+  assert.ok(g.move(couch.id, ...Object.values(centre(g.plan, { type: 'couch', col: 7, row: 6, rot: 1 })), 1).ok);
+  assert.ok(g.stow(g.placed.find((p) => p.type === 'lamp').id).ok);
+  assert.equal(g.stow(g.placed.find((p) => p.type === 'bench').id).ok, false);
+  const back = new GameState(sanitize(clone(pack(g.data))));
+  const c = back.placed.find((p) => p.type === 'couch');
+  assert.deepEqual([snap(back.plan, 'couch', c.x, c.z, c.rot), c.rot], [{ col: 7, row: 6 }, 1]);
+  assert.deepEqual([back.stock('lamp'), back.placed.some((p) => p.type === 'lamp')], [1, false]);
+  // Properties that aren't built yet are ignored rather than trusted
+  assert.deepEqual(Object.keys(sanitize({ ...clone(pack(g.data)), home: 'factory', properties: { ...pack(g.data).properties, factory: { placed: [] } } }).properties), ['apartment']);
+});
+
+test('the starting furniture obeys the rules', () => {
+  const { plan } = new GameState();
+  const all = plan.def.start;
+  for (const s of all) assert.equal(problem(plan, all.filter((o) => o !== s), s), '', s.type);
+});
+
+test('the grid refuses overlaps, turns footprints, and keeps the door and paths clear', () => {
+  const plan = planOf('apartment');
+  const start = plan.def.start;
+  const say = (type, col, row, rot = 0, others = start) => problem(plan, others, { type, col, row, rot });
+  assert.equal(say('pot', 8, 6), '');
+  assert.match(say('pot', 1, 1), /bed is in the way/);
+  assert.match(say('pot', 16, 3), /on your floor/);
+  assert.match(say('light', -1, 7, 0), /on your floor/);
+  assert.match(say('pot', 7, 1), /built in/);
+  assert.match(say('pot', 11, 9), /front door/);
+  assert.equal(say('table', 5, 8, 0, start.filter((o) => o.type !== 'table')), '', 'things can stand on the rug');
+  assert.match(say('rug', 2, 5, 0, [...start]), /rug is in the way/);
+  // 3 wide by 2 deep fits the gap beside the bench one way round only
+  assert.equal([...squares({ type: 'light', col: 0, row: 0, rot: 0 })].length, 6);
+  assert.match(say('light', 12, 4, 0), /workbench is in the way/);
+  assert.equal(say('light', 12, 4, 1), '');
+  // A wall of couches across the doorway
+  const wall = [{ type: 'bed', col: 10, row: 5, rot: 1 }, { type: 'light', col: 8, row: 9, rot: 1 }];
+  assert.match(problem(plan, [...start.filter((o) => !['bed', 'couch', 'bench'].includes(o.type)), wall[0]], wall[1]), /couldn't get to|in the way/);
+  assert.match(problem(plan, [], { type: 'pot', col: 8, row: 6, rot: 0 }, plan.middle(8, 6)), /standing there/);
+});
+
+test('L-shaped, notched and divided floor plans work', () => {
+  const L = new Plan({ id: 'L', size: [6, 6], cut: [[3, 0, 3, 3]], fixed: [], landing: [[0, 5, 1, 1]] });
+  const at = (type, col, row, rot = 0, others = []) => problem(L, others, { type, col, row, rot });
+  assert.equal(L.cells.filter((c) => c !== OUTSIDE).length, 144 - 36);
+  assert.equal(at('couch', 0, 0), '');
+  assert.match(at('couch', 3, 2), /on your floor/, 'half over the missing corner');
+  assert.equal(at('couch', 3, 6), '');
+  assert.match(at('pot', 8, 3), /on your floor/);
+  assert.match(at('couch', 7, 6, 0, [{ type: 'couch', col: 4, row: 6, rot: 0 }]), /couch is in the way/);
+  // Pinching the only way round the corner cuts off what is behind it
+  const pinch = [{ type: 'bed', col: 0, row: 0, rot: 0 }, { type: 'couch', col: 0, row: 7, rot: 0 }];
+  assert.match(at('nightstand', 5, 7, 0, pinch), /couldn't get to the bed/);
+  const spot = nearest(L, [], 'bed', 5.4, 1.2);
+  assert.equal(at('bed', spot.col, spot.row, spot.rot), '');
+
+  for (const def of PROPERTIES) {
+    const plan = planOf(def.id);
+    const walk = reachable(plan, () => false);
+    let open = 0;
+    for (let r = 0; r < plan.rows; r++) for (let c = 0; c < plan.cols; c++) if ([1, 3].includes(plan.at(c, r))) { open++; assert.ok(walk.has(r * plan.cols + c), `${def.name} has a cut-off corner at ${c},${r}`); }
+    assert.ok(open > 100);
+    assert.ok(plan.landing.length >= 6, `${def.name} has no way in`);
+  }
 });
 
 test('sleeping lands on the next 4 PM', () => {

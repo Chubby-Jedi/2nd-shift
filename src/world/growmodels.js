@@ -97,19 +97,19 @@ export function plantMesh(strain, stage, material) {
 export function lightParts(b) {
   const wood = '#8a5a3c';
   const metal = '#3b4a57';
-  b.rbox(0, 0, 0, 1.95, 0.07, 0.8, 0.03, wood);
-  b.box(0, 0.07, 0, 1.8, 0.015, 0.66, '#2c3a45');
+  b.rbox(0, 0, 0, 1.8, 0.07, 0.8, 0.03, wood);
+  b.box(0, 0.07, 0, 1.68, 0.015, 0.66, '#2c3a45');
   for (const x of [-0.6, 0, 0.6]) b.cyl(x, 0.085, 0, 0.25, 0.25, 0.008, '#4b6070', 'solid', {}, 16);
   for (const s of [-1, 1]) {
-    b.box(s * 0.93, 0, -0.33, 0.055, 1.72, 0.055, metal);
-    b.box(s * 0.93, 0, 0.0, 0.055, 0.1, 0.7, metal);
-    b.box(s * 0.93, 1.68, -0.17, 0.05, 0.05, 0.36, metal);
+    b.box(s * 0.865, 0, -0.33, 0.055, 1.72, 0.055, metal);
+    b.box(s * 0.865, 0, 0.0, 0.055, 0.1, 0.7, metal);
+    b.box(s * 0.865, 1.68, -0.17, 0.05, 0.05, 0.36, metal);
   }
-  b.box(0, 1.68, 0, 1.9, 0.05, 0.05, metal);
+  b.box(0, 1.68, 0, 1.78, 0.05, 0.05, metal);
   for (const x of [-0.55, 0.55]) b.box(x, 1.55, 0, 0.012, 0.16, 0.012, '#c9d2d6');
-  b.rbox(0, 1.46, 0, 1.72, 0.1, 0.42, 0.04, '#f2c14b');
+  b.rbox(0, 1.46, 0, 1.66, 0.1, 0.42, 0.04, '#f2c14b');
   b.box(0, 1.445, 0, 1.6, 0.02, 0.32, '#ffd9f2', 'glow');
-  b.rbox(0.93, 1.2, -0.28, 0.1, 0.16, 0.08, 0.02, '#e2574c');
+  b.rbox(0.85, 1.2, -0.28, 0.1, 0.16, 0.08, 0.02, '#e2574c');
 }
 
 export function canParts(b, level = 0) {
@@ -186,7 +186,7 @@ export function packingParts(b, level) {
 export const model = (parts, ...args) => make((b) => parts(b, ...args));
 
 /** Pictures of the models for menus, rendered once with the game's own renderer. */
-export function renderIcons(renderer) {
+export function renderIcons(renderer, furniture = {}) {
   const size = 144;
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight('#ffffff', '#c9a98a', 2.6));
@@ -197,6 +197,7 @@ export function renderIcons(renderer) {
   const shots = {
     pot: model(potParts), light: model(lightParts),  baggies: model(baggieParts), packing: model(packingParts, 1),
   };
+  for (const [type, make] of Object.entries(furniture)) shots[type] = make();
   for (const l of [0, 1, 2]) shots[`can:${l}`] = model(canParts, l);
   for (const s of Object.keys(STRAINS)) {
     shots[`seed:${s}`] = model(seedParts, s);
@@ -226,7 +227,7 @@ export function renderIcons(renderer) {
     c.drawImage(renderer.domElement, 0, 0);
     icons[key] = canvas.toDataURL();
     scene.remove(obj);
-    obj.traverse((o) => o.geometry?.dispose());
+    if (!furniture[key]) obj.traverse((o) => o.geometry?.dispose());
   }
   renderer.setPixelRatio(ratio);
   return icons;

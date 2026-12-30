@@ -18,7 +18,8 @@ Then open the address Vite prints, usually http://localhost:5173.
 | WASD, mouse | Move, look |
 | Shift | Sprint |
 | E | Interact, or put down what you're carrying |
-| F | Pick up a pot or grow light to move it |
+| F | Pick up a pot, a grow light or furniture to move it |
+| B | Building view: see the room from above and arrange it with the mouse |
 | R, Q | While carrying: turn, or put it away |
 | Tab | Inventory |
 | Esc | Pause |
@@ -32,12 +33,19 @@ Then open the address Vite prints, usually http://localhost:5173.
 5. Sell to Dez at the court or Vern in the park. Each wants a particular strain and pays extra for it, and each only takes so many bags at a time. Prices go up from 8 PM to 5 AM.
 6. Spend it at Mostly Open on seeds, pots, lights, better cans and better packing gear.
 
+## Arranging a place
+
+Press B at home. The roof comes off and a grid appears: thick lines are tiles (1.2 m), thin lines are half tiles, which is what things snap to. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the bar says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants.
+
 ## Where things are
 
 | Path | Holds |
 | --- | --- |
 | `src/config.js` | Every price, timer, strain and upgrade |
 | `src/core/state.js` | The rules, with no graphics code, so they can be tested alone |
+| `src/core/grid.js` | The building grid's rules: floor plans, footprints, overlaps, keeping paths clear |
+| `src/world/properties.json` | Every property's size, shape, fixed parts and starting furniture. Only the apartment is built so far |
+| `src/world/items.json` | Every placeable thing and its real size |
 | `src/core/save.js` | Saving, and repairing damaged saves |
 | `blender/` | The scripts that model the city in Blender |
 | `src/world/layout.json` | Where every prop, fence and building stands. Blender and the game's collisions both read it |
@@ -47,7 +55,7 @@ Then open the address Vite prints, usually http://localhost:5173.
 | `src/world/kit.js` | Small 3D parts made in code, for plants and signs |
 | `src/world/growmodels.js`, `greenhouse.js` | Plant and gear models, and showing what you've placed |
 | `src/entities/` | Player and NPCs |
-| `src/systems/` | Interaction, furniture placement, hands-on animations, packing, conversations |
+| `src/systems/` | Interaction, placement, the building view, hands-on animations, packing, conversations |
 | `src/ui/` | HUD and panels |
 
 ## Changing the city
@@ -69,7 +77,7 @@ The build also writes `blender/out/city.blend`, with every object separate and n
 npm test
 ```
 
-These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:lights` looks at every streetlight and checks for broken pixels. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
+These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:lights` looks at every streetlight and checks for broken pixels. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Publishing
 

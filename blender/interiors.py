@@ -1,11 +1,20 @@
 """The apartment and the shop. Wall openings and furniture footprints match the game's collision."""
 import math
+from contextlib import contextmanager
 from kit import *
 from props import IRON, CREAM, STEEL, WOOD, GLASS
 from buildings import window, entrance
 
 Y = .15
 BRICK, PLASTER, TRIM = '#c9614c', '#f1e0bf', '#fff4e2'
+
+
+@contextmanager
+def loose(name, cx, cz, sx=1, sz=1):
+    """Furniture the player can move: written where it used to stand, exported around its own centre on the floor.
+    The slight squeeze makes it fit a whole number of grid squares (see src/world/items.json)."""
+    with obj(f'Apartment furniture.{name}', f'part_{name}', cut=.8):
+        with at(s=(sx, 1, sz)), at(-cx, -Y, -cz): yield
 
 
 def apartment():
@@ -71,31 +80,33 @@ def apartment():
 
     with obj('Apartment furniture', 'apt', cut=.8):
         # Bed with a rumpled quilt
-        box(-26.5, Y + .12, -13.75, 1.95, .26, 3.0, '#8a5a3c', r=.03)
-        for x in (-27.4, -25.6):
-            for z in (-15.15, -12.35): box(x, Y, z, .12, .2, .12, '#6f4730')
-        box(-26.5, Y + .36, -13.72, 1.84, .28, 2.88, '#fff8ea', r=.09, seg=3)
-        bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=16, y_segments=18, size=1)
-        for v in bm.verts:
-            x, z = v.co.x * 1.02, v.co.y * 1.05
-            drop = max(0, abs(x) - .9) * 2.4 + max(0, z - .95) * 2
-            v.co = Vector((x * (1 - drop * .02), .71 - drop + math.sin(x * 5 + z * 3) * .018 + math.sin(z * 7) * .014, z))
-        bm.transform(Matrix.Translation((-26.5, Y, -13.3)))
-        def quilt(c, n):
-            i, j = int((c.x + 30) / .3), int((c.z + 30) / .3)
-            return ['#4f73bb', '#6f91d0', '#f1e0bf', '#e2a13c'][(i * 3 + j * 5) % 4]
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        if sum(f.normal.y for f in bm.faces) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces)
-        emit(bm, quilt)
-        for x, a in ((-26.93, .05), (-26.05, -.08)): ball(x, Y + .76, -14.75, .3, '#ffffff', sub=3, scale=(1.35, .42, .82), noise=.012, rot=(.18, a, 0))
-        for i in range(5): box(-27.3 + i * .4, Y + .3, -15.29, .3, .95, .08, '#8a5a3c', r=.02)
-        box(-26.5, Y + 1.2, -15.29, 2.1, .14, .13, '#9c6a48', r=.03)
-        for x in (-27.5, -25.5): lathe(x, Y, -15.29, [(.07, 0), (.07, 1.36), (.09, 1.4), (.06, 1.5), (0, 1.52)], '#8a5a3c', n=10)
+        with loose('bed', -26.5, -13.8, 1, .95):
+            box(-26.5, Y + .12, -13.75, 1.95, .26, 3.0, '#8a5a3c', r=.03)
+            for x in (-27.4, -25.6):
+                for z in (-15.15, -12.35): box(x, Y, z, .12, .2, .12, '#6f4730')
+            box(-26.5, Y + .36, -13.72, 1.84, .28, 2.88, '#fff8ea', r=.09, seg=3)
+            bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=16, y_segments=18, size=1)
+            for v in bm.verts:
+                x, z = v.co.x * 1.02, v.co.y * 1.05
+                drop = max(0, abs(x) - .9) * 2.4 + max(0, z - .95) * 2
+                v.co = Vector((x * (1 - drop * .02), .71 - drop + math.sin(x * 5 + z * 3) * .018 + math.sin(z * 7) * .014, z))
+            bm.transform(Matrix.Translation((-26.5, Y, -13.3)))
+            def quilt(c, n):
+                i, j = int((c.x + 30) / .3), int((c.z + 30) / .3)
+                return ['#4f73bb', '#6f91d0', '#f1e0bf', '#e2a13c'][(i * 3 + j * 5) % 4]
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            if sum(f.normal.y for f in bm.faces) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces)
+            emit(bm, quilt)
+            for x, a in ((-26.93, .05), (-26.05, -.08)): ball(x, Y + .76, -14.75, .3, '#ffffff', sub=3, scale=(1.35, .42, .82), noise=.012, rot=(.18, a, 0))
+            for i in range(5): box(-27.3 + i * .4, Y + .3, -15.29, .3, .95, .08, '#8a5a3c', r=.02)
+            box(-26.5, Y + 1.2, -15.29, 2.1, .14, .13, '#9c6a48', r=.03)
+            for x in (-27.5, -25.5): lathe(x, Y, -15.29, [(.07, 0), (.07, 1.36), (.09, 1.4), (.06, 1.5), (0, 1.52)], '#8a5a3c', n=10)
         # Nightstand
-        box(-24.95, Y + .1, -14.95, .62, .5, .58, '#a9704a', r=.025)
-        for i in range(2): box(-24.95, Y + .15 + i * .22, -14.655, .52, .18, .03, '#c08558', r=.012); ball(-24.95, Y + .24 + i * .22, -14.63, .025, '#f2c14b', sub=1)
-        box(-24.98, Y + .6, -14.9, .3, .16, .14, '#2c2f3a', r=.03, seg=2); box(-24.98, Y + .645, -14.825, .22, .07, .01, '#ff6b57', 'glow')
-        lathe(-24.76, Y + .6, -15.1, [(.06, 0), (.04, .02), (.035, .2)], '#4f9c9a', n=10); lathe(-24.76, Y + .76, -15.1, [(.15, 0), (.09, .19)], '#ffe6b0', 'glow', n=14, cap=False)
+        with loose('nightstand', -24.95, -14.94, .94, .9):
+            box(-24.95, Y + .1, -14.95, .62, .5, .58, '#a9704a', r=.025)
+            for i in range(2): box(-24.95, Y + .15 + i * .22, -14.655, .52, .18, .03, '#c08558', r=.012); ball(-24.95, Y + .24 + i * .22, -14.63, .025, '#f2c14b', sub=1)
+            box(-24.98, Y + .6, -14.9, .3, .16, .14, '#2c2f3a', r=.03, seg=2); box(-24.98, Y + .645, -14.825, .22, .07, .01, '#ff6b57', 'glow')
+            lathe(-24.76, Y + .6, -15.1, [(.06, 0), (.04, .02), (.035, .2)], '#4f9c9a', n=10); lathe(-24.76, Y + .76, -15.1, [(.15, 0), (.09, .19)], '#ffe6b0', 'glow', n=14, cap=False)
         # Kitchen
         span(-23.6, -20.6, Y + .1, Y + .86, -15.38, -14.78, '#478f8c'); span(-23.55, -20.65, Y, Y + .1, -15.38, -14.85, '#2e4d4e')
         span(-23.66, -20.54, Y + .86, Y + .925, -15.38, -14.7, '#eadabc', r=.015)
@@ -127,41 +138,46 @@ def apartment():
         for x, y, w, h, c in ((-19.8, 1.55, .17, .21, '#ffd166'), (-19.62, 1.42, .12, .15, '#f27a9a'), (-19.75, .95, .2, .26, '#ffffff'), (-20.0, 1.05, .1, .1, '#6cc4a1')): box(x, Y + y, -14.578, w, h, .008, c, rot=(0, 0, rng.uniform(-.12, .12)))
         box(-19.95, Y + 1.94, -15.0, .5, .3, .4, '#cfa06a', r=.01)
         # Rug
-        box(-25, Y + .01, -10.6, 3.3, .02, 2.3, '#c95f3c', r=.008); box(-25, Y + .022, -10.6, 3.0, .012, 2.0, '#e8a23f'); box(-25, Y + .028, -10.6, 2.5, .012, 1.5, '#f6d28a')
-        for i in range(5):
-            box(-26 + i * .5, Y + .034, -10.6, .3, .01, .3, '#c95f3c', rot=(0, math.pi / 4, 0))
-        for s in (-1, 1):
-            for i in range(20): box(-25 + s * 1.7, Y + .008, -11.65 + i * .11, .13, .012, .035, '#f1e0bf')
+        with loose('rug', -25, -10.6, .98):
+            box(-25, Y + .01, -10.6, 3.3, .02, 2.3, '#c95f3c', r=.008); box(-25, Y + .022, -10.6, 3.0, .012, 2.0, '#e8a23f'); box(-25, Y + .028, -10.6, 2.5, .012, 1.5, '#f6d28a')
+            for i in range(5):
+                box(-26 + i * .5, Y + .034, -10.6, .3, .01, .3, '#c95f3c', rot=(0, math.pi / 4, 0))
+            for s in (-1, 1):
+                for i in range(20): box(-25 + s * 1.7, Y + .008, -11.65 + i * .11, .13, .012, .035, '#f1e0bf')
         # Couch
-        c = '#bd5360'
-        box(-25, Y + .1, -9.02, 2.5, .32, .98, c, r=.06, seg=2)
-        for x in (-26.05, -23.95):
-            for z in (-9.4, -8.65): lathe(x, Y, z, [(.025, 0), (.04, .12), (0, .12)], '#6f4730', n=8)
-        box(-25, Y + .3, -8.66, 2.45, .68, .3, c, r=.11, seg=3, rot=(.06, 0, 0))
-        for x in (-26.16, -23.84): box(x, Y + .12, -9.02, .3, .56, .98, mul(c, .92), r=.11, seg=3)
-        for x in (-25.52, -24.48): box(x, Y + .4, -9.13, 1.0, .19, .76, '#d8707d', r=.07, seg=3); box(x, Y + .57, -8.84, .98, .44, .2, '#d8707d', r=.08, seg=3, rot=(.12, 0, 0))
-        box(-26.0 + .14, Y + .6, -9.0, .42, .38, .14, '#f2b632', r=.06, seg=2, rot=(.35, .5, .2))
-        # The cat came with the place
-        ball(-24.45, Y + .69, -9.18, .2, '#e39a4b', sub=3, scale=(1.35, .62, 1)); ball(-24.24, Y + .72, -9.3, .105, '#e39a4b', sub=3)
-        for s in (-1, 1): lathe(-24.24 + s * .055, Y + .79, -9.3, [(.035, 0), (0, .07)], '#c97c35', n=6)
-        ball(-24.24, Y + .7, -9.395, .035, '#fff4e2', sub=1, scale=(1.3, .8, .6))
-        tube([(-24.68, Y + .64, -9.2), (-24.62, Y + .62, -9.38), (-24.42, Y + .61, -9.42), (-24.3, Y + .62, -9.41)], .035, '#c97c35', n=7, r_end=.025)
-        for i in range(4): tube([(-24.57 + i * .08, Y + .69 + math.sin(a) * .122 * (1 - (i - 1.5) ** 2 * .03), -9.18 + math.cos(a) * .19) for a in (.5, .9, 1.3, 1.57, 1.85, 2.25, 2.65)], .009, '#b96f2c', n=5)
+        with loose('couch', -25, -8.93, .9):
+            c = '#bd5360'
+            box(-25, Y + .1, -9.02, 2.5, .32, .98, c, r=.06, seg=2)
+            for x in (-26.05, -23.95):
+                for z in (-9.4, -8.65): lathe(x, Y, z, [(.025, 0), (.04, .12), (0, .12)], '#6f4730', n=8)
+            box(-25, Y + .3, -8.66, 2.45, .68, .3, c, r=.11, seg=3, rot=(.06, 0, 0))
+            for x in (-26.16, -23.84): box(x, Y + .12, -9.02, .3, .56, .98, mul(c, .92), r=.11, seg=3)
+            for x in (-25.52, -24.48): box(x, Y + .4, -9.13, 1.0, .19, .76, '#d8707d', r=.07, seg=3); box(x, Y + .57, -8.84, .98, .44, .2, '#d8707d', r=.08, seg=3, rot=(.12, 0, 0))
+            box(-26.0 + .14, Y + .6, -9.0, .42, .38, .14, '#f2b632', r=.06, seg=2, rot=(.35, .5, .2))
+            # The cat came with the place
+            ball(-24.45, Y + .69, -9.18, .2, '#e39a4b', sub=3, scale=(1.35, .62, 1)); ball(-24.24, Y + .72, -9.3, .105, '#e39a4b', sub=3)
+            for s in (-1, 1): lathe(-24.24 + s * .055, Y + .79, -9.3, [(.035, 0), (0, .07)], '#c97c35', n=6)
+            ball(-24.24, Y + .7, -9.395, .035, '#fff4e2', sub=1, scale=(1.3, .8, .6))
+            tube([(-24.68, Y + .64, -9.2), (-24.62, Y + .62, -9.38), (-24.42, Y + .61, -9.42), (-24.3, Y + .62, -9.41)], .035, '#c97c35', n=7, r_end=.025)
+            for i in range(4): tube([(-24.57 + i * .08, Y + .69 + math.sin(a) * .122 * (1 - (i - 1.5) ** 2 * .03), -9.18 + math.cos(a) * .19) for a in (.5, .9, 1.3, 1.57, 1.85, 2.25, 2.65)], .009, '#b96f2c', n=5)
         # Coffee table
-        box(-25, Y + .34, -10.75, 1.15, .06, .62, '#8a5a3c', r=.02); box(-25, Y + .12, -10.75, .95, .03, .46, '#7a4d33')
-        for a in (-.48, .48):
-            for b in (-.22, .22): box(-25 + a, Y, -10.75 + b, .055, .35, .055, '#7a4d33', taper=(1.3, 1.3))
-        box(-25.18, Y + .4, -10.75, .46, .04, .44, '#e9d8b4', r=.01, rot=(0, .18, 0)); box(-25.18, Y + .5, -10.97, .46, .03, .44, '#e9d8b4', r=.01, rot=(-1.9, .18, 0))
-        lathe(-25.18, Y + .442, -10.75, [(.18, 0), (.18, .012), (0, .012)], '#e8a23f', n=16); [ball(-25.18 + math.cos(i) * .1, Y + .455, -10.75 + math.sin(i) * .1, .022, '#c4322b', sub=1, scale=(1, .4, 1)) for i in range(6)]
-        lathe(-24.66, Y + .4, -10.65, [(.04, 0), (.05, .1), (.042, .1), (.035, .03), (0, .03)], '#ffffff', n=12, cap=False); box(-24.7, Y + .4, -10.92, .2, .03, .15, '#4a86d8', r=.008, rot=(0, -.3, 0))
-        for i, cc in enumerate(('#d94f43', '#f2b632', '#4f9c9a')): box(-25.2, Y + .15 + i * .035, -10.75, .32, .033, .24, cc, rot=(0, i * .2, 0))
+        with loose('table', -25, -10.8, 1, .92):
+            box(-25, Y + .34, -10.75, 1.15, .06, .62, '#8a5a3c', r=.02); box(-25, Y + .12, -10.75, .95, .03, .46, '#7a4d33')
+            for a in (-.48, .48):
+                for b in (-.22, .22): box(-25 + a, Y, -10.75 + b, .055, .35, .055, '#7a4d33', taper=(1.3, 1.3))
+            box(-25.18, Y + .4, -10.75, .46, .04, .44, '#e9d8b4', r=.01, rot=(0, .18, 0)); box(-25.18, Y + .5, -10.97, .46, .03, .44, '#e9d8b4', r=.01, rot=(-1.9, .18, 0))
+            lathe(-25.18, Y + .442, -10.75, [(.18, 0), (.18, .012), (0, .012)], '#e8a23f', n=16); [ball(-25.18 + math.cos(i) * .1, Y + .455, -10.75 + math.sin(i) * .1, .022, '#c4322b', sub=1, scale=(1, .4, 1)) for i in range(6)]
+            lathe(-24.66, Y + .4, -10.65, [(.04, 0), (.05, .1), (.042, .1), (.035, .03), (0, .03)], '#ffffff', n=12, cap=False); box(-24.7, Y + .4, -10.92, .2, .03, .15, '#4a86d8', r=.008, rot=(0, -.3, 0))
+            for i, cc in enumerate(('#d94f43', '#f2b632', '#4f9c9a')): box(-25.2, Y + .15 + i * .035, -10.75, .32, .033, .24, cc, rot=(0, i * .2, 0))
         # Boxes nobody will ever unpack
-        box(-27.15, Y, -11.35, .78, .6, .72, '#cfa06a', r=.012); box(-27.15, Y + .6, -11.35, .13, .006, .73, '#efdcb4'); box(-27.18, Y + .605, -11.38, .56, .42, .52, '#d8ad78', r=.012, rot=(0, .25, 0))
-        box(-26.755, Y + .2, -11.3, .006, .14, .3, '#c4483c')
-        for s in (-1, 1): box(-27.18 + s * .26, Y + 1.03, -11.38, .2, .01, .5, '#c79a63', rot=(0, .25, s * .9))
-        lathe(-27.15, Y + .98, -11.4, [(.07, 0), (.1, .2), (0, .2)], '#4f9c9a', n=10); [ball(-27.15 + rng.uniform(-.1, .1), Y + 1.3 + i * .04, -11.4 + rng.uniform(-.1, .1), .1, grad('#3f7f3b', '#82c257', 1.2, 1.7), sub=1, flat=True, noise=.2) for i in range(7)]
+        with loose('boxes', -27.15, -11.36, .75, .75):
+            box(-27.15, Y, -11.35, .78, .6, .72, '#cfa06a', r=.012); box(-27.15, Y + .6, -11.35, .13, .006, .73, '#efdcb4'); box(-27.18, Y + .605, -11.38, .56, .42, .52, '#d8ad78', r=.012, rot=(0, .25, 0))
+            box(-26.755, Y + .2, -11.3, .006, .14, .3, '#c4483c')
+            for s in (-1, 1): box(-27.18 + s * .26, Y + 1.03, -11.38, .2, .01, .5, '#c79a63', rot=(0, .25, s * .9))
+            lathe(-27.15, Y + .98, -11.4, [(.07, 0), (.1, .2), (0, .2)], '#4f9c9a', n=10); [ball(-27.15 + rng.uniform(-.1, .1), Y + 1.3 + i * .04, -11.4 + rng.uniform(-.1, .1), .1, grad('#3f7f3b', '#82c257', 1.2, 1.7), sub=1, flat=True, noise=.2) for i in range(7)]
         # Floor lamp
-        lathe(-27.3, Y, -9, [(.18, 0), (.18, .03), (.03, .05), (.018, .1), (.018, 1.5)], '#3b4a57', n=16); lathe(-27.3, Y + 1.42, -9, [(.27, 0), (.16, .36)], '#ffe6b0', 'glow', n=18, cap=False)
+        with loose('lamp', -27.3, -9):
+            lathe(-27.3, Y, -9, [(.18, 0), (.18, .03), (.03, .05), (.018, .1), (.018, 1.5)], '#3b4a57', n=16); lathe(-27.3, Y + 1.42, -9, [(.27, 0), (.16, .36)], '#ffe6b0', 'glow', n=18, cap=False)
         # Curtains with real folds
         for x0, sgn in ((-26.75, 1), (-23.25, -1)):
             bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=18, y_segments=4, size=1)
@@ -193,13 +209,14 @@ def apartment():
         box(-21.55, Y + 1.15, -8.215, .08, .13, .02, '#ffffff', r=.006)
         lathe(-18.14, Y + 2.35, -9.6, [(.19, 0), (.19, .03), (.165, .045), (.16, .03), (0, .03)], '#fff8ea', n=20, rot=(0, 0, math.pi / 2)); box(-18.19, Y + 2.35, -9.6, .012, .12, .014, '#2a2d36'); box(-18.19, Y + 2.34, -9.56, .012, .014, .09, '#2a2d36')
         # Workbench. The packing station on top is drawn by the game.
-        for i in range(4): box(-19.075 + i * .27, Y + .8, -12.4, .26, .09, 3.25, '#b97b4b', r=.012, jit=.06)
-        for z in (-13.88, -10.92):
-            for x in (-19.08, -18.27): box(x, Y, z, .11, .8, .11, '#8a5a3c', r=.015)
-        for x in (-19.08, -18.27): box(x, Y + .68, -12.4, .05, .11, 2.9, '#8a5a3c')
-        box(-18.68, Y + .22, -12.4, .88, .04, 3.0, '#9c6840')
-        box(-18.65, Y + .26, -13.3, .6, .36, .7, '#cfa06a', r=.012); box(-18.65, Y + .26, -12.4, .55, .3, .5, '#d94f43', r=.03); lathe(-18.65, Y + .26, -11.6, [(.16, 0), (.18, .3), (.19, .31), (0, .3)], '#4a86d8', n=14)
-        box(-18.6, Y + .56, -12.4, .1, .05, .3, '#2a2d36', r=.02)
+        with loose('bench', -18.68, -12.4, 1, .92):
+            for i in range(4): box(-19.075 + i * .27, Y + .8, -12.4, .26, .09, 3.25, '#b97b4b', r=.012, jit=.06)
+            for z in (-13.88, -10.92):
+                for x in (-19.08, -18.27): box(x, Y, z, .11, .8, .11, '#8a5a3c', r=.015)
+            for x in (-19.08, -18.27): box(x, Y + .68, -12.4, .05, .11, 2.9, '#8a5a3c')
+            box(-18.68, Y + .22, -12.4, .88, .04, 3.0, '#9c6840')
+            box(-18.65, Y + .26, -13.3, .6, .36, .7, '#cfa06a', r=.012); box(-18.65, Y + .26, -12.4, .55, .3, .5, '#d94f43', r=.03); lathe(-18.65, Y + .26, -11.6, [(.16, 0), (.18, .3), (.19, .31), (0, .3)], '#4a86d8', n=14)
+            box(-18.6, Y + .56, -12.4, .1, .05, .3, '#2a2d36', r=.02)
         span(-18.17, -18.12, Y + 1.15, Y + 2.3, -14.0, -10.8, '#83a26f', r=.01)
         for i in range(15):
             for j in range(5): box(-18.176, Y + 1.27 + j * .22, -13.85 + i * .207, .006, .022, .022, '#5d7a4d')
