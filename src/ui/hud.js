@@ -29,9 +29,12 @@ export class Hud {
       el('div.timecard', {}, el('div.row', {}, this.day, this.clock), this.money, this.machine),
       el('div.goal', {}, el('h2', {}, 'Next up'), this.goal, this.dist),
       this.cross, this.prompt, this.lookHint, this.carry);
-    root.append(this.root, this.toasts);
+    this.fps = el('div.fps');
+    root.append(this.root, this.toasts, this.fps);
     this.shown = null;
   }
+
+  setFps(n) { this.set(this.fps, n === null ? '' : `${n} FPS`); }
 
   set(node, text) { if (node.textContent !== text) node.textContent = text; }
 

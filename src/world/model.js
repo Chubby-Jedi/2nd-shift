@@ -3,21 +3,27 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import cityUrl from '../assets/city.glb?url';
+import dezUrl from '../assets/dez.glb?url';
+import pilarUrl from '../assets/pilar.glb?url';
+import vernUrl from '../assets/vern.glb?url';
 import { materials } from './kit.js';
 
 const TALL = 1.8; // foliage below this barely moves
 
 export const wind = { value: 0 };
-const foliage = new THREE.MeshLambertMaterial({ vertexColors: true });
+/** Bends vWP, the vertex's world position. Shared with src/render/surfaces.js. */
+export const foliageSway = `
+    float sway = 0.012 + 0.035 * smoothstep(0.3, ${TALL.toFixed(1)}, vWP.y);
+    vWP.x += sin(wind * 1.3 + vWP.x * 0.7 + vWP.z * 0.5) * sway + sin(wind * 4.1 + vWP.x * 3.0 + vWP.y * 2.0) * sway * 0.35;
+    vWP.z += cos(wind * 1.1 + vWP.x * 0.4 + vWP.z * 0.8) * sway;
+    mvPosition = viewMatrix * vec4(vWP, 1.0);
+    gl_Position = projectionMatrix * mvPosition;`;
+const foliage = materials.foliage;
 foliage.onBeforeCompile = (s) => {
   s.uniforms.wind = wind;
   s.vertexShader = `uniform float wind;\n${s.vertexShader}`.replace('#include <project_vertex>', `
-    vec4 wp = modelMatrix * vec4(transformed, 1.0);
-    float sway = 0.012 + 0.035 * smoothstep(0.3, ${TALL.toFixed(1)}, wp.y);
-    wp.x += sin(wind * 1.3 + wp.x * 0.7 + wp.z * 0.5) * sway + sin(wind * 4.1 + wp.x * 3.0 + wp.y * 2.0) * sway * 0.35;
-    wp.z += cos(wind * 1.1 + wp.x * 0.4 + wp.z * 0.8) * sway;
-    vec4 mvPosition = viewMatrix * wp;
-    gl_Position = projectionMatrix * mvPosition;`);
+    #include <project_vertex>
+    vec3 vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;${foliageSway}`);
 };
 
 /** Window glass picks up the sky at shallow angles. */
@@ -32,23 +38,29 @@ for (const m of [materials.glassLit, materials.glassDark]) {
   };
 }
 
-const looks = { ...materials, foliage };
+const looks = materials;
+
+const read = (url, onProgress) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url, onProgress);
+const meshesIn = ({ scene }) => {
+  scene.updateMatrixWorld(true);
+  const out = [];
+  scene.traverse((o) => { if (o.isMesh) out.push(o); });
+  return out;
+};
+// Named "zone|cast|material" by blender/build.py. The packer may put the name on the parent.
+const nameOf = (o) => o.userData.name ?? (o.name.includes('|') ? o.name : o.parent.userData.name ?? o.parent.name);
 
 export async function loadCity(onProgress) {
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const { scene } = await loader.loadAsync(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total));
-  scene.updateMatrixWorld(true);
-  const meshes = [];
-  scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const [gltf, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(dezUrl), read(pilarUrl), read(vernUrl)]);
   const city = new THREE.Group();
   const parts = {};
-  for (const o of meshes) {
-    // Named "zone|cast|material" by blender/build.py. The packer may put the name on the parent.
-    const [zone, cast, look] = (o.userData.name ?? (o.name.includes('|') ? o.name : o.parent.userData.name ?? o.parent.name)).split('|');
+  for (const o of meshesIn(gltf)) {
+    const name = nameOf(o);
+    const [zone, cast, look] = name.split('|');
     if (!looks[look]) throw new Error(`Unexpected mesh in the city model: ${o.name}`);
     const mesh = new THREE.Mesh(o.geometry, looks[look]);
     o.matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale);
-    mesh.name = o.name;
+    mesh.name = name;
     mesh.castShadow = cast === 'cast' && (look === 'solid' || look === 'foliage');
     mesh.receiveShadow = look === 'solid' || look === 'foliage';
     if (zone.startsWith('part_')) { (parts[zone.slice(5)] ??= []).push(mesh); continue; }
@@ -56,5 +68,5 @@ export async function loadCity(onProgress) {
     mesh.matrixAutoUpdate = false;
     city.add(mesh);
   }
-  return { city, parts };
+  return { city, parts, people: { dez, pilar, vern } };
 }

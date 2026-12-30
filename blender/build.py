@@ -157,11 +157,81 @@ AO = dict(zip(order, pool.map(bake, order, chunksize=1)))
 pool.close(); pool.join()
 log('ambient occlusion baked,', sum(len(f) - 2 for k, o in enumerate(OBJECTS) for f, a in zip(o.faces, AO[k]) if a), 'visible triangles')
 
+# ---- Surfaces: which texture each face wears ----
+# One table per kind of object: surface name -> the colours made of it. A '*' entry catches the rest.
+SURF = {d['name']: i for i, d in enumerate(json.load(open(os.path.join(HERE, '..', 'src', 'world', 'surfaces.json')))['list'])}
+WOOD = '#8a5a3c #7a4d33 #b97b4b #a9704a #c08558 #9c6840 #6f4730 #b98658 #6e4327 #7a5138 #b87a42 #75503a #8f6a4a #a97c55 #c39a6b #ae7f54 #a06238 #a5744b #5c4a3d'
+STEEL = '#aab3b9 #b7bcc0 #8b949b #6d7780 #59626b #596069 #7d868d #39424d #2f4858 #3b4a57 #6d7a86'
+STONE = '#8d8578 #bdb5a6 #c6beaf #ddd5c6 #a79f90 #8f887a #c4bcae'
+STREET = {'wood': WOOD, 'metal': STEEL + ' #3a7465 #466fa8 #dd4a3b #3a69ae #4d5963 #39735f #35607a #d94f43 #eeb02c', 'concrete': '#fff4e2 #fff0d8 ' + STONE, 'plaster': '#3a8683 #f3e8cf', 'gravel': '#6f6a68', 'fabric': '#ea7434'}
+WALLS = {'concrete': '#fff0d8 #fff4e2 ' + STONE, 'gravel': '#6f6a68', 'wood': WOOD, 'metal': STEEL, 'fabric': '#eeb02c', 'paint': '#d9d5cb #dfe3e5', 'satin': '#35607a'}
+TABLES = {
+    'Apartment furniture': {'wood': WOOD, 'ceramic': '#fbf0dc #e9ecee #f3ead8 #eadabc', 'satin': '#62ada8 #478f8c #6dbab4 #2e4d4e', 'chrome': '#aab3b9 #f2c14b #e8b04a #b9835a #dfe7ea',
+                            'fabric': '#bd5360 #d8707d #c95f3c #e8a23f #f6d28a #4f73bb #6f91d0 #e2a13c #f2b632 #35607a #fff8ea', 'sheer': '#3f8f8d'},
+    'Apartment shell': {'plaster': '#f1e0bf #fff6e2 #fffaf0 #fff4e2', 'brick': '#c9614c', 'chrome': '#b9835a'},
+    'Floorboards': {'woodZ': '*'}, 'part_door': {'chrome': '#f2c14b', 'satin': '*'}, 'part_pigeon': {},
+    'Mostly Open shell': {'plaster': '#3a8683 #f3e8cf', 'concrete': '#fff4e2 #bdb5a6 #8d8578', 'fabric': '#ea7434', 'metal': STEEL, 'chrome': '#f2b632'},
+    'Shop floor': {'concrete': '#b9ad94', 'ceramic': '*'},
+    'Shop shelves': {'paint': '#fff4e2 #c9bfa8 #8a8272 #d8cfb9 #3d8c89', 'ceramic': '*'},
+    'Shop fridges': {'chrome': '#aab3b9', 'paint': '#35607a #c9d2d6', 'ceramic': '*'},
+    'Shop counter': {'wood': WOOD + ' #b98a5e #8f6642', 'metal': STEEL, 'ceramic': '*'},
+    'Roads': {'metal': '#575c67 #3f434d #6d7780 #2a2d36', 'asphalt': '*'}, 'Pavement': {'concrete': '*'},
+    'Lots': {'grass': '#6fa352', 'gravel': '#978f81', 'asphalt': '#85827e #8d8a86 #6f7f92'},
+    'Lawn': {'dirt': '#d9c79a #dcc99b', 'concrete': '#b3aa9a', 'plain': '#e59a35 #d9812c', 'grass': '#6da652 #86bd62'},
+    'Court': {'court': '*'}, 'Hoops': {'metal': '#6d7a86', 'fabric': '#ffffff', 'paint': '*'}, 'Power lines': {'rubber': '*'},
+    'fence': {'wood': '*'}, 'tree': {'concrete': '#a79f90', 'wood': '*'}, 'pole': {'metal': STEEL, 'wood': '*'},
+    'rock': {'concrete': '*'}, 'pigeonbath': {'ceramic': '#6db8d8', 'concrete': '*'}, 'bags': {'rubber': '*'}, 'planter': {'dirt': '#4d3626', 'wood': '*'},
+    'bench': {'metal': STEEL, 'wood': '*'}, 'picnic': {'ceramic': '#c9543f #fff4e2', 'wood': '*'}, 'pallets': {'wood': '*'},
+    'crates': {'wood': WOOD + ' #bb8b59', 'ceramic': '*'}, 'cone': {'rubber': '*'}, 'barrier': {'metal': '#58616b', 'wood': '*'}, 'parksign': {'chrome': '#e8b04a', 'wood': '*'},
+    'gumball': {'ceramic': '*'}, 'wetfloor': {'ceramic': '*'}, 'rack': {'metal': '#596069 #7d868d', 'ceramic': '*'}, 'ballrack': {'metal': '#2f4858', 'rubber': '*'},
+    'bikerack': {'rubber': '#25262c #3a2c26', 'chrome': '#aab3b9 #cfd4d7', 'paint': '*'}, 'freezer': {'paint': '*'}, 'newsbox': {'metal': '*'}, 'mailbox': {'metal': '*'},
+    'streetlight': {'metal': '*'}, 'trafficlight': {'metal': '*'}, 'dumpster': {'metal': '*'}, 'trash': {'metal': '*'}, 'hydrant': {'metal': '*'}, 'meter': {'metal': '*'},
+}
+CAR = {'rubber': '#25262c #1d1f26 #2b2f38', 'chrome': '#c3c8cb #d5d8da #cfd4d7 #dfe3e5 #e6e9ea #e9ecee #777d83', 'paint': '*'}
+for t in ('car', 'van', 'hatch'): TABLES[t] = CAR
+for b in L['buildings']:
+    skin = {'brick': 'brick', 'siding': 'siding'}.get(b['style'], 'stucco')
+    own = {skin: b['color'], 'satin': ' '.join(filter(None, (WALLS['satin'], b.get('door'), b.get('shutters'))))}
+    if skin == 'siding': own.update(siding=b['color'] + ' #fff0d8 #fff4e2', concrete=STONE)
+    TABLES[b['id']] = {**WALLS, **own}
+TABLES['Dunmore ground floor'] = TABLES['Dunmore']
+
+
+def chroma(c):
+    m = max(c) + 1e-6
+    return tuple(v / m for v in c)
+
+
+def matcher(table):
+    keys = [(chroma(kit.rgb(h)), max(kit.rgb(h)), name) for name, hs in table.items() if hs != '*' for h in hs.split()]
+    rest = next((name for name, hs in table.items() if hs == '*'), None)
+    memo = {}
+    def find(c):
+        k = tuple(round(v, 3) for v in c)
+        if k not in memo:
+            q, m = chroma(c), max(c)
+            d, name = min(((sum(abs(a - b) for a, b in zip(q, h)) + .12 * abs(m - l), n) for h, l, n in keys), default=(9, None))
+            memo[k] = name if d < (.04 if rest else .10) else rest or 'plain'
+        return memo[k]
+    return find
+
+
+MATCH = {k: matcher(t) for k, t in TABLES.items()}
+FALLBACK = matcher(STREET)
+
+
+def surface(o, i):
+    if o.mats[i] != 'solid' or o.group == 'sky': return 0
+    name = (MATCH.get(o.name) or MATCH.get(o.name.split('.')[0]) or FALLBACK)(o.cols[i])
+    if name == 'wood': name = 'wood' + 'XYZ'[o.axis[i]]
+    return SURF[name]
+
+
 # ---- Into Blender ----
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 MATS = {}
-for name, glow in (('solid', 0), ('foliage', 0), ('glassLit', .6), ('glassDark', 0), ('lamp', 1), ('glow', 1)):
+for name, glow in (('solid', 0), ('foliage', 0), ('glassLit', .6), ('glassDark', 0), ('clear', 0), ('lamp', 1), ('glow', 1)):
     m = MATS[name] = bpy.data.materials.new(name)
     try: m.use_nodes = True
     except Exception: pass
@@ -185,11 +255,12 @@ def make(name, parts, mats):
                 f.append(remap[v])
             if len(set(f)) < 3: continue
             fs.append(f); ms.append(mats.index(o.mats[i]))
-            strength = {'glassLit': .25, 'glassDark': .45, 'lamp': 0, 'glow': 0, 'foliage': .5}.get(o.mats[i], .68)
+            strength = {'glassLit': .25, 'glassDark': .45, 'clear': 0, 'lamp': 0, 'glow': 0, 'foliage': .5}.get(o.mats[i], .68)
+            tag = (surface(o, i) * 8 + 4) / 255  # spaced out so 8-bit rounding cannot change it
             for n, a in zip(NORMALS[k][i], AO[k][i]):
                 ns.append((n.x, -n.z, n.y))
                 s = 1 - strength * (1 - a)
-                cs += [o.cols[i][0] * s, o.cols[i][1] * s ** 1.12, o.cols[i][2] * s ** 1.04, 1]
+                cs += [o.cols[i][0] * s, o.cols[i][1] * s ** 1.12, o.cols[i][2] * s ** 1.04, tag]
     me = bpy.data.meshes.new(name)
     me.from_pydata(vs, [], fs)
     for m in mats: me.materials.append(MATS[m])

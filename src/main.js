@@ -28,6 +28,7 @@ try { model = await loading; } catch (err) {
 
 if (model) try {
   const game = new Game(document.getElementById('view'), document.getElementById('ui'), model);
+  await game.ready;
   boot.remove();
   if (new URLSearchParams(location.search).has('debug')) window.__game = game;
   document.body.dataset.ready = 'true';

@@ -44,7 +44,7 @@ Then open the address Vite prints, usually http://localhost:5173.
 | `src/assets/city.glb` | The finished model, built from the two above |
 | `src/world/model.js` | Loads the model and gives it the game's materials |
 | `src/world/city.js`, `apartment.js`, `store.js` | Collisions, signs, lights and the door |
-| `src/world/kit.js` | Small 3D parts made in code, for people, plants and signs |
+| `src/world/kit.js` | Small 3D parts made in code, for plants and signs |
 | `src/world/growmodels.js`, `greenhouse.js` | Plant and gear models, and showing what you've placed |
 | `src/entities/` | Player and NPCs |
 | `src/systems/` | Interaction, furniture placement, hands-on animations, packing, conversations |
@@ -79,3 +79,12 @@ These drive the real game in a browser: `npm run test:world` checks for holes in
 2. Open Actions > Deploy to GitHub Pages > **Run workflow**.
 
 `npm run build:single` makes `dist-single/2nd-shift.html`, the whole game in one file that opens without a server.
+
+## Graphics
+
+`src/render/` draws the frame: `quality.js` (presets), `surfaces.js` (textured materials), `pipeline.js` (contact shading, bloom, fog, light shafts, motion blur, colour), `mirror.js` (puddle and shop window reflections), `effects.js` (rain, dust, leaves, moths, steam, lamp beams), `weather.js` (scenery only, never affects prices).
+
+- `python blender/textures.py` makes `src/assets/surfaces.webp`. These tiles are computed noise, not baked from models.
+- `npm run build:people` models, unwraps, bakes, rigs and animates Dez, Pilar and Vern (`blender/people.py`), and saves an editable `blender/out/<who>.blend` for each.
+- `src/world/surfaces.json` says how each surface looks. `blender/build.py` tags every face on the map with one, from the tables near the top of that file.
+- Only two streetlights cast shadows at a time. The pair moves to whichever lamps are nearest (`passShadows` in `src/game.js`).

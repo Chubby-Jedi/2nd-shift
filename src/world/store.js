@@ -35,5 +35,5 @@ export function buildStore(cols, scene) {
   const light = new THREE.PointLight('#fff0d0', 22, 15, 1.4);
   light.position.set(-0.5, 3.3, -13);
   scene.add(light);
-  return { signs: [sign, hours] };
+  return { light, signs: [sign, hours] };
 }

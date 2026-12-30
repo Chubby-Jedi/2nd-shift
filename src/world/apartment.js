@@ -65,5 +65,5 @@ export function buildApartment(cols, scene, doorMeshes) {
   const light = new THREE.PointLight('#ffd9a0', 14, 13, 1.5);
   light.position.set(-22.8, Y + 2.6, -11.6);
   scene.add(light);
-  return { door, benchPos: new THREE.Vector3(-18.66, Y + 0.9, -12.4) };
+  return { door, light, benchPos: new THREE.Vector3(-18.66, Y + 0.9, -12.4) };
 }

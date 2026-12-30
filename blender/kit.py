@@ -37,7 +37,7 @@ def mix(a, b, t):
 class Obj:
     def __init__(self, name, group, cast, cut):
         self.name, self.group, self.cast, self.cut = name, group, cast, cut
-        self.verts, self.faces, self.cols, self.mats, self.flat = [], [], [], [], []
+        self.verts, self.faces, self.cols, self.mats, self.flat, self.axis = [], [], [], [], [], []
 
 
 @contextmanager
@@ -78,6 +78,8 @@ def emit(bm, color, mat='solid', flat=False, jit=0.0, cut=None):
     if m.determinant() < 0:
         bmesh.ops.reverse_faces(bm, faces=bm.faces)
     size = cut or _cur.cut
+    spread = [max(v.co[i] for v in bm.verts) - min(v.co[i] for v in bm.verts) for i in range(3)]
+    axis = spread.index(max(spread))  # wood grain runs the long way
     for axis in range(3):
         lo = min(v.co[axis] for v in bm.verts)
         hi = max(v.co[axis] for v in bm.verts)
@@ -96,6 +98,7 @@ def emit(bm, color, mat='solid', flat=False, jit=0.0, cut=None):
         _cur.cols.append(tuple(f[layer]))
         _cur.mats.append(mat)
         _cur.flat.append(flat)
+        _cur.axis.append(axis)
     bm.free()
 
 

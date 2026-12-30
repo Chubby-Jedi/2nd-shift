@@ -12,7 +12,8 @@
     "test:world": "node tests/world.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:upgrades": "node tests/upgrades.mjs",
-    "build:city": "sh blender/build.sh"
+    "build:city": "sh blender/build.sh",
+    "build:people": "sh blender/people.sh"
   },
   "dependencies": {
     "@fontsource/barlow-semi-condensed": "^6.0.1",

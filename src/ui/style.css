@@ -186,3 +186,7 @@ input[type='range'] { width: 100%; accent-color: var(--brick); }
 #boot { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; background: #22304a; color: #ffc145; font: 28px Bungee, Impact, sans-serif; }
 #boot p { margin: 0; }
 #boot i { height: 8px; border-radius: 4px; background: linear-gradient(#ffc145, #ffc145) 0 / calc(var(--p, 0) * 100%) 100% no-repeat #3a4a68; }
+
+.set select { font: inherit; padding: .25rem .4rem; border: 2px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+.set input[type='checkbox'] { justify-self: start; width: 1.2rem; height: 1.2rem; accent-color: var(--brick); }
+.fps { position: fixed; right: 8px; bottom: 6px; color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; pointer-events: none; }

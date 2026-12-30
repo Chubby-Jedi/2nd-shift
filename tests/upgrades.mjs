@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { makeBot } from './bot.mjs';
 
 const bot = await makeBot(5196);
-const { page, kb, G, data, log, face, walk, use, choose, frames, until, idle, packAll, sellTo, errors, close } = bot;
+const { page, kb, G, data, log, face, walk, creep, use, choose, frames, until, idle, packAll, sellTo, errors, close } = bot;
 
 try {
   // An old phase 1 save should open as a bought-out business
@@ -43,7 +43,7 @@ try {
   // Move the whole station with F: the plants ride along
   const light = (await data()).placed[0];
   await use(`item:${light.id}`, null, 'KeyF');
-  await walk([-22.4, -11.5]); // close enough to still reach both pots afterwards
+  await creep(-22.4, -11.3); // close enough to still reach both pots afterwards
   await face(-23.4, -12.6, 0.15);
   await frames();
   await kb.press('KeyE');

@@ -69,7 +69,7 @@ def apartment():
                 if b - a > .08: span(x, x + .288, Y - .03, Y + .012, a, b - .008, mul('#b98658', rng.uniform(.84, 1.1)))
                 z += L
 
-    with obj('Apartment furniture', 'apt', cast=False, cut=.8):
+    with obj('Apartment furniture', 'apt', cut=.8):
         # Bed with a rumpled quilt
         box(-26.5, Y + .12, -13.75, 1.95, .26, 3.0, '#8a5a3c', r=.03)
         for x in (-27.4, -25.6):
@@ -275,7 +275,7 @@ def store():
         elif kind == 3: ball(0, .12, 0, .12, c, sub=2, scale=(.85, 1.05, .45)); box(0, .1, .05, .1, .06, .012, CREAM)
         else: box(0, 0, 0, .2, .12, .14, c, r=.01); box(0, .125, 0, .2, .12, .14, mul(c, .9), r=.01, rot=(0, .15, 0))
 
-    with obj('Shop shelves', 'shop', cast=False):
+    with obj('Shop shelves', 'shop'):
         for x in (-5.9, -3.4):
             box(x, Y, -12.9, .06, 1.62, 4.6, '#c9bfa8', r=.01); box(x, Y, -12.9, .9, .1, 4.65, '#8a8272', r=.015)
             for z in (-15.2, -10.6): box(x, Y, z, .92, 1.66, .05, '#d8cfb9', r=.015)
@@ -293,7 +293,7 @@ def store():
                                 with at(x + s * .3, Y + y + .045, z, s * math.pi / 2 + rng.uniform(-.1, .1)): goods(kind, c)
                             z += [.2, .15, .13, .22, .24][kind]
                         z += .03
-    with obj('Shop fridges', 'shop', cast=False):
+    with obj('Shop fridges', 'shop'):
         for i in range(4):
             x = -6.6 + i * 1.75
             box(x, Y, -17.45, 1.72, 2.4, .7, '#35607a', r=.03); box(x, Y + .2, -17.09, 1.5, 1.92, .03, '#e4f5f6', 'glow')
@@ -306,7 +306,7 @@ def store():
             for s in (-1, 1): box(x + s * .78, Y + .17, -16.92, .06, 1.98, .05, STEEL, r=.012)
             for y in (.17, 2.1): box(x, Y + y, -16.92, 1.6, .06, .05, STEEL, r=.012)
             tube([(x + .7, Y + .9, -16.9), (x + .7, Y + .93, -16.84), (x + .7, Y + 1.5, -16.84), (x + .7, Y + 1.53, -16.9)], .016, '#fff', n=6)
-    with obj('Shop counter', 'shop', cast=False):
+    with obj('Shop counter', 'shop'):
         box(2.6, Y, -12.55, .8, .95, 3.9, '#a06238', r=.02); box(2.6, Y + .95, -12.55, 1.0, .07, 4.1, CREAM, r=.03, seg=2); box(2.2, Y, -12.55, .06, .12, 3.9, '#5c3a24')
         for i in range(7): box(2.19, Y + .18, -14.22 + i * .56, .03, .66, .46, '#b87647', r=.015); box(2.17, Y + .26, -14.22 + i * .56, .02, .5, .3, '#c68656', r=.012)
         box(2.65, Y + 1.02, -13.6, .48, .12, .46, '#3b4a57', r=.02); box(2.62, Y + 1.14, -13.6, .4, .14, .42, '#4b5d6c', r=.03, taper=(.8, 1)); box(2.72, Y + 1.27, -13.6, .06, .26, .36, '#2a2d36', r=.02, rot=(0, 0, -.18)); box(2.755, Y + 1.3, -13.6, .02, .18, .28, '#59e08c', 'glow', rot=(0, 0, -.18))
