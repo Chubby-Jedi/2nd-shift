@@ -98,6 +98,11 @@ const buy = async (what) => {
   await books(`buying ${what}`);
   return true;
 };
+const outside = async () => {
+  await walk([-20.5, -9.6]);
+  if (await G(() => !window.__game.city.apartment.door.open)) await use('door');
+  await walk([-20.5, -6.2]);
+};
 /** A lap of the block on one preset, picked through the menus like a person would. */
 const lap = async (preset) => {
   await kb.press('Escape');
@@ -131,9 +136,7 @@ try {
     await during('apartment', async () => { await plantAll(); await tend(); });
     await during('building view', redecorate);
     await books('redecorating');
-    if (await G(() => !window.__game.city.apartment.door.open)) { await walk([-20.5, -9.6]); await use('door'); }
-    else await walk([-20.5, -9.6]);
-    await walk([-20.5, -6.2]);
+    await outside();
     if (round === 1) for (const p of laps) await lap(p);
     await walk([-20.5, -9.4], SPOT); await creep(...SPOT, 0.28);
     await reload();
@@ -146,8 +149,8 @@ try {
     }
     await walk([-20.3, -12.4]);
     await packAll();
-    await walk([-20.5, -9.6]);
-    await during('street, auto', () => go.dez(false).catch((e) => { throw e; }));
+    await outside(); // a reload shuts the door again
+    await during('street, auto', () => go.dez(false));
     if (await G(() => { const s = window.__game.state; return s.bagTotal > 0 && s.data.customers.dez.appetite > 0; })) { cash += await sellTo('dez'); tally.sales++; await books('selling to Dez'); }
     await go.pilarFromCourt();
     await use('pilar', 'shop');

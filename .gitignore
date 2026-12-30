@@ -160,3 +160,4 @@ dist-single/
 e2e-failure.png
 __pycache__/
 blender/out/
+*-failure.png
