@@ -39,9 +39,9 @@ export class Sight {
   constructor(scene, doorShut) {
     Object.assign(this, { scene, doorShut, list: [], planes: {}, frustum: new THREE.Frustum(), vp: new THREE.Matrix4() });
     // Three.js decides what to draw first and draws shadows second. This stand-in goes last in the scene, and turns everything
-    // back on in between, so what you can't see still casts its shadow.
+    // back on in between, so what you can't see still casts its shadow. Except the spare version of a block: one of the two is enough.
     const gate = new THREE.Object3D();
-    Object.assign(gate, { isLOD: true, autoUpdate: true, update: () => { if (this.shadows) this.restore(); } });
+    Object.assign(gate, { isLOD: true, autoUpdate: true, update: () => { if (this.shadows) this.restore(false); } });
     this.gate = gate;
   }
 
@@ -51,7 +51,7 @@ export class Sight {
     this.list.push({ object, where, box, lite, ground, fine, moves, off: false });
   }
 
-  restore() { for (const i of this.list) if (i.off) { i.object.visible = true; i.off = false; } }
+  restore(spares = true) { for (const i of this.list) if (i.off && (spares || !i.spare)) { i.object.visible = true; i.off = false; } }
 
   /** Which room a point is in, or 'out'. */
   static place(p) {
@@ -81,6 +81,7 @@ export class Sight {
       let show = true;
       const away = box.distanceToPoint(eye);
       if (i.lite !== null) show = i.lite === (i.ground ? lightGround : away >= (i.where === 'out' ? gfx.detail : Math.max(12, gfx.detail)));
+      i.spare = !show;
       if (i.fine && gfx.look === 'simple') show = false;
       if (show && away > gfx.far) show = false;
       if (show && i.moves && !this.frustum.intersectsBox(box)) show = false;

@@ -167,7 +167,8 @@ try {
   const square = (await cam())[1] / (Math.PI / 2);
   assert.ok(Math.abs(square - Math.round(square)) < 0.02, `turned to ${square} quarters`);
   await page.click('[aria-label^="Whole room"]'); await page.waitForTimeout(900);
-  (await cam()).forEach((v, i) => assert.ok(Math.abs(v - c0[i]) < 0.05, `camera control ${i} did not come home: ${v}, was ${c0[i]}`));
+  const whole = (v, i) => (i === 1 ? Math.atan2(Math.sin(v), Math.cos(v)) : v); // once round is home too
+  (await cam()).forEach((v, i) => assert.ok(Math.abs(whole(v, i) - whole(c0[i], i)) < 0.05, `camera control ${i} did not come home: ${v}, was ${c0[i]}`));
   await snapShot('5-turned-view');
 
   // Back to normal: grid gone, camera restored, and you're not stuck inside the couch
