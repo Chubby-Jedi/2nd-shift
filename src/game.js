@@ -752,8 +752,8 @@ export class Game {
     const verdict = this.governor.feed(meter.gap);
     if (!verdict) return;
     const next = verdict === 'dire' ? rescue(this.gfx.name, this.gpu) : below(this.gfx.name);
-    if (this.gfx.picked && verdict === 'slow') {
-      if (!this.hinted && next) { this.hinted = true; this.hud.toast('Running slow? Press Esc, then Graphics, and try a lower preset.'); }
+    if (this.gfx.picked && verdict === 'slow' && next) { // on the lowest one there's nothing to pick instead, so it goes on to shed pixels
+      if (!this.hinted) { this.hinted = true; this.hud.toast('Running slow? Press Esc, then Graphics, and try a lower preset.'); }
       this.governor.reset();
       return;
     }
