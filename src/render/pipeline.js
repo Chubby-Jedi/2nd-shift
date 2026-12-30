@@ -136,6 +136,7 @@ export class Pipeline {
 
   configure(gfx, w, h) {
     this.gfx = gfx;
+    if (this.depthOnly) this.depthOnly.visible = gfx.post;
     this.hdr?.dispose();
     this.hdr = null;
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -216,7 +217,7 @@ export class Pipeline {
     f.sun.value.copy(sky.dir); f.sunCol.value.copy(sky.key.color).multiplyScalar(sky.key.intensity * (1 - sky.night * 0.8));
     f.shafts.value = this.inHome > 0 || p.z > -8 ? 1 : 0;
     f.night.value = sky.night;
-    sky.city.lampLights.forEach((l, i) => { if (i < LAMPS) { f.lampPos.value[i].copy(l.position); f.lampOn.value[i] = sky.night * sky.flicker[i]; } });
+    sky.city.lampLights.forEach((l, i) => { if (i < LAMPS) { f.lampPos.value[i].copy(l.position); f.lampOn.value[i] = sky.night * sky.flicker[l.userData.lamp]; } });
     this.grade(f, sky, weather, 1 - 0.6 * f.indoors.value);
     this.run(this.final, null);
   }
@@ -236,6 +237,22 @@ export class Pipeline {
     f.fog.value = mix(0.0024, 0.0050, 0.0050, 0.0085) + weather.rain * 0.006;
     f.fogCol.value.copy(sky.air);
     f.bloomAmt.value = mix(0.10, 0.18, 0.26, 0.16);
+  }
+
+  /** Lay down depth for the big solid meshes first, so hidden pixels never run the costly material. */
+  prepass(city) {
+    const mat = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    this.depthOnly = new THREE.Group();
+    this.depthOnly.userData.unseen = true;
+    for (const o of city.children) {
+      if (!o.name.endsWith('|solid')) continue;
+      const m = new THREE.Mesh(o.geometry, mat);
+      m.matrix.copy(o.matrix);
+      m.matrixAutoUpdate = false;
+      m.renderOrder = -10;
+      this.depthOnly.add(m);
+    }
+    this.scene.add(this.depthOnly);
   }
 
   /** What shows up in reflections. Small, hidden or ground-level things don't. */

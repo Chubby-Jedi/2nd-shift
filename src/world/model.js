@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import cityUrl from '../assets/city.glb?url';
 import dezUrl from '../assets/dez.glb?url';
+import pilarUrl from '../assets/pilar.glb?url';
+import vernUrl from '../assets/vern.glb?url';
 import { materials } from './kit.js';
 
 const TALL = 1.8; // foliage below this barely moves
@@ -49,7 +51,7 @@ const meshesIn = ({ scene }) => {
 const nameOf = (o) => o.userData.name ?? (o.name.includes('|') ? o.name : o.parent.userData.name ?? o.parent.name);
 
 export async function loadCity(onProgress) {
-  const [gltf, dez] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(dezUrl)]);
+  const [gltf, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(dezUrl), read(pilarUrl), read(vernUrl)]);
   const city = new THREE.Group();
   const parts = {};
   for (const o of meshesIn(gltf)) {
@@ -66,5 +68,5 @@ export async function loadCity(onProgress) {
     mesh.matrixAutoUpdate = false;
     city.add(mesh);
   }
-  return { city, parts, dez };
+  return { city, parts, people: { dez, pilar, vern } };
 }

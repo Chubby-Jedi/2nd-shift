@@ -158,7 +158,7 @@ export class Sky {
     // One lamp has had a loose wire for years
     const w = this.uniforms.time.value;
     this.flicker[LOOSE] = Math.sin(w * 0.61) > 0.86 ? (Math.sin(w * 47) * Math.sin(w * 31 + 1) > -0.1 ? 1 : 0.15) : 1;
-    this.city.lampLights.forEach((l, i) => { l.intensity = n * (this.rich ? 46 : 26) * this.flicker[i]; });
+    for (const l of this.city.lampLights) l.intensity = n * (this.rich ? 46 : 26) * this.flicker[l.userData.lamp];
     this.city.poolMat.opacity = n * (this.rich ? 0.14 : 0.32);
     shared.sunDir.value.copy(dir);
     shared.sunCol.value.copy(this.key.color).multiplyScalar(this.key.intensity * (1 - n * 0.7));

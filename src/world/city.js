@@ -50,9 +50,10 @@ export function buildCity(scene, model) {
   const lamps = layout.props.filter((p) => p.type === 'streetlight').map((p) => new THREE.Vector3(p.x, 4.4, p.z + p.dir * 1.15));
   // Real lights under the lamps, plus a cheap pool of light on the pavement
   const poolMat = new THREE.MeshBasicMaterial({ map: radial(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: '#ffbf6b', opacity: 0 });
-  const lampLights = lamps.map((p) => {
+  const lampLights = lamps.map((p, i) => {
     const l = new THREE.PointLight('#ffc27a', 0, 17, 1.3);
     l.position.copy(p);
+    l.userData.lamp = i;
     const pool = new THREE.Mesh(new THREE.CircleGeometry(4.2, 24), poolMat);
     pool.rotation.x = -Math.PI / 2;
     pool.position.set(p.x, 0.19, p.z);

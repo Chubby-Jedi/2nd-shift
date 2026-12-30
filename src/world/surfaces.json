@@ -170,6 +170,45 @@
    "metal": 0,
    "bump": 0.22,
    "tint": 0.25
+  },
+  {
+   "name": "siding",
+   "layer": 1,
+   "tile": 1.5,
+   "axis": 1,
+   "rough": 0.8,
+   "metal": 0,
+   "bump": 0.35,
+   "tint": 0.4
+  },
+  {
+   "name": "stucco",
+   "layer": 4,
+   "tile": 1.5,
+   "rough": 1,
+   "metal": 0,
+   "bump": 0.95,
+   "tint": 0.9
+  },
+  {
+   "name": "court",
+   "layer": 2,
+   "tile": 1.7,
+   "rough": 0.85,
+   "metal": 0,
+   "bump": 0.28,
+   "tint": 0.45,
+   "wet": 0.9
+  },
+  {
+   "name": "dirt",
+   "layer": 8,
+   "tile": 1.9,
+   "rough": 1,
+   "metal": 0,
+   "bump": 0.55,
+   "tint": 0.7,
+   "wet": 0.5
   }
  ]
 }

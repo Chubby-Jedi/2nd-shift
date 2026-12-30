@@ -26,6 +26,7 @@ import { Effects } from './render/effects.js';
 import { Weather } from './render/weather.js';
 
 const AUTOSAVE = 20;
+const CASTERS = 2; // streetlights that throw shadows at any one time
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export class Game {
@@ -46,7 +47,7 @@ export class Game {
     this.sky = new Sky(this.scene, this.city, this.renderer);
     this.scene.add(this.camera); // so held tools can hang off it
     this.icons = renderIcons(this.renderer);
-    this.npcs = Object.fromEntries(['dez', 'pilar', 'vern'].map((id) => [id, new NPC(id, this.scene, this.city.colliders, model.dez)]));
+    this.npcs = Object.fromEntries(['dez', 'pilar', 'vern'].map((id) => [id, new NPC(id, this.scene, this.city.colliders, model.people[id])]));
     this.player = new Player(this.camera, this.input, this.city.colliders);
     this.player.onStep = () => this.sound.play('step');
 
@@ -63,6 +64,7 @@ export class Game {
     this.weather = new Weather();
     this.effects = new Effects(this.scene, this.city);
     this.pipeline = new Pipeline(this.renderer, this.scene, this.camera);
+    this.pipeline.prepass(model.city);
     Pipeline.tagReflected(this.scene);
     this.marker.layers.set(0);
     this.ready = loadSurfaces(this.renderer);
@@ -361,13 +363,14 @@ export class Game {
     key.castShadow = !!sh.size;
     if (sh.size && key.shadow.mapSize.x !== sh.size) { key.shadow.mapSize.set(sh.size, sh.size); key.shadow.map?.dispose(); key.shadow.map = null; }
     key.shadow.radius = sh.radius ?? 1;
-    // Lamps that cast: the one at home and the two on the main street. Their shadows are drawn once and kept.
-    this.lampShadows = [this.city.apartment.light, ...this.city.lampLights.filter((l) => l.position.x > -32 && l.position.x < 10 && Math.abs(l.position.z) < 9).slice(0, 2)];
+    // Lamps that cast: home, the shop, and two streetlights that swap places with whichever are nearest. Drawn once and kept.
+    const inside = [this.city.apartment.light, this.city.store.light];
+    this.lampShadows = [...inside, ...this.city.lampLights.slice(0, CASTERS)];
     for (const l of this.lampShadows) {
       l.castShadow = !!sh.lamps;
       l.shadow.mapSize.set(512, 512);
       Object.assign(l.shadow, { radius: 2.5, bias: -0.004, normalBias: 0.04, autoUpdate: false, needsUpdate: true });
-      Object.assign(l.shadow.camera, { near: l === this.city.apartment.light ? 0.25 : 0.7, far: 18 });
+      Object.assign(l.shadow.camera, { near: inside.includes(l) ? 0.25 : 0.7, far: 18 });
     }
     this.sky.rich = gfx.post;
     this.sky.envKey = '';
@@ -420,7 +423,23 @@ export class Game {
     this.countFrames(now);
   }
 
+  /** Shadows for every streetlight would be slow, so the two casters move to the lamps closest to you. */
+  passShadows({ x, z }) {
+    const lights = this.city.lampLights;
+    const far = (l) => Math.hypot(l.position.x - x, l.position.z - z);
+    const [cast, plain] = [lights.slice(0, CASTERS), lights.slice(CASTERS)];
+    const from = cast.reduce((a, b) => (far(b) > far(a) ? b : a));
+    const to = plain.reduce((a, b) => (far(b) < far(a) ? b : a));
+    if (far(to) + 3 > far(from)) return; // some slack, so they don't trade back and forth
+    const spot = from.position.clone();
+    from.position.copy(to.position);
+    to.position.copy(spot);
+    [from.userData.lamp, to.userData.lamp] = [to.userData.lamp, from.userData.lamp];
+    from.shadow.needsUpdate = true;
+  }
+
   draw(minutes, dt) {
+    if (this.gfx.shadows > 1) this.passShadows(this.camera.position);
     this.sky.capture(minutes);
     const { x, z } = this.camera.position;
     const home = x > -28 && x < -18 && z > -15.6 && z < -8;

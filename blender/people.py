@@ -1,4 +1,5 @@
-"""Dez: modelled, unwrapped, baked, rigged and animated.   python blender/dez.py  ->  src/assets/dez.glb
+"""The neighbours: modelled, unwrapped, baked, rigged and animated.
+  python blender/people.py [dez pilar vern] [--shots]  ->  src/assets/<name>.glb
 
 Built in game axes (y up, facing +z) with the feet at the origin, then turned into Blender's z-up space.
 """
@@ -12,7 +13,10 @@ from mathutils.bvhtree import BVHTree
 from kit import rgb, mul, mix
 
 R = random.Random(3)
-SKIN, SKIN_D, ORANGE, NAVY, CREAM = '#8f573a', '#6d3d2a', '#ee7a34', '#2f3f66', '#fbf0de'
+WHO = next((a for a in sys.argv[1:] if not a.startswith('-')), 'dez')
+DEZ, PILAR, VERN = WHO == 'dez', WHO == 'pilar', WHO == 'vern'
+SKIN = dict(dez='#8f573a', pilar='#c98a5e', vern='#e6b08c')[WHO]
+CREAM = '#fbf0de'
 TEX = 1024
 PARTS = []   # (bmesh, material key, weight function)
 smooth = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(max(0, min(1, (x - a) / (b - a))))
@@ -93,6 +97,21 @@ def chain(names, ys, soft=.05):
     return f
 
 
+def figure(y):
+    """Width, depth and forward shift of the torso at a height, per person."""
+    g = lambda at, r: math.exp(-((y - at) / r) ** 2)
+    if PILAR: return 1.02 - .15 * g(1.10, .11) - .09 * smooth(1.2, 1.36, y) + .05 * g(.86, .07), 1 - .10 * g(1.10, .10) + .06 * g(1.24, .06), .008 * g(1.24, .06)
+    if VERN: return 1.05 + .10 * g(1.0, .13), 1.04 + .30 * g(1.0, .14), .030 * g(1.0, .14)
+    return 1, 1, 0
+
+
+def shaped(rings):
+    out = []
+    for x, y, z, a, b in rings:
+        w, d, f = figure(y); out.append((x, y, z + f, a * w, b * d))
+    return out
+
+
 def torso_w(p):
     w = {}
     a = smooth(.92, 1.06, p.y); b = smooth(1.08, 1.24, p.y)
@@ -108,18 +127,26 @@ def build():
     # Jersey over a tee: boxy, slightly long, with a rolled hem
     body = [(0, .845, 0, .176, .128), (0, .84, 0, .19, .14), (0, .855, 0, .193, .143), (0, .90, .002, .186, .137), (0, .97, .004, .178, .130), (0, 1.05, .004, .180, .128),
             (0, 1.14, .004, .190, .131), (0, 1.23, .002, .200, .132), (0, 1.31, -.004, .201, .124), (0, 1.365, -.008, .182, .108), (0, 1.40, -.010, .140, .092), (0, 1.425, -.010, .098, .080), (0, 1.432, -.010, .086, .073)]
+    body = shaped(body)
     part(loft(body, 28, 2.35, (False, False)), 'jersey', torso_w, 1)
     part(loft([(0, 1.418, -.010, .094, .080), (0, 1.440, -.010, .093, .079), (0, 1.440, -.010, .080, .068), (0, 1.40, -.010, .078, .066)], 24, 2.1, (False, False)), 'cream', 'chest')
     part(loft([(0, 1.36, -.012, .070, .064), (0, 1.43, -.008, .056, .055), (0, 1.50, 0, .056, .056), (0, 1.55, .004, .062, .062)], 16, 2, (False, False)), 'skin', chain(['head', 'neck'], [1.52], .04))
     # Shorts
-    part(loft([(0, .905, 0, .176, .128), (0, .86, 0, .184, .137), (0, .80, 0, .183, .140), (0, .755, 0, .166, .128), (0, .735, 0, .12, .09)], 28, 2.3), 'shorts', 'hips', 1)
+    part(loft([(0, .905, 0, .176, .128), (0, .86, 0, .184, .137), (0, .80, 0, .183, .140), (0, .755, 0, .166, .128), (0, .735, 0, .12, .09)][0:5], 28, 2.3), 'shorts', 'hips', 1)
     for s, k in ((1, 'L'), (-1, 'R')):
         X = lambda v: s * v
         leg = lambda soft=.06: chain([f'thigh{k}', f'shin{k}', f'foot{k}'], [.50, .10], soft)
-        part(loft([(X(.088), .84, 0, .088, .118), (X(.094), .76, .002, .094, .120), (X(.10), .66, .004, .098, .114), (X(.105), .56, .006, .104, .114), (X(.108), .475, .008, .110, .118), (X(.108), .462, .008, .107, .115), (X(.108), .475, .008, .098, .106), (X(.106), .56, .006, .09, .1)], 18, 2.2, (False, False)), 'shorts', chain([f'thigh{k}', f'shin{k}'], [.47], .05), 1)
-        part(limb([(X(.105), .60, .006, .066), (X(.106), .53, .012, .062), (X(.106), .49, .014, .061), (X(.107), .43, .002, .058), (X(.108), .35, -.012, .062), (X(.109), .27, -.010, .053), (X(.11), .2, -.008, .044)], 16, (False, False)), 'skin', leg())
-        part(limb([(X(.109), .262, -.010, .058), (X(.109), .25, -.010, .060), (X(.11), .18, -.008, .050), (X(.11), .10, -.006, .050)], 14, (True, False)), 'cream', leg(), 0)
-        for y in (.225, .238): part(limb([(X(.109), y - .004, -.010, .0605), (X(.109), y + .004, -.010, .0610)], 14, (False, False)), 'stripe', f'shin{k}')
+        if DEZ:
+            part(loft([(X(.088), .84, 0, .088, .118), (X(.094), .76, .002, .094, .120), (X(.10), .66, .004, .098, .114), (X(.105), .56, .006, .104, .114), (X(.108), .475, .008, .110, .118), (X(.108), .462, .008, .107, .115), (X(.108), .475, .008, .098, .106), (X(.106), .56, .006, .09, .1)], 18, 2.2, (False, False)), 'shorts', chain([f'thigh{k}', f'shin{k}'], [.47], .05), 1)
+            part(limb([(X(.105), .60, .006, .066), (X(.106), .53, .012, .062), (X(.106), .49, .014, .061), (X(.107), .43, .002, .058), (X(.108), .35, -.012, .062), (X(.109), .27, -.010, .053), (X(.11), .2, -.008, .044)], 16, (False, False)), 'skin', leg())
+            part(limb([(X(.109), .262, -.010, .058), (X(.109), .25, -.010, .060), (X(.11), .18, -.008, .050), (X(.11), .10, -.006, .050)], 14, (True, False)), 'cream', leg(), 0)
+            for y in (.225, .238): part(limb([(X(.109), y - .004, -.010, .0605), (X(.109), y + .004, -.010, .0610)], 14, (False, False)), 'stripe', f'shin{k}')
+        else:
+            t = 1.0 if VERN else .92
+            rows = [(.086, .85, 0, .090, .118), (.092, .78, .002, .092, .116), (.098, .70, .004, .088, .102), (.102, .62, .005, .083, .094), (.104, .56, .006, .078, .088), (.105, .52, .008, .076, .086), (.106, .48, .008, .074, .084),
+                    (.106, .44, .006, .072, .080), (.107, .36, 0, .070, .078), (.108, .26, -.004, .066, .074), (.109, .17, -.006, .066, .076), (.109, .115, -.006, .070, .084), (.109, .105, -.006, .067, .081), (.109, .125, -.006, .058, .070)]
+            part(loft([(X(x), y, z, a * t, b * t) for x, y, z, a, b in rows], 20, 2.15, (False, False)), 'shorts', leg(.055))
+            part(limb([(X(.109), .20, -.008, .048), (X(.11), .10, -.006, .048)], 12), 'sock', leg())
         # Sneaker: sole, upper, toe cap, tongue, laces, side stripe
         f = f'foot{k}'; cx = X(.112)
         out = [(-.105, .036), (-.09, .044), (-.04, .046), (.03, .052), (.09, .058), (.135, .050), (.165, .024)]
@@ -131,13 +158,13 @@ def build():
             bmesh.ops.bevel(bm, geom=[e for e in bm.edges if abs(e.verts[0].co.y - e.verts[1].co.y) < .02 and (e.is_boundary or len(e.link_faces) == 2 and e.calc_face_angle(0) > .8)], offset=.006, segments=2, profile=.5, affect='EDGES')
             bmesh.ops.triangulate(bm, faces=[q for q in bm.faces if len(q.verts) > 4])
             part(bm, mat, f)
-        sole(0, .030, .006, 'cream'); sole(.0, .012, .009, 'stripe')
+        sole(0, .030, .006, 'cream'); sole(.0, .012, .009, 'welt')
         part(loft([(cx, .026, .028, .050, .128), (cx, .045, .028, .053, .130), (cx, .066, .018, .050, .118, -.10), (cx, .088, .000, .046, .094, -.28), (cx, .112, -.020, .044, .070, -.22), (cx, .145, -.028, .046, .058, -.10), (cx, .152, -.028, .042, .053, -.10), (cx, .135, -.026, .036, .046, -.10)], 22, 2.5, (True, False)), 'shoe', f, 1)
-        part(blob(cx, .050, .118, .047, .030, .040, 16, 8), 'cream', f)
+        part(blob(cx, .050, .118, .047, .030, .040, 16, 8), 'cream' if DEZ else 'shoe', f)
         for i in range(4):
             z = .085 - i * .024; y = .083 + i * .014
             part(limb([(cx - .026, y - .004, z), (cx, y + .006, z + .004), (cx + .026, y - .004, z)] and [(cx - .027, y - .006, z, .0045), (cx, y + .005, z + .003, .0045), (cx + .027, y - .006, z, .0045)], 6), 'cream', f)
-        part(blob(cx + s * .044, .068, -.005, .010, .018, .045, 10, 6, rot=(-.25, 0, 0)), 'stripe', f)
+        if DEZ: part(blob(cx + s * .044, .068, -.005, .010, .018, .045, 10, 6, rot=(-.25, 0, 0)), 'stripe', f)
         # Arm: sleeve, skin, sweatband, hand with real fingers
         a = [Vector(J[f'upperarm{k}']), Vector(J[f'forearm{k}']), Vector(J[f'hand{k}'])]
         up = lambda t: a[0].lerp(a[1], t); lo = lambda t: a[1].lerp(a[2], t)
@@ -148,9 +175,13 @@ def build():
             c = (1 - smooth(-.06, .05, (Vector(p) - a[0]).dot(ax))) * .55
             return {'chest': c, f'upperarm{k}': (1 - c) * (1 - t), f'forearm{k}': (1 - c) * t * (1 - h), f'hand{k}': (1 - c) * t * h}
         sh = a[0] + Vector((-s * .060, -.006, -.004))
-        part(limb([(*sh, .052), (*(sh.lerp(up(0), .55) + Vector((0, .002, 0))), .062), (*up(.06), .064), (*up(.25), .062), (*up(.5), .066), (*up(.60), .069), (*up(.615), .066), (*up(.60), .062), (*up(.4), .055)], 20, (True, False)), 'sleeve', arm_w)
+        cap = [(*(sh + Vector((-s * .018, -.004, 0))), .036), (*sh, .051), (*(sh.lerp(up(0), .4) + Vector((0, .001, 0))), .0595), (*(sh.lerp(up(0), .8) + Vector((0, 0, 0))), .0635), (*up(.10), .0645), (*up(.25), .062)]
+        if DEZ: cap += [(*up(.5), .066), (*up(.60), .069), (*up(.615), .066), (*up(.60), .062), (*up(.4), .055)]
+        elif PILAR: cap = [(x, y, z, r * .92) for x, y, z, r in cap] + [(*up(.55), .056), (*up(.85), .054), (*a[1], .053), (*lo(.12), .054), (*lo(.24), .056), (*lo(.26), .060), (*lo(.36), .061), (*lo(.375), .057), (*lo(.34), .048)]
+        else: cap += [(*up(.55), .060), (*up(.85), .057), (*a[1], .056), (*lo(.15), .056), (*lo(.45), .052), (*lo(.78), .047), (*lo(.80), .050), (*lo(.95), .049), (*lo(.96), .045), (*lo(.90), .038)]
+        part(limb(cap, 20, (True, False)), 'sleeve', arm_w)
         part(limb([(*up(.35), .050), (*up(.7), .048), (*up(.92), .044), (*a[1], .043), (*lo(.12), .044), (*lo(.35), .045), (*lo(.7), .037), (*lo(1), .031), (*lo(1.08), .031)], 16, (False, True)), 'skin', arm_w)
-        part(limb([(*lo(.72), .036), (*lo(.73), .043), (*lo(.80), .045), (*lo(.87), .043), (*lo(.88), .034)], 16, (False, False)), 'stripe', arm_w)
+        if DEZ: part(limb([(*lo(.72), .036), (*lo(.73), .043), (*lo(.80), .045), (*lo(.87), .043), (*lo(.88), .034)], 16, (False, False)), 'stripe', arm_w)
         d = (a[2] - a[1]).normalized(); h0 = a[2] + d * .02; fw = Vector((0, 0, 1)); H = f'hand{k}'
         side = Vector((s, 0, 0))
         pm = blob(0, 0, 0, .023, .050, .042, 14, 10); pm.transform(Matrix.Translation(h0 + d * .035)); part(pm, 'skin', H)
@@ -166,8 +197,8 @@ def build():
     C = Vector((0, 1.632, .010))
     def skull(q):
         t = q.y / .185
-        jaw = 1 - .10 * smooth(.05, -1, t) if t < .05 else 1 - .05 * t
-        q.x *= 1 + .10 * math.exp(-((t + .52) / .30) ** 2)
+        jaw = 1 - (.13 if PILAR else .08 if VERN else .10) * smooth(.05, -1, t) if t < .05 else 1 - .05 * t
+        q.x *= 1 + (.05 if PILAR else .13 if VERN else .10) * math.exp(-((t + .52) / .30) ** 2)
         q.x *= jaw; q.z *= (1 - .10 * max(0, -t)) if q.z > 0 else (1 - .16 * max(0, -t))
         if q.z > 0:
             q.z += .016 * smooth(-.35, -.9, t) * smooth(.12, 0, abs(q.x))             # chin
@@ -194,49 +225,133 @@ def build():
             bmesh.ops.delete(lid, geom=[v for v in lid.verts if (v.co.y < .013 - v.co.x * s * .10 if top else v.co.y > -.022) or v.co.z < -.012], context='VERTS')
             bmesh.ops.solidify(lid, geom=lid.faces[:], thickness=-.0035)
             lid.transform(Matrix.Translation(e)); part(lid, 'skin', 'head')
-        pts = [on_face(s * (.024 + i * .0155), C.y + .082 + math.sin(i / 4 * math.pi) * .012 - i * .0012, .004) for i in range(5)]
-        part(limb([(*p, r) for p, r in zip(pts, (.0060, .0095, .0100, .0082, .0040))], 8), 'hair', 'head')
+        pts = [on_face(s * (.024 + i * .0155), C.y + (.071 if VERN else .082) + math.sin(i / 4 * math.pi) * .012 - i * .0012, .004) for i in range(5)]
+        part(limb([(*p, r) for p, r in zip(pts, [r * (.62 if PILAR else 1.35 if VERN else 1) for r in (.0060, .0095, .0100, .0082, .0040)])], 8), 'hair', 'head')
     nose = on_face(0, C.y - .022, .006)
-    part(blob(*nose, .0265, .0225, .0270, 16, 10), 'skin', 'head')
-    for s in (-1, 1): part(blob(nose.x + s * .021, nose.y - .004, nose.z - .008, .0145, .0135, .0160, 12, 8), 'skin', 'head')
+    k = .80 if PILAR else 1.22 if VERN else 1
+    part(blob(*nose, .0265 * k, .0225 * k, .0270 * k, 16, 10), 'skin', 'head')
+    for s in (-1, 1): part(blob(nose.x + s * .021 * k, nose.y - .004, nose.z - .008, .0145 * k, .0135 * k, .0160 * k, 12, 8), 'skin', 'head')
     part(limb([(*on_face(0, C.y + .035, -.002), .009), (*on_face(0, C.y + .005, .003), .013), (*nose, .016)], 10), 'skin', 'head')
     # Half smile, higher on one side
     m = [on_face(-.046 + i * .0165, C.y - .079 + (abs(i - 2.6) / 3) ** 2 * .013 + i * .0016, -.001) for i in range(7)]
     part(limb([(*p, r) for p, r in zip(m, (.0022, .0038, .0046, .0048, .0046, .0040, .0024))], 8), 'mouth', 'head')
     lip = [p + Vector((0, -.0095, .0005)) for p in m[1:6]]
     part(limb([(*p, r) for p, r in zip(lip, (.0035, .0068, .0078, .0068, .0035))], 8), 'lip', 'head')
-    part(blob(*on_face(0, C.y - .119, .001), .017, .012, .008, 12, 6), 'hair', 'head')  # chin patch
-    # Hair: short sides, big curly top
-    side = blob(0, 0, 0, .158, .190, .167, 36, 26, skull)
-    bmesh.ops.delete(side, geom=[v for v in side.verts if v.co.y < .062 - max(0, -v.co.z) * .62 or (v.co.z > .02 and v.co.y < .096)], context='VERTS')
-    side.transform(Matrix.Translation(C + Vector((0, .002, -.003)))); part(side, 'fade', 'head')
-    for i in range(66):
-        t = i / 66; y = 1 - t * .94; r = math.sqrt(max(0, 1 - y * y)); a = i * 2.39996
-        p = Vector((math.cos(a) * r * .142, .146 + y * .092, math.sin(a) * r * .148 - .010))
-        curl = blob(*(C + p), *(R.uniform(.030, .040),) * 3, 8, 6, lambda q: q * R.uniform(.88, 1.08)); part(curl, 'hair', 'head')
-    band = loft([(0, .088, 0, .150, .156), (0, .090, 0, .1595, .1665), (0, .106, 0, .1615, .1680), (0, .122, 0, .1580, .1645), (0, .124, 0, .148, .153)], 36, 2.05, (False, False))
-    band.transform(Matrix.Translation(C + Vector((0, 0, .001))) @ Matrix.Rotation(-.10, 4, 'X')); part(band, 'stripe', 'head')
-    # Number and chest stripe, wrapped onto the jersey
-    tb = BVHTree.FromBMesh(PARTS[0][0])
-    def wrap(bm, front):
-        bmesh.ops.triangulate(bm, faces=bm.faces)
-        for v in bm.verts:
-            hit = tb.ray_cast(Vector((v.co.x, v.co.y, front)), Vector((0, 0, -front)))
-            v.co.z = (hit[0].z if hit[0] else 0) + front * .0035
-    for front in (1, -1):
-        cu = bpy.data.curves.new('num', 'FONT'); cu.body = '2'; cu.size = .205; cu.align_x = 'CENTER'; cu.resolution_u = 4; cu.offset = .006
-        ob = bpy.data.objects.new('num', cu); bpy.context.scene.collection.objects.link(ob); bpy.context.view_layer.update()
-        me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-        bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=bm.faces)
-        bmesh.ops.subdivide_edges(bm, edges=bm.edges, cuts=2, use_grid_fill=True)
-        for v in bm.verts: v.co = Vector((v.co.x * front, v.co.y + 1.06, front))
-        wrap(bm, front); PARTS.append((bm, 'cream', torso_w, 0)); bpy.data.objects.remove(ob)
+    if DEZ: part(blob(*on_face(0, C.y - .119, .001), .017, .012, .008, 12, 6), 'hair', 'head')  # chin patch
+    HC = lambda x, y, z: C + Vector((x, y, z))
+    if DEZ:
+        # Hair: short sides, big curly top
+        side = blob(0, 0, 0, .158, .190, .167, 36, 26, skull)
+        bmesh.ops.delete(side, geom=[v for v in side.verts if v.co.y < .062 - max(0, -v.co.z) * .62 or (v.co.z > .02 and v.co.y < .096)], context='VERTS')
+        side.transform(Matrix.Translation(C + Vector((0, .002, -.003)))); part(side, 'fade', 'head')
+        for i in range(66):
+            t = i / 66; y = 1 - t * .94; r = math.sqrt(max(0, 1 - y * y)); a = i * 2.39996
+            p = Vector((math.cos(a) * r * .142, .146 + y * .092, math.sin(a) * r * .148 - .010))
+            curl = blob(*(C + p), *(R.uniform(.030, .040),) * 3, 8, 6, lambda q: q * R.uniform(.88, 1.08)); part(curl, 'hair', 'head')
+        band = loft([(0, .088, 0, .150, .156), (0, .090, 0, .1595, .1665), (0, .106, 0, .1615, .1680), (0, .122, 0, .1580, .1645), (0, .124, 0, .148, .153)], 36, 2.05, (False, False))
+        band.transform(Matrix.Translation(C + Vector((0, 0, .001))) @ Matrix.Rotation(-.10, 4, 'X')); part(band, 'stripe', 'head')
+        # Number and chest stripe, wrapped onto the jersey
+        tb = BVHTree.FromBMesh(PARTS[0][0])
+        def wrap(bm, front):
+            bmesh.ops.triangulate(bm, faces=bm.faces)
+            for v in bm.verts:
+                hit = tb.ray_cast(Vector((v.co.x, v.co.y, front)), Vector((0, 0, -front)))
+                v.co.z = (hit[0].z if hit[0] else 0) + front * .0035
+        for front in (1, -1):
+            cu = bpy.data.curves.new('num', 'FONT'); cu.body = '2'; cu.size = .205; cu.align_x = 'CENTER'; cu.resolution_u = 4; cu.offset = .006
+            ob = bpy.data.objects.new('num', cu); bpy.context.scene.collection.objects.link(ob); bpy.context.view_layer.update()
+            me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=bm.faces)
+            bmesh.ops.subdivide_edges(bm, edges=bm.edges, cuts=2, use_grid_fill=True)
+            for v in bm.verts: v.co = Vector((v.co.x * front, v.co.y + 1.06, front))
+            wrap(bm, front); PARTS.append((bm, 'cream', torso_w, 0)); bpy.data.objects.remove(ob)
+    def shell(keep, mat, grow=1.05, thick=.010):
+        """A piece of the skull, pushed out and thickened."""
+        bm = blob(0, 0, 0, .150 * grow, .176 * grow, .158 * grow, 40, 30, skull)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not keep(v.co)], context='VERTS')
+        bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=thick)
+        bm.transform(Matrix.Translation(C)); part(bm, mat, 'head')
+    def over(rows, mat, bone, lift=.007, thick=.006, cols=14):
+        """Cloth laid on the front of the body. rows: (height, half width)."""
+        trees = [BVHTree.FromBMesh(q[0]) for q in PARTS[:1]]
+        bm = bmesh.new(); grid = []
+        for y, w in rows:
+            r = []
+            for i in range(cols + 1):
+                x = (i / cols * 2 - 1) * w
+                hit = trees[0].ray_cast(Vector((x, max(y, .86), 1)), Vector((0, 0, -1)))
+                z = (hit[0].z if hit[0] else .02) + lift + max(0, .86 - y) * .10
+                r.append(bm.verts.new((x, y, z)))
+            grid.append(r)
+        for p, q in zip(grid, grid[1:]):
+            for i in range(cols): bm.faces.new((p[i], p[i + 1], q[i + 1], q[i]))
+        bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=thick)
+        part(bm, mat, bone)
+    def belt(y, h, grow, mat, bone='hips'):
+        w, d, f = figure(y); ys = (y, y + .002, y + h - .002, y + h); gs = (grow - .006, grow, grow, grow - .006)
+        part(loft([(0, q, f + .003, .184 * w + g, .136 * d + g) for q, g in zip(ys, gs)], 32, 2.3, (False, False)), mat, bone)
+    if PILAR:
+        # Hair pulled back into a bun, loose bits at the sides, round red glasses
+        shell(lambda v: v.y > .070 - max(0, -v.z + .02) * 1.15 + (.034 if v.z > .06 else 0) - .30 * max(0, abs(v.x) - .10) and v.y > -.10, 'hair', 1.055, -.012)
+        for k in range(3):   # the bun, wound up
+            n = 14; r0 = (.052, .040, .022)[k]
+            part(limb([(*HC(math.cos(t / n * math.tau) * r0, .205 + k * .024 + t * .0008, -.062 + math.sin(t / n * math.tau) * r0), .027 - k * .003) for t in range(n + 1)], 10), 'hair', 'head')
+        part(blob(*HC(0, .235, -.062), .040, .036, .040, 14, 10), 'hair', 'head')
+        part(limb([(*HC(-.085, .245, -.075), .0045), (*HC(.085, .215, -.045), .0045)], 6), 'glasses', 'head')
+        for s in (-1, 1):
+            part(limb([(*HC(s * .142, .070, .055), .008), (*HC(s * .160, .020, .056), .012), (*HC(s * .157, -.040, .044), .010), (*HC(s * .150, -.085, .052), .003)], 8), 'hair', 'head')
+            e = Vector((s * .058, C.y + .018, on_face(s * .058, C.y - .025).z + .020))
+            loop = [(e.x + math.cos(t / 22 * math.tau) * .047, e.y + math.sin(t / 22 * math.tau) * .044, e.z - abs(math.cos(t / 22 * math.tau) * s - .2) * .004, .0050) for t in range(23)]
+            part(limb(loop, 7, (False, False)), 'glasses', 'head')
+            part(limb([(e.x + s * .046, e.y + .008, e.z - .004, .0042), (s * .128, e.y + .010, C.z + .085, .0042), (s * .152, e.y + .006, C.z + .005, .0042), (s * .150, e.y - .012, C.z - .020, .0036)], 6), 'glasses', 'head')
+            part(blob(*HC(s * .160, -.058, -.006), .009, .009, .009, 10, 6), 'gold', 'head')
+        part(limb([(-.013, C.y + .024, e.z + .001, .0042), (0, C.y + .029, e.z + .004, .0042), (.013, C.y + .024, e.z + .001, .0042)], 6), 'glasses', 'head')
+        # Apron: bib, skirt, pocket, ties
+        front = lambda p: torso_w(p) if p.y > .84 else {'hips': 1.0}
+        over([(1.285, .092), (1.28, .095), (1.22, .100), (1.14, .108), (1.06, .122), (1.0, .140), (.985, .150)], 'apron', front)
+        over([(.995, .150), (.96, .156), (.90, .162), (.84, .166), (.76, .168), (.68, .168), (.62, .166), (.612, .164)], 'apron', front, .012)
+        over([(.90, .078), (.895, .080), (.84, .080), (.79, .078), (.78, .070)], 'pocket', front, .021)
+        over([(1.215, .040), (1.21, .042), (1.185, .042), (1.18, .040)], 'cream', front, .012, .004)
+        belt(.975, .030, .012, 'pocket', torso_w)
+        for s in (-1, 1): part(limb([(s * .084, 1.275, .118, .0075), (s * .088, 1.35, .098, .0075), (s * .078, 1.415, .055, .0075), (s * .064, 1.452, .0, .0075), (0, 1.462, -.070, .0075)], 7), 'pocket', 'chest')
+        part(loft([(0, 1.405, -.004, .112, .092), (0, 1.425, -.006, .108, .090), (0, 1.440, -.010, .085, .074), (0, 1.425, -.010, .075, .064)], 24, 2.1, (False, False)), 'jersey', 'chest')
+    if VERN:
+        # White fringe, big moustache, flat cap
+        shell(lambda v: -.075 - v.z * .25 < v.y < .075 and v.z < .035, 'hair', 1.06, -.014)
+        for s in (-1, 1):
+            part(limb([(*on_face(s * .003, C.y - .056, .008), .012), (*on_face(s * .026, C.y - .060, .010), .0175), (*on_face(s * .052, C.y - .071, .008), .0135), (*on_face(s * .076, C.y - .070, .006), .005)], 10), 'hair', 'head')
+            part(limb([(*on_face(s * .040, C.y - .012, -.0015), .003), (*on_face(s * .066, C.y - .022, -.0015), .004), (*on_face(s * .088, C.y - .012, -.0015), .002)], 6), 'skin', 'head')  # tired eyes
+        cap = blob(0, 0, 0, .178, .072, .196, 34, 16, lambda q: Vector((q.x, q.y * (1 if q.y > 0 else .25) - q.z * .10 + (.012 if q.z < 0 else 0), q.z)))
+        cap.transform(Matrix.Translation(HC(0, .122, .004))); part(cap, 'cap', 'head')
+        part(loft([(*HC(0, .086, -.004), .160, .167), (*HC(0, .088, -.004), .165, .172), (*HC(0, .118, -.004), .168, .176), (*HC(0, .120, -.004), .150, .158)], 34, 2.05, (False, False)), 'capband', 'head')
+        brim = blob(0, 0, 0, .120, .011, .085, 26, 8, lambda q: Vector((q.x, q.y - (q.x / .120) ** 2 * .022 - max(0, q.z) * .22, q.z)))
+        brim.transform(Matrix.Translation(HC(0, .100, .166))); part(brim, 'capband', 'head')
+        part(blob(*HC(0, .192, .000), .012, .007, .012, 10, 6), 'capband', 'head')
+        # Knitted vest: the body again, a size up, with a V cut out of the front
+        vest = loft(shaped([(0, .875, 0, .190, .140), (0, .872, 0, .199, .149), (0, .89, 0, .201, .151), (0, .97, .004, .193, .145), (0, 1.05, .004, .193, .141), (0, 1.14, .004, .201, .142), (0, 1.23, .002, .206, .142), (0, 1.31, -.004, .196, .134), (0, 1.365, -.008, .168, .117), (0, 1.405, -.010, .135, .100)]), 40, 2.35, (False, False))
+        bmesh.ops.subdivide_edges(vest, edges=vest.edges[:], cuts=1, use_grid_fill=True, smooth=.3)
+        bmesh.ops.delete(vest, geom=[f for f in vest.faces if (lambda q: q.z > .02 and abs(q.x) < (q.y - 1.16) * .42)(f.calc_center_median())], context='FACES')
+        for v in vest.verts:   # true up the edge of the V
+            if v.co.z > .02 and v.co.y > 1.15 and v.is_boundary and v.co.y < 1.395: v.co.x = math.copysign(max(.002, (v.co.y - 1.16) * .42), v.co.x)
+        bmesh.ops.solidify(vest, geom=vest.faces[:], thickness=-.008); part(vest, 'vest', torso_w)
+        for i in range(4):
+            y = .93 + i * .068; w, d, f = figure(y); part(blob(0, y, .1415 * d + f + .014, .011, .011, .006, 12, 6), 'gold', torso_w)
+        for s in (-1, 1): part(limb([(0, 1.392, .092, .010), (s * .040, 1.412, .080, .014), (s * .078, 1.432, .030, .014), (s * .070, 1.445, -.040, .012), (0, 1.450, -.080, .011)], 8), 'jersey', 'chest')
+        belt(.850, .030, .010, 'shoe')
 
 
-MATS = {  # colour, roughness, bump recipe, seam highlights
-    'skin': (SKIN, .52, 'skin'), 'ear': (SKIN, .5, 'skin'), 'jersey': (ORANGE, .78, 'mesh'), 'sleeve': (NAVY, .85, 'cloth'), 'cream': (CREAM, .8, 'cloth'), 'shorts': (NAVY, .8, 'cloth'),
-    'stripe': ('#d8473d', .82, 'cloth'), 'shoe': ('#f2ece0', .45, 'leather'), 'eye': ('#fffdf6', .12, None), 'iris': ('#5a3318', .15, None), 'pupil': ('#15100f', .08, None),
-    'glint': ('#ffffff', .1, None), 'hair': ('#231a1c', .9, 'curl'), 'fade': ('#33232080'[:7], .92, 'curl'), 'mouth': ('#4a1d1c', .5, None), 'lip': ('#7f463a', .4, None)}
+TOP, SLEEVE, LEGS, SHOE, HAIR = dict(
+    dez=('#ee7a34', '#2f3f66', '#2f3f66', '#f2ece0', '#231a1c'),
+    pilar=('#eab63f', '#eab63f', '#5b4a6b', '#4a3a4c', '#4e2b20'),
+    vern=('#c6d2dc', '#c6d2dc', '#80613f', '#4a3022', '#e9e5dc'))[WHO]
+WEAVE = 'mesh' if DEZ else 'cloth'
+MATS = {  # colour, roughness, bump recipe
+    'skin': (SKIN, .52, 'skin'), 'ear': (SKIN, .5, 'skin'), 'jersey': (TOP, .78, WEAVE), 'sleeve': (SLEEVE, .85, 'cloth'), 'cream': (CREAM, .8, 'cloth'), 'shorts': (LEGS, .8, 'cloth'),
+    'stripe': ('#d8473d', .82, 'cloth'), 'welt': ('#d8473d' if DEZ else '#2a2226', .8, None), 'sock': ('#8f7a9a' if PILAR else '#8a8f98', .9, 'cloth'), 'shoe': (SHOE, .45, 'leather'),
+    'eye': ('#fffdf6', .12, None), 'iris': (dict(dez='#5a3318', pilar='#5d5a24', vern='#4a7ba6')[WHO], .15, None), 'pupil': ('#15100f', .08, None),
+    'glint': ('#ffffff', .1, None), 'hair': (HAIR, .9 if DEZ else .62, 'curl' if DEZ else 'strands'), 'fade': ('#332320', .92, 'curl'), 'mouth': ('#4a1d1c', .5, None), 'lip': (dict(dez='#7f463a', pilar='#b5574c', vern='#c98370')[WHO], .4, None),
+    'glasses': ('#c9382f', .22, None), 'gold': ('#d9a63c', .3, None), 'apron': ('#2f8a85', .85, 'cloth'), 'pocket': ('#236b68', .85, 'cloth'),
+    'vest': ('#62784a', .92, 'knit'), 'cap': ('#6d5949', .9, 'cloth'), 'capband': ('#5b4a3d', .88, 'cloth')}
 
 
 def material(key):
@@ -269,6 +384,8 @@ def material(key):
         add(waves(3.2, 'DIAGONAL', 9), .55, .012)       # soft folds
         add(noise(14, 2), .5, .010)
         add(waves(70 if bump == 'cloth' else 48, 'Z'), .35, .0015); add(waves(70 if bump == 'cloth' else 48, 'X'), .35, .0015)
+    if bump == 'knit': add(waves(3, 'DIAGONAL', 7), .4, .010); add(waves(34, 'X'), .9, .004); add(waves(46, 'Z'), .5, .003)
+    if bump == 'strands': add(noise(26, 3), .4, .006); add(waves(30, 'DIAGONAL', 5), .55, .003)
     if bump == 'skin': add(noise(130, 3), .10, .002)
     if bump == 'leather': add(noise(95, 5), .3, .002); add(noise(18, 2), .25, .005)
     if bump == 'curl': add(noise(85, 2), 1.0, .008)
@@ -281,8 +398,8 @@ def main():
     bpy.ops.preferences.addon_enable(module='cycles')
     sc = bpy.context.scene
     build()
-    used = list(MATS); mats = {k: material(k) for k in used}
-    me = bpy.data.meshes.new('Dez'); whole = bmesh.new()
+    used = [k for k in MATS if any(p[1] == k for p in PARTS)]; mats = {k: material(k) for k in used}
+    me = bpy.data.meshes.new(WHO); whole = bmesh.new()
     dl = whole.verts.layers.deform.verify(); bones = list(J)
     for bm, mat, wf, sub in PARTS:
         if sub:
@@ -299,7 +416,7 @@ def main():
         bm.free()
     whole.to_mesh(me); whole.free()
     for k in used: me.materials.append(mats[k])
-    ob = bpy.data.objects.new('Dez', me); sc.collection.objects.link(ob)
+    ob = bpy.data.objects.new(WHO, me); sc.collection.objects.link(ob)
     for b in bones: ob.vertex_groups.new(name=b)
     print('triangles', sum(len(p.vertices) - 2 for p in me.polygons), 'vertices', len(me.vertices))
     bpy.context.view_layer.objects.active = ob; ob.select_set(True)
@@ -353,8 +470,14 @@ def main():
         tr = rig.animation_data.nla_tracks.new(); tr.name = name; tr.strips.new(name, 0, act); rig.animation_data.action = None; tr.mute = False
     S, Co = math.sin, math.cos
     REST = {'forearmL': (-.22, 0, 0), 'forearmR': (-.22, 0, 0)}
-    clip('idle', 120, lambda t: {**REST, 'at': (S(t) * .012, -.006 + Co(2 * t) * .003, 0), 'hips': (0, S(t) * .03, S(t) * .025), 'spine': (.02 + S(2 * t) * .012, 0, -S(t) * .03), 'chest': (S(2 * t + .5) * .022, 0, -S(t) * .012), 'head': (-.02 - S(2 * t) * .02, S(t) * .10, 0),
-         'thighL': (-.02, .10, -S(t) * .025), 'thighR': (-.02, -.10, -S(t) * .025), 'upperarmL': (.03 + S(2 * t) * .02, 0, -.03), 'upperarmR': (.03 - S(2 * t) * .02, 0, .03), 'forearmR': (-.25 + S(2 * t) * .03, 0, 0)}, 5)
+    SIT = {'at': (0, -.335, -.02), 'thighL': (-1.50, .16, 0), 'thighR': (-1.50, -.16, 0), 'shinL': (1.46, 0, 0), 'shinR': (1.40, 0, 0), 'footL': (.04, 0, 0), 'footR': (.10, 0, 0)} if VERN else {}
+    def idle(t): return {**REST, 'at': (S(t) * .012, -.006 + Co(2 * t) * .003, 0), 'hips': (0, S(t) * .03, S(t) * .025), 'spine': (.02 + S(2 * t) * .012, 0, -S(t) * .03), 'chest': (S(2 * t + .5) * .022, 0, -S(t) * .012), 'head': (-.02 - S(2 * t) * .02, S(t) * .10, 0),
+         'thighL': (-.02, .10, -S(t) * .025), 'thighR': (-.02, -.10, -S(t) * .025), 'upperarmL': (.03 + S(2 * t) * .02, 0, -.03), 'upperarmR': (.03 - S(2 * t) * .02, 0, .03), 'forearmR': (-.25 + S(2 * t) * .03, 0, 0)}
+    def settled(t):  # sitting, hands on knees
+        return {**idle(t), **SIT, 'spine': (.05 + S(2 * t) * .010, 0, 0), 'chest': (.05 + S(2 * t + .5) * .018, 0, 0), 'head': (-.06 - S(2 * t) * .015, S(t) * .08, 0), 'hips': (0, 0, 0),
+                'upperarmL': (-.20, 0, .06), 'upperarmR': (-.20, 0, -.06), 'forearmL': (-.88, 0, -.22), 'forearmR': (-.88, 0, .22), 'handL': (-.30, 0, -.10), 'handR': (-.30, 0, .10)}
+    base = settled if VERN else idle
+    clip('idle', 120, base, 5)
     def walk(t):
         p = {'at': (S(t) * .012, -.022 + Co(2 * t) * .020, 0), 'hips': (.02, S(t) * .10, Co(t) * .035), 'spine': (.03, -S(t) * .08, -Co(t) * .03), 'chest': (.03, -S(t) * .12, -Co(t) * .02), 'neck': (0, S(t) * .06, 0), 'head': (-.04, S(t) * .04, 0)}
         for k, q in (('L', 0), ('R', math.pi)):
@@ -365,24 +488,25 @@ def main():
             p[f'foot{k}'] = (-.04 - max(0, sw) * .22 + max(0, -S(a - .5)) * .42 - lift * .18, 0, 0)
             p[f'upperarm{k}'] = (sw * .50, 0, (-.05 if k == 'L' else .05)); p[f'forearm{k}'] = (-.38 + sw * .22, 0, 0)
         return p
-    clip('walk', 30, walk, 2)
-    clip('wave', 45, lambda t: {**REST, 'chest': (0, 0, -.05), 'head': (0, 0, .06), 'upperarmR': (-.25, 0, 2.35), 'forearmR': (-.35, 0, .45 + S(3 * t) * .42), 'handR': (0, 0, S(3 * t - .7) * .25)}, 3)
+    if DEZ: clip('walk', 30, walk, 2)
+    clip('wave', 45, lambda t: {**(base(0) if VERN else REST), **SIT, 'chest': (0, 0, -.05), 'head': (0, 0, .06), 'upperarmR': (-.25, 0, 2.35), 'forearmR': (-.35, 0, .45 + S(3 * t) * .42), 'handR': (0, 0, S(3 * t - .7) * .25)}, 3)
     bpy.ops.object.mode_set(mode='OBJECT')
     src = os.path.join(HERE, 'out'); os.makedirs(src, exist_ok=True)
-    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(src, 'dez.blend'), compress=True)
-    glb = os.path.join(HERE, '..', 'src', 'assets', 'dez.glb')
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(src, f'{WHO}.blend'), compress=True)
+    glb = os.path.join(src, f'{WHO}-raw.glb')
     bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', export_yup=True, export_animations=True, export_animation_mode='NLA_TRACKS', export_image_format='WEBP', export_image_quality=88, export_skins=True, export_def_bones=False, export_tangents=False, export_vertex_color='NONE')
-    print('dez.glb', os.path.getsize(glb) // 1024, 'kB')
+    print(WHO + '-raw.glb', os.path.getsize(glb) // 1024, 'kB')
     # Turntable stills for checking
     if '--shots' in sys.argv:
         cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam
         sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sun.data.energy = 3.2; sun.data.angle = .2; sun.rotation_euler = (.8, .1, .6); sc.collection.objects.link(sun)
         world.use_nodes = True; world.node_tree.nodes['Background'].inputs[0].default_value = (.6, .75, 1, 1); world.node_tree.nodes['Background'].inputs[1].default_value = .8
         sc.cycles.samples = 12; sc.render.resolution_x, sc.render.resolution_y = 420, 700; sc.view_settings.view_transform = 'Standard'
-        for tr in rig.animation_data.nla_tracks: tr.mute = tr.name != 'walk'
-        for i, (loc, at, lens, fr) in enumerate((((1.0, -2.6, 1.25), (0, 0, .98), 42, 0), ((-2.7, -.2, 1.1), (0, 0, .98), 42, 7), ((.35, -1.0, 1.72), (0, 0, 1.68), 58, 0))):
+        for tr in rig.animation_data.nla_tracks: tr.mute = tr.name != ('walk' if DEZ else 'wave' if '--wave' in sys.argv else 'idle')
+        low = .33 if VERN else 0
+        for i, (loc, at, lens, fr) in enumerate((((1.0, -2.6, 1.25), (0, 0, .98 - low), 42, 0), ((-2.7, -.2, 1.1), (0, 0, .98 - low), 42, 7), ((.35, -1.0, 1.72 - low), (0, 0, 1.68 - low), 58, 0))):
             sc.frame_set(fr); cam.location = loc; cam.data.lens = lens; cam.rotation_euler = (Vector(at) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
-            sc.render.filepath = os.path.join(src, f'dez{i}.png'); bpy.ops.render.render(write_still=True)
+            sc.render.filepath = os.path.join(src, f'{WHO}{i}.png'); bpy.ops.render.render(write_still=True)
 
 
 main()
