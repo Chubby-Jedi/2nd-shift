@@ -37,6 +37,14 @@ Then open the address Vite prints, usually http://localhost:5173.
 
 Press B at home. The roof comes off and a grid appears: thick lines are tiles (1.2 m), thin lines are half tiles, which is what things snap to. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the bar says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants.
 
+### Where you put it matters
+
+Pilar sells three things that only help from the right spot. While you arrange, the floor shows what each one reaches and the bar says what you'd get.
+
+- **Water barrel:** pots within 1.5 m stay wet twice as long. You can fill the can there too.
+- **Fan:** blows in a straight lane, 4.2 m long. Plants in it grow 35% faster and dry out 40% faster. Furniture and walls stop the breeze; lights and pots don't.
+- **Supply shelf:** flush against the workbench, it adds one bag to every fill.
+
 ## Where things are
 
 | Path | Holds |
@@ -44,6 +52,7 @@ Press B at home. The roof comes off and a grid appears: thick lines are tiles (1
 | `src/config.js` | Every price, timer, strain and upgrade |
 | `src/core/state.js` | The rules, with no graphics code, so they can be tested alone |
 | `src/core/grid.js` | The building grid's rules: floor plans, footprints, overlaps, keeping paths clear |
+| `src/core/layout.js` | What barrels, fans and shelves do for the things around them |
 | `src/world/properties.json` | Every property's size, shape, fixed parts and starting furniture. Only the apartment is built so far |
 | `src/world/items.json` | Every placeable thing and its real size |
 | `src/core/save.js` | Saving, and repairing damaged saves |
@@ -77,7 +86,7 @@ The build also writes `blender/out/city.blend`, with every object separate and n
 npm test
 ```
 
-These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:lights` looks at every streetlight and checks for broken pixels. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
+These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Publishing
 

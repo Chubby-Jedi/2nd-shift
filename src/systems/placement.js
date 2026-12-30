@@ -85,7 +85,7 @@ export class Placement {
     // The rules walk the whole floor, so only ask again when something changed
     const you = this.point ? null : this.player;
     const key = [a.slot, a.x, a.z, a.rot, you && Math.round(you.x * 10), you && Math.round(you.z * 10)].join();
-    if (key !== a.key) { a.key = key; a.why = a.slot ? '' : this.problem(a, you); a.ok = !a.why; }
+    if (key !== a.key) { a.key = key; a.why = a.slot ? '' : this.problem(a, you); a.ok = !a.why; a.tip = a.ok ? this.state.advice(a) : '' }
 
     const g = this.ghost(a.type);
     g.position.set(a.x, plan.floor + (a.slot ? 0.085 : 0.01), a.z);

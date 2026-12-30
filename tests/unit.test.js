@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameState, newData, formatClock, toWorld, toLocal } from '../src/core/state.js';
 import { sanitize, pack } from '../src/core/save.js';
-import { Plan, PROPERTIES, planOf, problem, nearest, snap, centre, squares, reachable, FURNITURE, OUTSIDE } from '../src/core/grid.js';
+import { Plan, PROPERTIES, planOf, problem, nearest, snap, centre, squares, reachable, OUTSIDE } from '../src/core/grid.js';
 import { Filler } from '../src/systems/filler.js';
 import { Colliders } from '../src/world/collision.js';
-import { STRAINS, PLANT, CANS, DEMAND, STAGES } from '../src/config.js';
+import { breeze, boosts, shelfAtBench } from '../src/core/layout.js';
+import { STRAINS, PLANT, CANS, DEMAND, STAGES, GEAR } from '../src/config.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -196,7 +197,7 @@ test('a version 2 save keeps every light, pot and plant when it moves onto the g
     const now = gear(d);
     const has = (t) => now.filter((p) => p.type === t).length;
     assert.deepEqual([has('light') + d.lights, has('pot') + d.pots, now.filter((p) => p.plant).length + d.seeds.porch], [lights, pots, plants]);
-    assert.equal(d.properties.apartment.placed.length - now.length + Object.values(d.stored).reduce((a, b) => a + b), FURNITURE.length);
+    assert.equal(d.properties.apartment.placed.length - now.length + Object.values(d.stored).reduce((a, b) => a + b), planOf('apartment').def.start.length);
     const g = new GameState(d);
     for (const item of g.onGrid()) assert.equal(problem(g.plan, g.onGrid().filter((o) => o.col !== item.col || o.row !== item.row || o.type !== item.type), item), '');
     const again = sanitize(clone(pack(d)));
@@ -270,6 +271,109 @@ test('L-shaped, notched and divided floor plans work', () => {
     assert.ok(open > 100);
     assert.ok(plan.landing.length >= 6, `${def.name} has no way in`);
   }
+});
+
+/** A bare apartment with one planted light, running across the room. */
+function bare(...gear) {
+  const g = new GameState(newData(), () => 0.5);
+  g.placed = [];
+  g.changed('layout');
+  const put = (type, col, row, rot = 0) => { const at = centre(g.plan, { type, col, row, rot }); g.addStock(type, 1); return g.place(type, at.x, at.z, rot).item; };
+  const light = put('light', 6, 5);
+  for (const s of g.freeSlots(light).slice(0, 2)) g.place('pot', s.x, s.z);
+  for (const p of g.pots) { g.plant(p.id, 'porch'); g.water(p.id); }
+  gear.forEach((a) => put(...a));
+  return { g, put, light, pots: g.pots };
+}
+
+test('a fan speeds up plants in front of it, and only those', () => {
+  const plain = bare();
+  const front = bare(['fan', 3, 5, 1]); // to the left, blowing right, along the light
+  const behind = bare(['fan', 3, 5, 3]); // same spot, wrong way round
+  for (const x of [plain, front, behind]) x.g.tick(10);
+  const grown = (x) => x.pots.map((p) => Math.round(p.plant.grown * 100) / 100);
+  assert.deepEqual([grown(plain), grown(front), grown(behind)], [[10, 10], [13.5, 13.5], [10, 10]]);
+  const water = (x) => x.pots[0].plant.water;
+  assert.ok(Math.abs((1 - water(front)) / (1 - water(plain)) - GEAR.fan.dry) < 1e-9);
+  assert.equal(water(behind), water(plain));
+  assert.equal(front.g.plantInfo(front.pots[0]).left, Math.ceil((90 - 13.5) / 1.35), 'the countdown should match');
+});
+
+test('furniture and walls stop the breeze; lights and pots do not', () => {
+  const { g, put, pots } = bare();
+  const fan = put('fan', 2, 5, 1);
+  const far = () => breeze(g.plan, g.placed, fan);
+  assert.equal(far(), GEAR.fan.reach, 'a light in the lane is fine');
+  const box = put('boxes', 4, 5);
+  assert.ok(far() < 1.5);
+  assert.deepEqual(boosts(g.plan, g.placed, pots[0]), { barrel: false, fan: false });
+  g.stow(box.id);
+  put('couch', 4, 8); // beside the lane
+  assert.equal(far(), GEAR.fan.reach);
+  const wall = put('fan', 14, 1, 1);
+  assert.ok(breeze(g.plan, g.placed, wall) < 1.1);
+  for (const rot of [0, 1, 2, 3]) { // the same in every direction
+    const f = { type: 'fan', x: -22.9, z: -11.8, rot };
+    const [dx, dz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][rot];
+    const at = (n) => boosts(g.plan, [f], { x: f.x + dx * n, z: f.z + dz * n }).fan;
+    assert.deepEqual([at(2), at(-2)], [true, false], `rot ${rot}`);
+  }
+});
+
+test('a barrel keeps nearby pots wet twice as long, and two do not stack', () => {
+  const plain = bare();
+  const near = bare(['barrel', 7, 7]);
+  const two = bare(['barrel', 7, 7], ['barrel', 6, 7]);
+  const away = bare(['barrel', 13, 11]);
+  for (const x of [plain, near, two, away]) x.g.tick(20);
+  const used = (x) => Math.round((1 - x.pots[0].plant.water) * 1000) / 1000;
+  assert.deepEqual([used(plain), used(near), used(two), used(away)], [0.4, 0.2, 0.2, 0.4]);
+});
+
+test('barrel and fan together: one drink takes a Porch Light all the way', () => {
+  const both = bare(['fan', 3, 5, 1], ['barrel', 7, 7]);
+  const fan = bare(['fan', 3, 5, 1]);
+  for (const x of [both, fan]) x.g.tick(200);
+  assert.deepEqual([both.g.plantInfo(both.pots[0]).mature, both.pots[0].plant.dried], [true, false]);
+  assert.equal(fan.g.plantInfo(fan.pots[0]).mature, false);
+});
+
+test('the shelf adds a bag per fill only when it touches the workbench', () => {
+  const { g, put } = bare();
+  put('bench', 14, 3);
+  const shelf = put('shelf', 12, 1);
+  assert.equal(g.perFill, 1, 'corner to corner is not touching');
+  const at = centre(g.plan, { type: 'shelf', col: 14, row: 1, rot: 0 });
+  g.move(shelf.id, at.x, at.z, 0);
+  assert.equal(g.perFill, 1, 'a gap');
+  const flush = centre(g.plan, { type: 'shelf', col: 14, row: 2, rot: 0 });
+  g.move(shelf.id, flush.x, flush.z, 0);
+  assert.equal(shelfAtBench(g.plan, g.placed), true);
+  g.data.buds.porch = 5; g.data.baggies = 9;
+  assert.equal(g.pack('porch', 'crisp').count, 2);
+});
+
+test('gear: buying, limits, saving and advice', () => {
+  const { g, light } = bare();
+  g.data.money = 1000;
+  assert.ok(g.buy('gear:barrel', 2).ok);
+  assert.equal(g.buy('gear:barrel').ok, false, 'two is the limit');
+  assert.ok(g.buy('gear:fan').ok && g.buy('gear:shelf').ok);
+  assert.equal(g.data.money, 1000 - 90 - 70 - 60);
+  const say = (type, col, row, rot = 0) => g.advice({ type, rot, ...centre(g.plan, { type, col, row, rot }) });
+  assert.equal(say('barrel', 7, 7), 'Reaches 3 of 3 plant spots');
+  assert.match(say('barrel', 13, 11), /Too far/);
+  assert.equal(say('fan', 3, 5, 1), 'Breeze reaches 3 of 3 plant spots');
+  assert.match(say('fan', 3, 5, 3), /No plant spots|in its face/);
+  const at = centre(g.plan, { type: 'fan', col: 3, row: 5, rot: 1 });
+  g.place('fan', at.x, at.z, 1);
+  assert.equal(say('boxes', 4, 5), 'Blocks the breeze to 3 plant spots');
+  assert.equal(g.advice({ type: 'light', id: light.id, x: light.x, z: light.z, rot: light.rot }), 'Breeze on 3 of 3');
+  const back = new GameState(sanitize(clone(pack(g.data))));
+  assert.deepEqual([back.stock('barrel'), back.stock('fan'), back.placed.filter((p) => p.type === 'fan').length, back.stock('shelf')], [2, 0, 1, 1]);
+  // Hand-edited saves don't get a warehouse
+  const rich = sanitize({ ...clone(pack(g.data)), stored: { barrel: 99, fan: 99 } });
+  assert.deepEqual([rich.stored.barrel, rich.stored.fan], [2, 1]);
 });
 
 test('sleeping lands on the next 4 PM', () => {

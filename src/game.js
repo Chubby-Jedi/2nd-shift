@@ -22,7 +22,8 @@ import { Conversations } from './systems/conversations.js';
 import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
 import { el } from './ui/dom.js';
-import { STRAINS } from './config.js';
+import { STRAINS, GEAR } from './config.js';
+import { Zones } from './world/zones.js';
 import { resolve, SHADOWS } from './render/quality.js';
 import { loadSurfaces, wear } from './render/surfaces.js';
 import { Pipeline } from './render/pipeline.js';
@@ -63,6 +64,7 @@ export class Game {
     this.fade = el('div.fade');
     ui.append(this.fade);
     this.hud = new Hud(ui);
+    this.zones = new Zones(this.scene, this.state);
     this.builder = new Builder(this, canvas);
     this.bar = new BuildBar(ui, this);
     this.panels = new Panels(ui, this);
@@ -144,8 +146,8 @@ export class Game {
     for (const item of this.state.placed) {
       const { name, height, use } = ITEMS[item.type];
       if (!['light', 'pot'].includes(item.type)) {
-        const does = { bench: ['Pack buds', () => this.openPanel(() => this.panels.pack())], bed: ['Sleep', () => this.openPanel(() => this.talks.bed())] }[item.type];
-        it.add({ itemId: item.id, id: item.type, pos: new THREE.Vector3(item.x, height, item.z), cone: use ? 0.82 : 0.95, reach: use ? 3.2 : 2.6, label: () => does?.[0] ?? '', altLabel: () => `Move ${name.toLowerCase()}`, act: does?.[1] });
+        const does = { barrel: [() => `Fill the can (${this.state.data.can.charges}/${this.state.can.charges})`, () => this.fillCan(new THREE.Vector3(item.x, 0.95, item.z))], bench: ['Pack buds', () => this.openPanel(() => this.panels.pack())], bed: ['Sleep', () => this.openPanel(() => this.talks.bed())] }[item.type];
+        it.add({ itemId: item.id, id: GEAR[item.type] ? `item:${item.id}` : item.type, pos: new THREE.Vector3(item.x, height, item.z), cone: use ? 0.82 : 0.95, reach: use ? 3.2 : 2.6, label: () => (typeof does?.[0] === 'function' ? does[0]() : does?.[0] ?? ''), altLabel: () => `Move ${name.toLowerCase()}`, act: does?.[1] });
         continue;
       }
       if (item.type === 'light') {
@@ -299,10 +301,11 @@ export class Game {
   buy(item, count) {
     const r = this.state.buy(item.id, count);
     if (!r.ok) { this.refuse(r); return; }
-    const big = ['can', 'packing', 'light'].includes(item.id);
+    const gear = item.id.startsWith('gear:');
+    const big = gear || ['can', 'packing', 'light'].includes(item.id);
     this.sound.play(big ? 'upgrade' : 'cash');
     this.hud.toast(`Bought ${count > 1 ? `${count} × ` : ''}${r.name}`, 'gain');
-    this.panels.shop(big ? 'Delivered before you get home. Do not ask how.' : 'Pleasure. Allegedly.');
+    this.panels.shop(gear ? 'It works better in some spots than others. Like most of us.' : big ? 'Delivered before you get home. Do not ask how.' : 'Pleasure. Allegedly.');
   }
 
   startPlacing(type, id = null) {
@@ -357,9 +360,9 @@ export class Game {
     this.closePanel();
   }
 
-  fillCan() {
+  fillCan(from = this.targets.sink) {
     if (this.state.data.can.charges >= this.state.can.charges) { this.hud.toast('The can is already full.'); return; }
-    this.actions.fill(this.targets.sink, this.state.data.can.level, () => { this.state.fillCan(); this.sound.play('collect'); });
+    this.actions.fill(from, this.state.data.can.level, () => { this.state.fillCan(); this.sound.play('collect'); });
   }
 
   sell(id, cart) {
@@ -461,6 +464,7 @@ export class Game {
     this.sky.update(minutes, this.camera.position, dt, this.weather);
     if (this.mode !== 'pause') for (const n of Object.values(this.npcs)) n.update(dt, this.mode === 'play' ? this.player : { x: 99, z: 99 });
     if (this.mode === 'play') this.actions.update(dt);
+    this.zones.update(this.mode === 'pause' ? 0 : dt, this.placement.active, this.builder.on);
     this.city.apartment.door.update(dt);
     this.greenhouse.update(this.mode === 'pause' ? 0 : dt, this.placement.active?.id ?? null, this.actions.current?.shake ?? null);
     const near = Math.min(9, ...this.state.lights.map((l) => Math.hypot(this.player.x - l.x, this.player.z - l.z)));

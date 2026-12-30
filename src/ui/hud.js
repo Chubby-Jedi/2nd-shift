@@ -1,6 +1,7 @@
 import { el } from './dom.js';
 import { formatClock } from '../core/state.js';
 import { ITEMS } from '../core/grid.js';
+import { GEAR } from '../config.js';
 
 export class Hud {
   constructor(root) {
@@ -18,8 +19,9 @@ export class Hud {
     this.pName = el('b');
     this.pStage = el('span');
     this.pStatus = el('p');
+    this.pHelp = el('p.help');
     this.pBars = el('div.bars', {}, el('span', {}, 'Growth'), el('div.meter', {}, this.growBar), el('span', {}, 'Water'), el('div.meter.water', {}, this.waterBar));
-    this.plant = el('div.plant', {}, el('div.row', {}, this.pName, this.pStage), this.pBars, this.pStatus);
+    this.plant = el('div.plant', {}, el('div.row', {}, this.pName, this.pStage), this.pBars, this.pStatus, this.pHelp);
     this.prompt = el('div.prompt', {}, el('div.keys', {}, this.promptKey, this.alt), this.plant);
     this.carry = el('div.carry');
     this.cross = el('div.cross');
@@ -75,6 +77,9 @@ export class Hud {
     this.set(this.pName, plant.empty ? 'Empty pot' : plant.name);
     this.set(this.pStage, plant.empty ? '' : plant.mature ? 'Mature' : `${plant.stageName}, ${plant.left}s left`);
     this.set(this.pStatus, plant.status + (!plant.empty && plant.mature && plant.perfect ? ' Never ran dry: bonus bud.' : ''));
+    const h = !plant.empty && !plant.mature && plant.help;
+    this.set(this.pHelp, h ? [h.barrel && `Barrel: stays wet ${GEAR.barrel.wet}× as long.`, h.fan && `Breeze: grows ${Math.round((GEAR.fan.grow - 1) * 100)}% faster, dries quicker.`].filter(Boolean).join(' ') : '');
+    this.pHelp.hidden = !this.pHelp.textContent;
     this.plant.dataset.need = plant.need ?? '';
     this.pBars.hidden = plant.empty;
     this.growBar.style.width = `${(plant.progress ?? 0) * 100}%`;
@@ -85,12 +90,12 @@ export class Hud {
   setCarry(a) {
     this.carry.classList.toggle('on', !!a);
     if (!a) { this.carryKey = ''; return; }
-    const key = `${a.why}${a.type}${a.id}`;
+    const key = `${a.why}${a.type}${a.id}${a.tip}`;
     const { name, keep } = ITEMS[a.type];
     if (key === this.carryKey) return;
     this.carryKey = key;
     this.carry.replaceChildren(...[
-      el('b', { className: a.ok ? '' : 'bad' }, a.why || `${name} fits here`),
+      el('b', { className: a.ok ? '' : 'bad' }, a.why || a.tip || `${name} fits here`),
       el('span', {}, el('kbd', {}, 'E'), 'Put down'), a.type !== 'pot' && el('span', {}, el('kbd', {}, 'R'), 'Turn'),
       !(a.id && keep) && el('span', {}, el('kbd', {}, 'Q'), a.id ? 'Put away' : 'Cancel'), a.id && el('span', {}, el('kbd', {}, 'F'), 'Leave it'),
     ].filter(Boolean));

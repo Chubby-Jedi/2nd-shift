@@ -1,7 +1,7 @@
 // Modal panels. One at a time; the game asks `panels.open` whether the mouse belongs to the UI.
 import { resolve, SHADOWS } from '../render/quality.js';
 import { el } from './dom.js';
-import { STRAINS, STRAIN_IDS, NIGHT, CRISP_BONUS, DEMAND, CUSTOMERS } from '../config.js';
+import { STRAINS, STRAIN_IDS, NIGHT, CRISP_BONUS, DEMAND, CUSTOMERS, GEAR } from '../config.js';
 import { ITEMS, FURNITURE } from '../core/grid.js';
 import { GRADES, formatClock } from '../core/state.js';
 import { Filler } from '../systems/filler.js';
@@ -108,8 +108,8 @@ export class Panels {
         cell(`bud:${strain}`, d.buds[strain], 'buds'), el('i.plus', {}, '+'), cell('baggies', d.baggies, 'baggies'), el('i.plus', {}, '='),
         cell(`bag:${strain}:crisp`, d.bags[strain].crisp, 'crisp'), cell(`bag:${strain}:plain`, d.bags[strain].plain, 'plain'));
       tabs.replaceChildren(...STRAIN_IDS.map((s) => el('button.tab', { onclick: () => { if (!f.pouring) this.pack(s); }, disabled: !d.buds[s] && s !== strain, ariaPressed: String(s === strain) }, STRAINS[s].name, el('em', {}, String(d.buds[s])))));
-      const n = Math.min(state.packing.perFill, d.buds[strain], d.baggies);
-      per.textContent = `${state.packing.name}: ${state.packing.perFill} bag${state.packing.perFill > 1 ? 's' : ''} per fill`;
+      const n = Math.min(state.perFill, d.buds[strain], d.baggies);
+      per.textContent = `${state.packing.name}: ${state.perFill} bag${state.perFill > 1 ? 's' : ''} per fill${state.shelfHelps ? ', 1 thanks to the shelf' : ''}`;
       button.firstChild.textContent = can() ? `Hold to fill ${n > 1 ? `${n} bags` : 'a bag'}` : d.baggies ? 'No buds to pack' : 'Out of baggies';
       button.disabled = !can();
       band.style.cssText = `bottom:${(f.center - f.zone) * 100}%;height:${f.zone * 200}%`;
@@ -212,7 +212,7 @@ export class Panels {
           slot('pot', d.pots, 'Pot', `${state.pots.length} in use`, place('pot', d.pots)),
           slot(`can:${d.can.level}`, `${d.can.charges}/${state.can.charges}`, state.can.name, 'Refill at the kitchen sink'),
           slot('baggies', d.baggies, 'Empty baggies', 'One per bud')),
-        group('Furniture in storage', FURNITURE.filter((t) => state.stock(t)).map((t) => slot(t, state.stock(t), ITEMS[t].name, '', place(t, 1)))),
+        group('Furniture in storage', FURNITURE.filter((t) => state.stock(t)).map((t) => slot(t, state.stock(t), ITEMS[t].name, GEAR[t]?.blurb, place(t, state.stock(t))))),
         group('Seeds', STRAIN_IDS.filter((s) => d.seeds[s]).map((s) => slot(`seed:${s}`, d.seeds[s], STRAINS[s].name, `${STRAINS[s].seconds}s to grow`))),
         group('Buds', STRAIN_IDS.filter((s) => d.buds[s]).map((s) => slot(`bud:${s}`, d.buds[s], STRAINS[s].name, 'Pack at the workbench'))),
         group('Ready to sell', STRAIN_IDS.flatMap((s) => GRADES.filter((k) => d.bags[s][k]).map((k) => slot(`bag:${s}:${k}`, d.bags[s][k], STRAINS[s].name, `${GRADE[k]}, $${state.priceOf(s, k)} each`))))),

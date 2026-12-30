@@ -13,6 +13,7 @@
     "test:e2e": "node tests/e2e.mjs",
     "test:lights": "node tests/lights.mjs",
     "test:build": "node tests/build.mjs",
+    "test:layout": "node tests/layout.mjs",
     "test:upgrades": "node tests/upgrades.mjs",
     "build:city": "sh blender/build.sh",
     "build:people": "sh blender/people.sh"

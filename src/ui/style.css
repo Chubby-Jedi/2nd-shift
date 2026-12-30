@@ -207,3 +207,5 @@ input[type='range'] { width: 100%; accent-color: var(--brick); }
 .stock-item b { font: 400 1.1rem/1 Bungee, sans-serif; color: var(--teal); }
 .build-keys { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .95rem; }
 .build-keys span { display: flex; align-items: center; gap: .4rem; }
+
+.plant .help { color: #9fe8d6; font-size: .95rem; }

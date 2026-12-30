@@ -49,6 +49,12 @@ export const PACKING = [
   { name: 'Foot Sealer', perFill: 2, zone: 0.085, cost: 90, blurb: 'Two bags per fill, bigger sweet spot.' },
   { name: 'Bag-O-Matic', perFill: 4, zone: 0.105, cost: 240, blurb: 'Four bags per fill. Rattles the neighbors.' },
 ];
+// Gear that only helps from the right spot. The rules are in core/layout.js. Distances in metres.
+export const GEAR = {
+  barrel: { price: 45, max: 2, reach: 1.5, wet: 2, blurb: 'Pots close by stay wet twice as long. Refill your can from it, too.' },
+  fan: { price: 70, max: 2, reach: 4.2, width: 1.6, grow: 1.35, dry: 1.4, blurb: 'Plants in the breeze grow 35% faster but dry out quicker. Point it, and keep furniture out of the way.' },
+  shelf: { price: 60, max: 1, bags: 1, blurb: 'Stand it against the workbench: one more bag in every fill.' },
+};
 export const CRISP_BONUS = 1.25; // well-filled bags sell for this much more
 
 export const CUSTOMERS = {

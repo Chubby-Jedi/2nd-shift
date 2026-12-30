@@ -82,6 +82,13 @@ export function furnitureShapes(parts) {
       }
       g.add(o);
     }
+    if (type === 'fan') {
+      const blades = new THREE.Group();
+      blades.name = 'blades';
+      blades.position.y = 0.52;
+      for (const m of parts.fanblades) blades.add(m.clone());
+      g.add(blades);
+    }
     return g;
   }]));
 }

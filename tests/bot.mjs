@@ -70,10 +70,10 @@ async function walk(...points) {
   }
 }
 /** Shuffle to an exact spot with short taps of the key, for work that depends on where you stand. */
-async function creep(x, z) {
+async function creep(x, z, near = 0.4) {
   for (let i = 0; i < 20; i++) {
     await G(() => new Promise((r) => { setTimeout(r, 350); })); // come to a stop first
-    if (await G(([tx, tz]) => Math.hypot(tx - window.__game.player.x, tz - window.__game.player.z) < 0.4, [x, z])) return;
+    if (await G(([tx, tz, n]) => Math.hypot(tx - window.__game.player.x, tz - window.__game.player.z) < n, [x, z, near])) return;
     await face(x, z);
     await kb.down('KeyW');
     await G(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }));

@@ -1,9 +1,12 @@
 // Game rules. No rendering and no DOM, so the whole economy can be unit tested.
 import {
   START, MINUTES_PER_SECOND, SHIFT_START, NIGHT, STRAINS, STRAIN_IDS, PLANT, STAGES, LIGHT, POT,
-  BAGGIES, CANS, PACKING, CRISP_BONUS, CUSTOMERS, DEMAND,
+  BAGGIES, CANS, PACKING, CRISP_BONUS, CUSTOMERS, DEMAND, GEAR,
 } from '../config.js';
 import { ITEMS, FURNITURE, isItem, planOf, snap, centre } from './grid.js';
+import { toWorld, toLocal, boosts, growSpeed, drySpeed, shelfAtBench, advice, tally } from './layout.js';
+
+export { toWorld, toLocal };
 
 const DAY = 1440;
 export const GRADES = ['crisp', 'plain'];
@@ -40,20 +43,6 @@ export function newData() {
   };
 }
 
-/** Offset a point by a local x/z on something turned `rot` quarter turns (matches three.js rotation.y). */
-export function toWorld(item, lx, lz) {
-  const c = [1, 0, -1, 0][item.rot & 3];
-  const s = [0, 1, 0, -1][item.rot & 3];
-  return { x: item.x + lx * c + lz * s, z: item.z - lx * s + lz * c };
-}
-export function toLocal(item, x, z) {
-  const c = [1, 0, -1, 0][item.rot & 3];
-  const s = [0, 1, 0, -1][item.rot & 3];
-  const dx = x - item.x;
-  const dz = z - item.z;
-  return { x: dx * c - dz * s, z: dx * s + dz * c };
-}
-
 export class GameState extends EventTarget {
   constructor(data = newData(), rng = Math.random) {
     super();
@@ -84,6 +73,8 @@ export class GameState extends EventTarget {
   }
   get can() { return CANS[this.data.can.level]; }
   get packing() { return PACKING[this.data.packing]; }
+  get shelfHelps() { return shelfAtBench(this.plan, this.placed); }
+  get perFill() { return this.packing.perFill + (this.shelfHelps ? GEAR.shelf.bags : 0); }
   get budTotal() { return sum(this.data.buds); }
   get seedTotal() { return sum(this.data.seeds); }
   get bagTotal() { return Object.values(this.data.bags).reduce((n, b) => n + b.crisp + b.plain, 0); }
@@ -92,6 +83,16 @@ export class GameState extends EventTarget {
   get isNight() {
     const m = this.data.clock.minutes;
     return m >= NIGHT.from || m < NIGHT.to;
+  }
+
+  owned(type) { return this.stock(type) + this.everything.filter((p) => p.type === type).length; }
+
+  /** What putting something down here would do for you, in one line. */
+  advice({ type, id = null, x, z, rot }) {
+    const old = id && this.item(id);
+    const item = { ...old, type, x, z, rot };
+    const riders = old && type === 'light' ? this.potsUnder(old) : [];
+    return advice(this.plan, [...this.placed.filter((p) => p !== old && !riders.includes(p)), item], item, tally(this.plan, this.placed));
   }
 
   /** The grow light a pot is standing under, if any. */
@@ -117,18 +118,19 @@ export class GameState extends EventTarget {
     const p = pot.plant;
     if (!p) return { empty: true, lit, need: lit ? null : 'light', status: lit ? 'Empty. Ready for a seed.' : 'Not under a grow light.' };
     const def = STRAINS[p.strain];
+    const help = boosts(this.plan, this.placed, pot);
     const progress = Math.min(1, p.grown / def.seconds);
     const mature = progress >= 1;
     let stage = 0;
     while (stage < STAGES.length - 1 && progress >= STAGES[stage + 1].at) stage++;
     const need = mature ? 'harvest' : !lit ? 'light' : p.water <= PLANT.thirstyAt ? 'water' : null;
-    const left = Math.ceil(def.seconds - p.grown);
+    const left = Math.ceil((def.seconds - p.grown) / growSpeed(help));
     const status = {
       harvest: 'Ready to harvest.',
       light: 'Needs light. Move it under a grow light.',
       water: p.water > 0 ? 'Getting thirsty.' : p.watered ? 'Bone dry. Growth has stopped.' : 'Needs its first drink to start growing.',
     }[need] ?? 'Happy. Leave it alone.';
-    return { empty: false, name: def.name, strain: p.strain, progress, mature, stage, stageName: STAGES[stage].name, water: p.water, lit, need, left, status, perfect: !p.dried };
+    return { empty: false, name: def.name, strain: p.strain, progress, mature, stage, stageName: STAGES[stage].name, water: p.water, lit, need, left, status, help, perfect: !p.dried };
   }
 
   // ---- Time ----
@@ -138,15 +140,17 @@ export class GameState extends EventTarget {
     while (clock.minutes >= DAY) { clock.minutes -= DAY; clock.day++; }
 
     let ripe = 0;
-    for (const { placed } of Object.values(this.data.properties)) for (const pot of placed) {
+    for (const [home, { placed }] of Object.entries(this.data.properties)) for (const pot of placed) {
       const p = pot.plant;
       if (!p) continue;
       const total = STRAINS[p.strain].seconds;
       if (p.grown >= total) continue;
       // Works for any dt: it can only grow for as long as the water lasts.
-      const wet = Math.min(dt, p.water * PLANT.waterSeconds);
-      if (this.lightFor(pot, placed)) p.grown = Math.min(total, p.grown + wet);
-      p.water = Math.max(0, p.water - dt / PLANT.waterSeconds);
+      const help = boosts(planOf(home), placed, pot);
+      const drain = drySpeed(help) / PLANT.waterSeconds;
+      const wet = Math.min(dt, p.water / drain);
+      if (this.lightFor(pot, placed)) p.grown = Math.min(total, p.grown + wet * growSpeed(help));
+      p.water = Math.max(0, p.water - dt * drain);
       if (p.grown >= total) ripe++;
       else if (p.water === 0 && p.watered) p.dried = true;
     }
@@ -184,6 +188,7 @@ export class GameState extends EventTarget {
       { id: 'baggies', icon: 'baggies', group: 'Packaging', name: `${BAGGIES.count} empty baggies`, note: 'One bud each.', price: BAGGIES.price, owned: d.baggies, many: 3 },
       nextPack ? { id: 'packing', icon: 'packing', group: 'Packaging', name: nextPack.name, note: `${nextPack.blurb} Delivered to your bench.`, price: nextPack.cost, left: 1 }
         : { id: 'packing', icon: 'packing', group: 'Packaging', name: this.packing.name, note: this.packing.blurb, price: 0, left: 0 },
+      ...Object.entries(GEAR).map(([t, g]) => ({ id: `gear:${t}`, icon: t, group: 'Where you put it matters', name: ITEMS[t].name, note: g.blurb, price: g.price, owned: this.owned(t), left: g.max - this.owned(t) })),
     ];
   }
 
@@ -202,6 +207,7 @@ export class GameState extends EventTarget {
     if (kind === 'baggies') d.baggies += count * BAGGIES.count;
     if (kind === 'can') { d.can.level++; d.can.charges = this.can.charges; }
     if (kind === 'packing') d.packing++;
+    if (kind === 'gear') this.addStock(strain, count);
     this.changed();
     return ok({ cost, name: item.name });
   }
@@ -321,7 +327,7 @@ export class GameState extends EventTarget {
   pack(strain, grade) {
     const d = this.data;
     if (!GRADES.includes(grade) || !STRAINS[strain]) return no('Bad bag.');
-    const count = Math.min(this.packing.perFill, d.buds[strain], d.baggies);
+    const count = Math.min(this.perFill, d.buds[strain], d.baggies);
     if (count < 1) return no(d.baggies < 1 ? 'Out of baggies.' : 'No buds to pack.');
     d.buds[strain] -= count;
     d.baggies -= count;
@@ -436,10 +442,12 @@ export class GameState extends EventTarget {
     if (this.budTotal) return go('You need baggies. Pilar sells them at Mostly Open.', 'pilar');
     if (empty) return go('Buy seeds from Pilar at Mostly Open.', 'pilar');
     if (d.lights) return go('Press Tab and place your grow light in the apartment.', 'room');
+    const gear = Object.keys(GEAR).find((t) => this.stock(t));
+    if (gear) return go(`Press B and find a good spot for your ${ITEMS[gear].name.toLowerCase()}.`, gear === 'shelf' ? 'bench' : 'room');
     const growing = pots.filter(({ info }) => !info.empty);
     if (growing.length) {
       const soon = Math.min(...growing.map(({ info }) => info.left));
-      const want = this.catalog().find((i) => ['pot', 'light', 'can', 'packing'].includes(i.id) && i.left > 0 && d.money >= i.price);
+      const want = this.catalog().find((i) => (['pot', 'light', 'can', 'packing'].includes(i.id) || i.id.startsWith('gear:')) && i.left > 0 && d.money >= i.price);
       if (want && soon > 25) return go(`Growing. ${soon}s to go. You can afford a ${want.name} at Mostly Open.`, 'pilar');
       return go(`Growing nicely. ${soon}s until the next harvest. Keep them watered.`, 'room');
     }

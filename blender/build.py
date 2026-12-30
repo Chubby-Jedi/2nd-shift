@@ -49,6 +49,7 @@ for b in L['buildings']:
         buildings.building(b)
         if b.get('escape'): buildings.fire_escape(b['escape'], b['z1'], b['floors'])
 interiors.apartment()
+interiors.gear()
 interiors.store()
 with obj('Skyline', 'sky', cast=False, cut=6):
     i = 0
@@ -175,6 +176,7 @@ WALLS = {'concrete': '#fff0d8 #fff4e2 ' + STONE, 'gravel': '#6f6a68', 'wood': WO
 TABLES = {
     'Apartment furniture': {'wood': WOOD, 'ceramic': '#fbf0dc #e9ecee #f3ead8 #eadabc', 'satin': '#62ada8 #478f8c #6dbab4 #2e4d4e', 'chrome': '#aab3b9 #f2c14b #e8b04a #b9835a #dfe7ea',
                             'fabric': '#bd5360 #d8707d #c95f3c #e8a23f #f6d28a #4f73bb #6f91d0 #e2a13c #f2b632 #35607a #fff8ea', 'sheer': '#3f8f8d'},
+    'Fan blades': {'chrome': '*'},
     'Apartment shell': {'plaster': '#f1e0bf #fff6e2 #fffaf0 #fff4e2', 'brick': '#c9614c', 'chrome': '#b9835a'},
     'Floorboards': {'woodZ': '*'}, 'part_door': {'chrome': '#f2c14b', 'satin': '*'}, 'part_pigeon': {},
     'Mostly Open shell': {'plaster': '#3a8683 #f3e8cf', 'concrete': '#fff4e2 #bdb5a6 #8d8578', 'fabric': '#ea7434', 'metal': STEEL, 'chrome': '#f2b632'},

@@ -20,12 +20,12 @@ export class BuildBar {
     const a = placement.active;
     const over = builder.hover && state.item(builder.hover);
     const stock = ['light', 'pot', ...FURNITURE].filter((t) => state.stock(t) > 0).map((t) => [t, state.stock(t)]);
-    const key = JSON.stringify([state.data.home, a && [a.type, a.id, a.why], over?.id, stock]);
+    const key = JSON.stringify([state.data.home, a && [a.type, a.id, a.why, a.tip], over?.id, stock]);
     if (key === this.key) return;
     this.key = key;
     const { def } = state.plan;
     this.title.textContent = a ? ITEMS[a.type].name : over ? ITEMS[over.type].name : def.name;
-    this.say.textContent = a ? a.why || 'Fits here' : over ? 'Click to pick it up' : `${def.size[0]} by ${def.size[1]} tiles. Click something to move it.`;
+    this.say.textContent = a ? a.why || (a.tip ? `Fits here. ${a.tip}.` : 'Fits here') : over ? 'Click to pick it up' : `${def.size[0]} by ${def.size[1]} tiles. Click something to move it.`;
     this.say.className = a ? (a.why ? 'bad' : 'good') : '';
     this.stock.replaceChildren(...(stock.length ? stock.map(([t, n]) => el('button.stock-item', { onclick: () => this.game.startPlacing(t), ariaPressed: String(a?.type === t && !a.id), ariaLabel: `Place ${ITEMS[t].name}` },
       el('img.icon', { src: icons[t], alt: '' }), el('b', {}, String(n)), el('span', {}, ITEMS[t].name))) : [el('p.sub', {}, 'Storage is empty. Put something away and it shows up here.')]));
