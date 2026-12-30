@@ -7,6 +7,20 @@ const FOV = 42;
 const clamp = THREE.MathUtils.clamp;
 const HOME = 1.36; // steep enough to see over the front wall to the first row
 
+function stripes(on, off) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = off; g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = on; g.lineWidth = 12;
+  for (const k of [-64, 0, 64]) { g.beginPath(); g.moveTo(k - 8, 72); g.lineTo(k + 72, -8); g.stroke(); }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 export class Builder {
   constructor(game, canvas) {
     this.game = game;
@@ -24,6 +38,10 @@ export class Builder {
     this.hoverSpots = new THREE.InstancedMesh(new THREE.PlaneGeometry(CELL * 0.94, CELL * 0.94).rotateX(-Math.PI / 2), this.paint('#ffffff', 0.4), 40);
     this.hoverSpots.frustumCulled = false;
     this.hoverSpots.renderOrder = 6;
+
+    // Where a pot can go under a light: a ring on every free spot, brighter while you're holding a pot
+    this.slotRings = new THREE.InstancedMesh(new THREE.RingGeometry(0.19, 0.235, 28).rotateX(-Math.PI / 2), this.paint('#ffffff', 0.8, { depthTest: false }), 12);
+    Object.assign(this.slotRings, { frustumCulled: false, renderOrder: 7, count: 0 });
 
     canvas.addEventListener('pointermove', (e) => {
       if (!this.on) return;
@@ -99,6 +117,7 @@ export class Builder {
     this.glide(Infinity);
     this.draw(plan);
     this.group.visible = true;
+    game.greenhouse.openTop = true;
     game.effects.group.visible = false;
     this.ground.constant = -plan.floor;
     this.clip[0].constant = plan.floor + CUT;
@@ -113,6 +132,7 @@ export class Builder {
     const { game } = this;
     this.on = false;
     this.group.visible = false;
+    game.greenhouse.openTop = false;
     game.effects.group.visible = true;
     game.placement.point = null;
     game.renderer.clippingPlanes = [];
@@ -157,13 +177,14 @@ export class Builder {
 
   /** Floor squares, grid lines, and a lid over everything that isn't this property. */
   draw(plan) {
-    for (const o of [...this.group.children]) { this.group.remove(o); if (o !== this.hoverSpots) { o.geometry.dispose(); o.material.dispose(); } }
+    for (const o of [...this.group.children]) { this.group.remove(o); if (o !== this.hoverSpots && o !== this.slotRings) { o.material.map?.dispose(); o.geometry.dispose(); o.material.dispose(); } }
     const y = plan.floor + 0.045;
     const quads = (list, height) => {
       const p = [];
       for (const [x0, z0, x1, z1] of list) p.push(x0, height, z0, x0, height, z1, x1, height, z1, x0, height, z0, x1, height, z1, x1, height, z0);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(p.filter((_, i) => i % 3 !== 1).map((n) => n / CELL), 2));
       return g;
     };
     const cell = (c, r) => [plan.x + c * CELL, plan.z + r * CELL, plan.x + (c + 1) * CELL, plan.z + (r + 1) * CELL];
@@ -188,18 +209,28 @@ export class Builder {
     const add = (geo, mat, order) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = order; m.frustumCulled = false; this.group.add(m); };
     add(quads(kinds.lid, plan.floor + CUT - 0.002), new THREE.MeshBasicMaterial({ color: '#1a2438', side: THREE.DoubleSide, transparent: true, depthFunc: THREE.AlwaysDepth, toneMapped: false, fog: false }), 2);
     add(quads(kinds.check, y - 0.003), this.paint('#ffffff', 0.07), 3);
-    if (kinds.door.length) add(quads(kinds.door, y), this.paint('#ffc145', 0.42), 4);
-    if (kinds.fixed.length) add(quads(kinds.fixed, y), this.paint('#1f2a40', 0.35), 4);
-    for (const [pts, opacity] of [[thin, 0.28], [thick, 0.7]]) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-      const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#fff6e3', transparent: true, opacity, depthWrite: false, toneMapped: false, fog: false }));
-      l.renderOrder = 5;
-      l.frustumCulled = false;
-      this.group.add(l);
+    // Striped squares are off limits: amber by the door, dark where something is built in
+    if (kinds.door.length) add(quads(kinds.door, y), this.paint('#ffffff', 0.85, { map: stripes('#ffc145', 'rgba(255,193,69,.28)') }), 4);
+    if (kinds.fixed.length) add(quads(kinds.fixed, y), this.paint('#ffffff', 0.8, { map: stripes('#1f2a40', 'rgba(31,42,64,.45)') }), 4);
+    // Lines have a real width, so they stay even instead of breaking up at an angle
+    for (const [pts, wide, opacity] of [[thin, 0.012, 0.4], [thick, 0.026, 0.85]]) {
+      const strips = [];
+      for (let i = 0; i < pts.length; i += 6) strips.push([pts[i] - wide / 2, pts[i + 2] - wide / 2, pts[i + 3] + wide / 2, pts[i + 5] + wide / 2]);
+      add(quads(strips, y + 0.002), this.paint('#fff6e3', opacity), 5);
     }
     this.hoverSpots.count = 0;
-    this.group.add(this.hoverSpots);
+    this.group.add(this.hoverSpots, this.slotRings);
+  }
+
+  slots() {
+    const { state, placement } = this.game;
+    const pot = placement.active?.type === 'pot';
+    const m = new THREE.Matrix4();
+    this.slotRings.count = 0;
+    for (const l of state.lights) for (const s of state.freeSlots(l, placement.active?.id)) if (this.slotRings.count < 12) this.slotRings.setMatrixAt(this.slotRings.count++, m.makeTranslation(s.x, state.plan.floor + 0.11, s.z));
+    this.slotRings.instanceMatrix.needsUpdate = true;
+    this.slotRings.material.color.set(pot ? '#6fe39a' : '#ffffff');
+    this.slotRings.material.opacity = pot ? 1 : 0.5;
   }
 
   /** What the mouse is over: a spot on the floor, and the thing standing there. */
@@ -260,6 +291,7 @@ export class Builder {
     if (closer) this.zoom(Math.exp(-closer * dt * 1.4));
     this.glide(dt);
     this.aim();
+    this.slots();
   }
 
   dispose() { this.exit(); this.canvas.style.cursor = ''; }

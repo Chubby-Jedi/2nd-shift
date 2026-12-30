@@ -108,11 +108,9 @@ try {
   await stand(wx - 1.5, wz, wx, wz, -0.2);
   await kb.press('KeyE');
   await page.waitForFunction(() => window.__game.panels.kind === 'pack', null, { timeout: 5000 });
-  assert.match(await page.locator('.card').innerText(), /2 bags per fill, 1 thanks to the shelf/);
-  await kb.down('KeyE');
-  await page.waitForFunction(() => window.__game.panels.filler.level > 0.4, null, { polling: 'raf', timeout: 8000 });
-  await kb.up('KeyE');
-  await page.waitForFunction(() => window.__game.state.data.stats.packed === 2, null, { timeout: 5000 });
+  assert.match(await page.locator('.card').innerText(), /2 bags per round, 1 thanks to the shelf/);
+  await kb.press('KeyE');
+  await page.waitForFunction(() => window.__game.state.data.stats.packed === 2, null, { timeout: 12000 }); // nobody stamps anything: still packed, just plain
   await kb.press('Escape');
 
   const layout = () => G(() => window.__game.state.placed.map((p) => [p.type, p.x, p.z, p.rot].join()).sort());

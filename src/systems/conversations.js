@@ -92,7 +92,7 @@ export class Conversations {
     const g = this.game;
     const { state } = g;
     if (!state.seedTotal) { g.panels.dialog('Empty pot', 'You have no seeds. Pilar sells them at Mostly Open.', [this.bye('Okay')]); return; }
-    g.panels.dialog('Plant a seed', 'Pick one from your pockets.', [
+    g.panels.dialog('Plant a seed', 'Which one?', [
       ...STRAIN_IDS.filter((s) => state.data.seeds[s]).map((s) => ({ label: `${STRAINS[s].name} (${state.data.seeds[s]})`, icon: `seed:${s}`, note: `${STRAINS[s].seconds}s, ${STRAINS[s].yield}+ buds`, act: () => g.plant(pot, s) })),
       this.bye('Not now'),
     ]);

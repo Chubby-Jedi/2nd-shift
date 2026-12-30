@@ -6,7 +6,7 @@ const Y = 0.15; // floor height
 
 export const APARTMENT = { spawn: { x: -22.4, z: -11.4, yaw: -Math.PI / 2 - 0.25, pitch: -0.12 }, door: { x: -20.5, z: -8 } };
 
-export const SINK = { x: -22.9, y: Y + 1.05, z: -15.0 };
+export const SINK = { x: -22.9, y: Y + 1.05, z: -15.0, spout: new THREE.Vector3(-22.9, Y + 1.19, -15.06) }; // spout: where the water comes out, see blender/interiors.py
 
 export function buildApartment(cols, scene, doorMeshes) {
   // The unit is x -28..-18, z -15.5..-8. The rest of the ground floor is solid mass.

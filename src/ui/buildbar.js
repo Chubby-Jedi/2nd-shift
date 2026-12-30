@@ -26,7 +26,7 @@ export class BuildBar {
       el('div.build-head', {}, el('div.build-what', {}, this.title, this.say),
         el('div.space', {}, this.room, el('div.gauge', {}, this.fill, this.next)),
         this.undo, this.redo, el('button.tool.primary', { onclick: () => game.stopBuilding() }, 'Done', el('kbd', {}, 'B'))),
-      this.stock, this.keys);
+      this.stock, this.keys, el('div.build-legend', {}, el('i.door'), 'Keep clear for the door', el('i.fixed'), 'Built in'));
     const b = () => game.builder;
     this.view = el('div.viewtools', { role: 'group', ariaLabel: 'View' },
       round('+', 'Zoom in (wheel)', () => b().zoom(0.8)), round('−', 'Zoom out (wheel)', () => b().zoom(1.25)),

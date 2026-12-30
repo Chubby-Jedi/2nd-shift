@@ -6,6 +6,8 @@ export class Input {
     this.dx = 0;
     this.dy = 0;
     this.dragging = false;
+    this.px = this.py = 0; // the pointer, for when it isn't captured
+    this.moved = false;
     this.onKey = null; // (code, event) => void, ignores auto-repeat
     this.onKeyUp = null;
     this.onLockLost = null;
@@ -21,10 +23,12 @@ export class Input {
       this.onKey?.(e.code, e);
     });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); this.onKeyUp?.(e.code); });
+    canvas.addEventListener('wheel', (e) => { if (e.deltaY) this.onWheel?.(e.deltaY); }, { passive: true });
     addEventListener('blur', () => this.clear());
-    canvas.addEventListener('mousedown', () => { this.dragging = true; });
+    canvas.addEventListener('mousedown', (e) => { if (e.button === 0) this.dragging = true; this.onPress?.(e); });
     addEventListener('mouseup', () => { this.dragging = false; });
     addEventListener('mousemove', (e) => {
+      this.px = e.clientX; this.py = e.clientY; this.moved = true;
       if (!this.locked && !this.dragging) return;
       // Some browsers emit a rogue huge delta right after locking.
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;

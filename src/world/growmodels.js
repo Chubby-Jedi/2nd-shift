@@ -49,7 +49,11 @@ export function budCluster(b, x, y, z, s, strain) {
 
 const GREEN = { porch: ['#5aa544', '#74bd4f'], couch: ['#4b8f52', '#6aa95c'], midnight: ['#2f8069', '#479c7a'] };
 
-function plantParts(b, strain, stage) {
+/** Where buds grow on a finished plant, measured from the soil. */
+const RIPE = 0.74;
+export const budSpot = (i) => (i === 0 ? { x: 0, y: RIPE + 0.03, z: 0, s: 0.131 } : { x: Math.cos((i - 1) * 1.65 + 0.5) * 0.12, y: RIPE * (0.52 + ((i - 1) % 2) * 0.24 - (i > 4 ? 0.2 : 0)), z: Math.sin((i - 1) * 1.65 + 0.5) * 0.12, s: 0.089 });
+
+function plantParts(b, strain, stage, bare) {
   const [dark, light] = GREEN[strain];
   const stem = '#7fb052';
   if (stage === 0) {
@@ -71,22 +75,22 @@ function plantParts(b, strain, stage) {
   }
   if (stage >= 4) {
     const s = stage === 4 ? 0.055 : 0.105;
-    budCluster(b, 0, height + s * 0.3, 0, s * 1.25, strain);
+    if (!bare) budCluster(b, 0, height + s * 0.3, 0, s * 1.25, strain);
     for (let i = 0; i < 4; i++) {
       const a = i * 1.65 + 0.5;
       const y = height * (0.52 + (i % 2) * 0.24);
       const r = 0.12;
       b.box(Math.cos(a) * r * 0.5, y - 0.02, Math.sin(a) * r * 0.5, 0.014, 0.014, r, stem, 'solid', { ry: Math.PI / 2 - a });
-      budCluster(b, Math.cos(a) * r, y, Math.sin(a) * r, s * 0.85, strain);
+      if (!bare) budCluster(b, Math.cos(a) * r, y, Math.sin(a) * r, s * 0.85, strain);
     }
   }
 }
 
 const plantCache = new Map();
 /** Geometry is shared per strain and stage; the material is per plant so it can wilt. */
-export function plantMesh(strain, stage, material) {
-  const key = `${strain}${stage}`;
-  if (!plantCache.has(key)) plantCache.set(key, make((b) => plantParts(b, strain, stage)).children[0].geometry);
+export function plantMesh(strain, stage, material, bare = false) {
+  const key = `${strain}${stage}${bare}`;
+  if (!plantCache.has(key)) plantCache.set(key, make((b) => plantParts(b, strain, stage, bare)).children[0].geometry);
   const mesh = new THREE.Mesh(plantCache.get(key), material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -94,12 +98,16 @@ export function plantMesh(strain, stage, material) {
 }
 
 // ---- Gear ----
-export function lightParts(b) {
+/** half: 'base' (tray) or 'top' (frame and hood), so the building view can look through the top. */
+export function lightParts(b, half = null) {
   const wood = '#8a5a3c';
   const metal = '#3b4a57';
-  b.rbox(0, 0, 0, 1.8, 0.07, 0.8, 0.03, wood);
-  b.box(0, 0.07, 0, 1.68, 0.015, 0.66, '#2c3a45');
-  for (const x of [-0.6, 0, 0.6]) b.cyl(x, 0.085, 0, 0.25, 0.25, 0.008, '#4b6070', 'solid', {}, 16);
+  if (half !== 'top') {
+    b.rbox(0, 0, 0, 1.8, 0.07, 0.8, 0.03, wood);
+    b.box(0, 0.07, 0, 1.68, 0.015, 0.66, '#2c3a45');
+    for (const x of [-0.6, 0, 0.6]) b.cyl(x, 0.085, 0, 0.25, 0.25, 0.008, '#4b6070', 'solid', {}, 16);
+  }
+  if (half === 'base') return;
   for (const s of [-1, 1]) {
     b.box(s * 0.865, 0, -0.33, 0.055, 1.72, 0.055, metal);
     b.box(s * 0.865, 0, 0.0, 0.055, 0.1, 0.7, metal);
@@ -108,18 +116,9 @@ export function lightParts(b) {
   b.box(0, 1.68, 0, 1.78, 0.05, 0.05, metal);
   for (const x of [-0.55, 0.55]) b.box(x, 1.55, 0, 0.012, 0.16, 0.012, '#c9d2d6');
   b.rbox(0, 1.46, 0, 1.66, 0.1, 0.42, 0.04, '#f2c14b');
-  b.box(0, 1.445, 0, 1.6, 0.02, 0.32, '#ffd9f2', 'glow');
+  b.box(0, 1.45, 0, 1.58, 0.012, 0.34, '#fff0dc'); // reflector, with three tubes under it
+  for (const z of [-0.105, 0, 0.105]) b.box(0, 1.434, z, 1.46, 0.024, 0.036, '#ffd0ee', 'glow');
   b.rbox(0.85, 1.2, -0.28, 0.1, 0.16, 0.08, 0.02, '#e2574c');
-}
-
-export function canParts(b, level = 0) {
-  const c = ['#8fa9b5', '#4a86d8', '#e2574c'][level];
-  const s = [1, 1.2, 1.25][level];
-  b.cyl(0, 0, 0, 0.09 * s, 0.11 * s, 0.17 * s, c, 'solid', {}, 14);
-  b.cyl(0, 0.16 * s, 0, 0.095 * s, 0.095 * s, 0.015, '#dfe7ea', 'solid', {}, 14);
-  b.add(new THREE.CylinderGeometry(0.016, 0.022, 0.24 * s, 8), c, { x: 0, y: 0.13 * s, z: -0.16 * s, rx: -0.95 });
-  b.add(new THREE.CylinderGeometry(level === 2 ? 0.075 : 0.045, 0.02, 0.05, 12), '#f2c14b', { x: 0, y: 0.205 * s, z: -0.265 * s, rx: -0.95 });
-  b.add(new THREE.TorusGeometry(0.085 * s, 0.013, 6, 14, Math.PI), '#dfe7ea', { y: 0.16 * s, ry: Math.PI / 2 });
 }
 
 export function seedParts(b, strain) {
@@ -143,13 +142,6 @@ export function baggieParts(b) {
   for (let i = 0; i < 4; i++) {
     b.box(0.01 * i, 0, -0.03 + i * 0.022, 0.17, 0.2, 0.006, i % 2 ? '#dcecf0' : '#c3dbe2', 'solid', { rz: i * 0.05 - 0.07 });
     b.box(0.01 * i, 0.19, -0.03 + i * 0.022, 0.17, 0.014, 0.01, '#e2574c', 'solid', { rz: i * 0.05 - 0.07 });
-  }
-}
-
-export function scissorParts(b) {
-  for (const s of [-1, 1]) {
-    b.box(s * 0.012, 0.02, -0.08, 0.016, 0.01, 0.2, '#dfe7ea', 'solid', { ry: s * 0.16 });
-    b.add(new THREE.TorusGeometry(0.03, 0.01, 6, 12), '#e2574c', { x: s * 0.034, y: 0.025, z: 0.055, rx: Math.PI / 2 });
   }
 }
 
@@ -186,7 +178,7 @@ export function packingParts(b, level) {
 export const model = (parts, ...args) => make((b) => parts(b, ...args));
 
 /** Pictures of the models for menus, rendered once with the game's own renderer. */
-export function renderIcons(renderer, furniture = {}) {
+export function renderIcons(renderer, furniture = {}, tools = {}) {
   const size = 144;
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight('#ffffff', '#c9a98a', 2.6));
@@ -198,7 +190,7 @@ export function renderIcons(renderer, furniture = {}) {
     pot: model(potParts), light: model(lightParts),  baggies: model(baggieParts), packing: model(packingParts, 1),
   };
   for (const [type, make] of Object.entries(furniture)) shots[type] = make();
-  for (const l of [0, 1, 2]) shots[`can:${l}`] = model(canParts, l);
+  Object.assign(shots, tools);
   for (const s of Object.keys(STRAINS)) {
     shots[`seed:${s}`] = model(seedParts, s);
     shots[`bud:${s}`] = model((b) => budCluster(b, 0, 0, 0, 0.1, s));
@@ -227,7 +219,7 @@ export function renderIcons(renderer, furniture = {}) {
     c.drawImage(renderer.domElement, 0, 0);
     icons[key] = canvas.toDataURL();
     scene.remove(obj);
-    if (!furniture[key]) obj.traverse((o) => o.geometry?.dispose());
+    if (!furniture[key] && !tools[key]) obj.traverse((o) => o.geometry?.dispose());
   }
   renderer.setPixelRatio(ratio);
   return icons;

@@ -7,7 +7,7 @@ import { Sound } from './core/audio.js';
 import { buildCity } from './world/city.js';
 import { APARTMENT, SINK } from './world/apartment.js';
 import { furnitureShapes } from './world/model.js';
-import { ITEMS } from './core/grid.js';
+import { ITEMS, realSize } from './core/grid.js';
 import { Builder } from './systems/builder.js';
 import { BuildBar } from './ui/buildbar.js';
 import { Greenhouse } from './world/greenhouse.js';
@@ -18,6 +18,14 @@ import { Player, RADIUS } from './entities/player.js';
 import { Interactions } from './systems/interaction.js';
 import { Placement } from './systems/placement.js';
 import { Actions } from './systems/actions.js';
+import { Hands } from './systems/hands.js';
+import { Jobs } from './systems/jobs.js';
+import { JobHud } from './ui/jobhud.js';
+import { Hotbar } from './ui/hotbar.js';
+import { Packing } from './ui/packing.js';
+import { Highlight } from './render/highlight.js';
+import { Clocks, powerLines } from './world/details.js';
+import { selected, pick, scroll, reach, loose, describe, isPlaceable } from './core/hotbar.js';
 import { Conversations } from './systems/conversations.js';
 import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
@@ -31,6 +39,7 @@ import { loadSurfaces, wear, shared } from './render/surfaces.js';
 import { Pipeline } from './render/pipeline.js';
 import { Effects } from './render/effects.js';
 import { Meter } from './render/meter.js';
+import { Sight } from './render/sight.js';
 import { Weather } from './render/weather.js';
 
 const AUTOSAVE = 20;
@@ -75,7 +84,11 @@ export class Game {
     this.sky = new Sky(this.scene, this.city, this.renderer);
     this.scene.add(this.camera); // so held tools can hang off it
     const furniture = furnitureShapes(model.parts);
-    this.icons = renderIcons(this.renderer, furniture);
+    this.hands = new Hands(this.camera, model.parts, furniture, (o) => wear(o, this.gfx?.look ?? 'normal'));
+    this.icons = renderIcons(this.renderer, furniture, this.hands.pictures());
+    this.clocks = new Clocks(this.scene);
+    this.lines = powerLines(this.scene);
+    this.highlight = new Highlight(this.scene);
     this.npcs = Object.fromEntries(['dez', 'pilar', 'vern'].map((id) => [id, new NPC(id, this.scene, this.city.colliders, model.people[id])]));
     this.player = new Player(this.camera, this.input, this.city.colliders);
     this.player.onStep = () => this.sound.play('step');
@@ -91,6 +104,10 @@ export class Game {
     this.builder = new Builder(this, canvas);
     this.bar = new BuildBar(ui, this);
     this.panels = new Panels(ui, this);
+    this.jobs = new Jobs(this, new JobHud(ui));
+    this.packing = new Packing(this);
+    this.hotbar = new Hotbar(ui, this);
+    this.seen = new Set(loose(this.state.data).map((x) => x.id));
     this.talks = new Conversations(this);
     this.phone = new Phone(this);
     this.doors = new Doors(this.scene);
@@ -101,6 +118,7 @@ export class Game {
     this.pipeline.prepass(model.city);
     Pipeline.tagReflected(this.scene);
     this.marker.layers.set(0);
+    this.setupSight(model.city);
     this.setupInteractions();
     this.setupInput(canvas);
     this.bindState();
@@ -119,7 +137,7 @@ export class Game {
     if (this.atHome) this.builder.free(); // furniture may have shifted since that save
     if (this.state.data.moved) {
       delete this.state.data.moved;
-      this.welcome = "Some of your things didn't fit any more. They're in your inventory (Tab).";
+      this.welcome = "Some of your things didn't fit any more. They're back with your other things.";
     }
     if (this.state.data.migrated) {
       delete this.state.data.migrated;
@@ -132,10 +150,17 @@ export class Game {
 
   bindState() {
     this.state.addEventListener('ripe', () => { this.hud.toast('A plant is ready to harvest', 'gain'); this.sound.play('ready'); });
-    this.state.addEventListener('text', () => { const { who } = this.state.news; this.hud.toast(`${CLIENTS[who].name} texted you. Press P.`); this.sound.play('text'); });
+    this.state.addEventListener('text', () => { const { who } = this.state.news; if (this.panels.kind !== 'phone') this.hud.toast(`${CLIENTS[who].name} texted you. Press Tab.`); this.sound.play('text'); });
     this.state.addEventListener('missed', () => { const { who } = this.state.news; this.hud.toast(`You left ${CLIENTS[who].name} waiting too long. Word gets around.`, '', 5000); this.sound.play('miss'); });
     this.state.addEventListener('rank', () => { this.promoted = true; });
     this.state.addEventListener('layout', () => { this.greenhouse.sync(); this.syncInteractions(); });
+    // Something new that no slot had room for: say where it went, once
+    this.state.addEventListener('change', () => {
+      const now = loose(this.state.data).map((x) => x.id);
+      const fresh = now.find((id) => !this.seen.has(id));
+      this.seen = new Set(now);
+      if (fresh && this.mode === 'play') this.hud.toast(`Hotbar full. You still have the ${describe(this.state.data, fresh).name.toLowerCase()}: Tab, then Character, to give it a slot.`, '', 5000);
+    });
     this.state.addEventListener('change', () => { if (this.mode === 'play') this.save(); });
   }
 
@@ -143,12 +168,13 @@ export class Game {
     const { colliders, apartment } = this.city;
     const it = (this.interactions = new Interactions(this.camera, colliders));
     const { door } = apartment;
+    const size = (x, y, z) => new THREE.Vector3(x, y, z);
     it.add({
-      id: 'sink', pos: new THREE.Vector3(SINK.x, SINK.y, SINK.z), cone: 0.86, reach: 3.5, // still reachable over a grow light
-      label: () => `Fill the can (${this.state.data.can.charges}/${this.state.can.charges})`, act: () => this.fillCan(),
+      id: 'sink', pos: new THREE.Vector3(SINK.x, SINK.y + 0.02, SINK.z), size: size(0.66, 0.42, 0.5), reach: 3.5, // still reachable over a grow light
+      label: () => this.fillLabel(), no: () => 'The can is full', act: () => this.fillCan(),
     });
     it.add({
-      id: 'door', pos: new THREE.Vector3(APARTMENT.door.x, 1.35, APARTMENT.door.z), collider: door.collider, cone: 0.8, reach: 2.4,
+      id: 'door', pos: new THREE.Vector3(APARTMENT.door.x, 1.25, APARTMENT.door.z), size: size(1.1, 2.2, 0.16), collider: door.collider, reach: 2.4,
       label: () => (door.open ? 'Close door' : 'Open door'),
       act: () => {
         if (door.open && colliders.overlaps(this.player.x, this.player.z, RADIUS + 0.05, door.collider)) { this.hud.toast("You're standing in the doorway"); return; }
@@ -159,13 +185,13 @@ export class Game {
     });
     for (const npc of Object.values(this.npcs)) {
       it.add({
-        id: npc.id, pos: npc.focus, reach: npc.id === 'pilar' ? 4 : 3, // she's behind a counter
-        cone: 0.88, label: () => `Talk to ${npc.name}`,
+        id: npc.id, pos: npc.focus, size: size(0.6, 1.5, 0.6), slack: 0.2, reach: npc.id === 'pilar' ? 4 : 3, plain: true, // she's behind a counter
+        label: () => `Talk to ${npc.name}`,
         act: () => { npc.greet(); this.openPanel(() => this.talks.talk(npc.id)); },
       });
     }
     for (const [id, door] of Object.entries(this.doors.list)) {
-      it.add({ id: `door:${id}`, pos: door.pos, reach: 2.6, cone: 0.86, label: () => this.talks.doorLabel(id), act: () => { this.sound.play('buzz'); this.openPanel(() => this.talks.door(id)); } });
+      it.add({ id: `door:${id}`, pos: door.pos, size: size(1.5, 2, 0.3), reach: 2.6, slack: 0.2, plain: true, label: () => this.talks.doorLabel(id), act: () => { this.sound.play('buzz'); this.openPanel(() => this.talks.door(id)); } });
     }
     const focus = (id) => this.npcs[id].focus;
     this.targets = { ...Object.fromEntries(Object.entries(this.doors.list).map(([id, d]) => [`door:${id}`, d.pos])), sink: new THREE.Vector3(SINK.x, SINK.y, SINK.z), room: new THREE.Vector3(-22.4, 1, -12), dez: focus('dez'), vern: focus('vern'), pilar: focus('pilar') };
@@ -176,31 +202,50 @@ export class Game {
   syncInteractions() {
     const it = this.interactions;
     it.items = it.items.filter((i) => !i.itemId);
+    const { floor } = this.state.plan;
+    const block = (x, z, w, d, y0, y1) => new THREE.Box3(new THREE.Vector3(x - w / 2, y0, z - d / 2), new THREE.Vector3(x + w / 2, y1, z + d / 2));
     for (const item of this.state.placed) {
-      const { name, height, use } = ITEMS[item.type];
-      if (!['light', 'pot'].includes(item.type)) {
-        const does = { barrel: [() => `Fill the can (${this.state.data.can.charges}/${this.state.can.charges})`, () => this.fillCan(new THREE.Vector3(item.x, 0.95, item.z))], bench: ['Pack buds', () => this.openPanel(() => this.panels.pack())], bed: ['Sleep', () => this.openPanel(() => this.talks.bed())] }[item.type];
-        it.add({ itemId: item.id, id: GEAR[item.type] ? `item:${item.id}` : item.type, pos: new THREE.Vector3(item.x, height, item.z), cone: use ? 0.82 : 0.95, reach: use ? 3.2 : 2.6, label: () => (typeof does?.[0] === 'function' ? does[0]() : does?.[0] ?? ''), altLabel: () => `Move ${name.toLowerCase()}`, act: does?.[1] });
+      const { name, height } = ITEMS[item.type];
+      const [w, d] = realSize(item.type, item.rot);
+      const pos = new THREE.Vector3(item.x, height, item.z);
+      if (item.type === 'light') {
+        // The hood and the tray, but not the air between them: that's where the pots are
+        const boxes = [block(item.x, item.z, Math.min(w, item.rot % 2 ? 0.44 : 1.7), Math.min(d, item.rot % 2 ? 1.7 : 0.44), floor + 1.43, floor + 1.57), block(item.x, item.z, w, d, floor, floor + 0.09)];
+        it.add({ itemId: item.id, id: `item:${item.id}`, pos, boxes: () => boxes, slack: 0.03, label: () => '', altLabel: () => 'Move grow light' });
         continue;
       }
-      if (item.type === 'light') {
-        it.add({ itemId: item.id, id: `item:${item.id}`, pos: new THREE.Vector3(item.x, 1.62, item.z), cone: 0.9, label: () => '', altLabel: () => 'Move grow light' });
+      if (item.type !== 'pot') {
+        const does = { barrel: [() => this.fillLabel(), () => this.fillCan(item), () => 'The can is full'], bench: [() => 'Pack buds', () => this.openPanel(() => this.packing.open())], bed: [() => 'Sleep', () => this.openPanel(() => this.talks.bed())] }[item.type];
+        const boxes = [block(item.x, item.z, w, d, floor, Math.max(floor + 0.05, item.type === 'bench' ? 1.25 : height + 0.1))];
+        it.add({ itemId: item.id, id: GEAR[item.type] ? `item:${item.id}` : item.type, pos, boxes: () => boxes, under: !!ITEMS[item.type].flat, slack: ITEMS[item.type].flat ? 0 : does ? 0.25 : 0.05, // glancing at the board over the bench is close enough
+          label: does?.[0] ?? (() => ''), no: does?.[2], altLabel: () => `Move ${name.toLowerCase()}`, act: does?.[1] });
         continue;
       }
       const info = () => this.state.plantInfo(item);
+      const lit = !!this.state.lightFor(item);
+      const y = floor + (lit ? 0.085 : 0);
+      const box = block(item.x, item.z, 0.46, 0.46, y, y + 0.5);
       it.add({
-        itemId: item.id, id: `item:${item.id}`, pos: new THREE.Vector3(item.x, 0.62, item.z), cone: 0.9, info,
+        itemId: item.id, id: `item:${item.id}`, pos, info,
+        boxes: () => { const i = info(); box.max.y = y + POT_TOP + (i.empty ? 0.1 : [0.18, 0.28, 0.48, 0.7, 0.8, 0.88][i.stage]); return [box]; },
         label: () => {
           const i = info();
-          if (i.empty) return i.lit ? 'Plant a seed' : '';
+          if (i.empty) return i.lit && this.state.seedTotal ? 'Plant a seed' : '';
           if (i.mature) return 'Harvest';
-          return this.state.canWater(item.id).ok || i.need === 'water' ? `Water (${this.state.data.can.charges} left)` : '';
+          return this.state.canWater(item.id).ok ? 'Water' : '';
+        },
+        no: () => {
+          const i = info();
+          if (i.empty) return i.lit ? 'You have no seeds' : '';
+          return i.need === 'water' && !this.state.data.can.charges ? 'The can is empty' : '';
         },
         altLabel: () => 'Move pot',
         act: () => this.usePot(item),
       });
     }
   }
+
+  fillLabel() { const { can, data } = this.state; return data.can.charges < can.charges ? `Fill the can (${data.can.charges}/${can.charges})` : ''; }
 
   target(name) {
     const m = /^item:(\d+)$/.exec(name);
@@ -209,7 +254,9 @@ export class Game {
   }
 
   setupInput(canvas) {
-    this.input.onLockLost = () => this.pause(); // the browser eats Esc while the mouse is captured
+    // The browser eats Esc while the mouse is captured. During a job it means "stop this", not "pause"
+    this.input.onLockLost = () => { if (this.jobs.busy) this.jobs.cancel(); else this.pause(); };
+    this.input.onWheel = (dy) => { if (this.canPick) { scroll(this.state.data, dy); this.picked(); } };
     this.input.onKey = (code, e) => {
       this.sound.wake();
       if (this.mode === 'title') return;
@@ -218,6 +265,7 @@ export class Game {
         if (performance.now() - this.input.lostAt < 300) return;
         if (this.mode === 'pause') this.play();
         else if (this.panels.open) this.closePanel();
+        else if (this.jobs.busy) this.jobs.cancel();
         else if (this.builder.on) { if (this.placement.active) this.placement.stop(); else this.stopBuilding(); }
         else this.pause();
         return;
@@ -225,28 +273,43 @@ export class Game {
       if (this.mode !== 'play') return;
       if (this.builder.on) { this.buildingKey(code, e); return; }
       if (code === 'Tab') {
-        if (this.panels.kind === 'inventory') this.closePanel();
-        else if (!this.panels.open) this.openPanel(() => this.panels.inventory());
+        if (this.panels.kind === 'phone') this.closePanel();
+        else if (!this.panels.open && !this.actions.busy && !this.asleep) {
+          this.jobs.cancel();
+          this.placement.stop();
+          this.sound.play('open');
+          this.openPanel(() => this.phone.open());
+        }
         return;
       }
-      if (this.panels.open) { this.panels.key(code); return; }
-      if (code === 'KeyP' && !this.actions.busy && !this.asleep) {
-        this.placement.stop();
-        this.sound.play('click');
-        this.openPanel(() => this.phone.open(this.state.orders.offers.length ? 'orders' : this.phone.tab));
-        return;
-      }
+      if (this.panels.open) { this.panels.key(code, e); return; }
+      if (this.jobs.busy) { if (code === 'KeyQ') this.jobs.cancel(); return; }
+      const digit = /^(?:Digit|Numpad)(\d)$/.exec(code);
+      if (digit && this.canPick) { pick(this.state.data, (Number(digit[1]) + 9) % 10); this.picked(); return; }
       if (this.actions.busy || this.asleep) return;
       if (this.placement.active) { this.placingKey(code); return; }
       if (code === 'KeyB') { this.startBuilding(); return; }
       const hit = this.interactions.current;
-      if (code === 'KeyE' && hit?.label()) hit.act();
+      if (code === 'KeyE') {
+        if (performance.now() - this.jobs.endedAt < 350) return; // still mashing E from the job that just ended
+        if (hit?.label()) hit.act();
+        else if (this.holdable) this.startPlacing(this.holdable);
+        else if (hit?.no?.()) this.refuse({ reason: `${hit.no()}.` });
+      }
       if (code === 'KeyF' && hit?.itemId) this.startPlacing(this.state.item(hit.itemId).type, hit.itemId);
     };
     this.input.onKeyUp = (code) => { if (this.panels.open) this.panels.keyUp(code); };
     canvas.addEventListener('click', () => { this.sound.wake(); if (this.mode !== 'play' || this.panels.open || this.builder.on) return; if (this.input.locked && this.placement.active) this.putDown(); this.input.lock(); });
     addEventListener('pointerdown', () => this.sound.wake());
   }
+
+  /** Whether number keys and the wheel belong to the hotbar right now. */
+  get canPick() { return this.mode === 'play' && !this.panels.open && !this.jobs.busy && !this.actions.busy && !this.asleep && !this.builder.on; }
+
+  picked() { this.placement.stop(); this.hotbar.say(); this.sound.play('pick'); }
+
+  /** What you're holding, if it's something that can be put down here. */
+  get holdable() { const id = selected(this.state.data); return id && isPlaceable(id) && this.state.stock(id) > 0 && this.atHome ? id : null; }
 
   // ---- Modes ----
   play() {
@@ -294,13 +357,13 @@ export class Game {
   }
 
   /** Drop whatever is being carried or animated. Nothing in the save has changed yet, so nothing is lost. */
-  stopHands() { this.actions.clear(); this.placement.stop(); this.builder.dispose(); }
+  stopHands() { this.actions.clear(); this.jobs.end(); this.placement.stop(); this.builder.dispose(); }
 
   // ---- Building view ----
   get atHome() { const [c, r] = this.state.plan.cellAt(this.player.x, this.player.z); return this.state.plan.inside(c, r); }
 
   startBuilding() {
-    if (this.builder.on || this.asleep || this.actions.busy) return;
+    if (this.builder.on || this.asleep || this.actions.busy || this.jobs.busy) return;
     if (!this.atHome) { this.refuse({ reason: 'You can only rearrange a place while you are in it' }); return; }
     this.placement.stop();
     this.input.clear();
@@ -393,27 +456,38 @@ export class Game {
     const r = this.placement.confirm();
     if (!r?.ok) { this.refuse({ reason: r?.reason ?? why }); return; }
     this.sound.play('place');
-    // Keep placing pots while there's a slot for them: saves a trip back to the inventory.
+    // Keep placing pots while there's a slot for them: saves picking them again.
     if (type === 'pot' && !id && this.state.data.pots && this.state.lights.some((l) => this.state.freeSlots(l).length)) this.placement.start('pot');
   }
 
   usePot(pot) {
-    const i = this.state.plantInfo(pot);
-    if (i.empty) { this.openPanel(() => this.talks.seeds(pot)); return; }
-    const top = new THREE.Vector3(pot.x, 0.15 + POT_TOP + 0.1, pot.z);
+    const { state } = this;
+    const i = state.plantInfo(pot);
+    if (i.empty) {
+      // A seed in your hand answers the question already
+      const [kind, strain] = (selected(state.data) ?? '').split(':');
+      if (kind === 'seed') this.plant(pot, strain); else this.openPanel(() => this.talks.seeds(pot));
+      return;
+    }
     if (i.mature) {
+      reach(state.data, 'scissors');
+      const { bud, accent } = STRAINS[i.strain];
       const count = STRAINS[i.strain].yield + (i.perfect ? 1 : 0);
-      this.actions.harvest(pot.id, top, i.strain, count, () => {
-        const r = this.state.harvest(pot.id);
+      this.jobs.startHarvest(this.greenhouse.views.get(pot.id), i.strain, count, [bud, accent, '#ffffff'], () => {
+        const r = state.harvest(pot.id);
         if (!r.ok) { this.refuse(r); return; }
         this.sound.play('collect');
         this.hud.toast(`+${r.count} ${STRAINS[r.strain].name} buds${r.bonus ? ' (1 bonus for good care)' : ''}`, 'gain');
       });
       return;
     }
-    const can = this.state.canWater(pot.id);
+    const can = state.canWater(pot.id);
     if (!can.ok) { this.refuse(can); return; }
-    this.actions.water(top, this.state.data.can.level, () => this.state.water(pot.id)); // may ripen mid-pour, which is fine
+    reach(state.data, 'can');
+    this.jobs.startWater(pot, () => {
+      const r = state.water(pot.id);
+      if (r.ok) this.sound.play('good'); else this.refuse(r);
+    });
   }
 
   plant(pot, strain) {
@@ -421,12 +495,14 @@ export class Game {
     if (!r.ok) { this.refuse(r); return; }
     this.sound.play('dig');
     this.hud.toast(`Planted ${STRAINS[strain].name}. Now water it.`, 'gain');
-    this.closePanel();
+    if (this.panels.open) this.closePanel();
   }
 
-  fillCan(from = this.targets.sink) {
+  /** barrel: fill it from there instead of the kitchen sink. */
+  fillCan(barrel = null) {
     if (this.state.data.can.charges >= this.state.can.charges) { this.hud.toast('The can is already full.'); return; }
-    this.actions.fill(from, this.state.data.can.level, () => { this.state.fillCan(); this.sound.play('collect'); });
+    reach(this.state.data, 'can');
+    this.jobs.startFill(barrel, () => { this.state.fillCan(); this.sound.play('collect'); });
   }
 
   sell(id, cart) {
@@ -533,9 +609,10 @@ export class Game {
       Object.assign(l.shadow.camera, { near: inside.includes(l) ? 0.25 : 0.7, far: 18 });
     }
     this.sky.rich = gfx.post;
+    this.sky.setWisps(gfx.look !== 'simple');
     this.sky.envKey = '';
-    wear(this.scene, gfx.post);
-    this.greenhouse.onSync = () => wear(this.scene, this.gfx.post);
+    wear(this.scene, gfx.look);
+    this.greenhouse.onSync = () => wear(this.scene, this.gfx.look);
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     this.resize();
   }
@@ -556,6 +633,7 @@ export class Game {
     const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.13), new THREE.MeshBasicMaterial({ color: '#ffc145', fog: false, depthTest: false, transparent: true, opacity: 0.9 }));
     m.scale.y = 1.5;
     m.renderOrder = 10;
+    m.userData.roams = true;
     this.scene.add(m);
     return m;
   }
@@ -583,15 +661,16 @@ export class Game {
     this.doors.update(this.state.orders, now / 1000);
     this.zones.update(this.mode === 'pause' ? 0 : dt, this.placement.active, this.builder.on);
     this.city.apartment.door.update(dt);
-    this.greenhouse.update(this.mode === 'pause' ? 0 : dt, this.placement.active?.id ?? null, this.actions.current?.shake ?? null);
+    this.greenhouse.update(this.mode === 'pause' ? 0 : dt, this.placement.active?.id ?? null, this.jobs.job?.pot ?? null);
+    this.clocks.update(this.state.data.clock.minutes);
     const near = Math.min(9, ...this.state.lights.map((l) => Math.hypot(this.player.x - l.x, this.player.z - l.z)));
     this.sound.setHum(this.mode === 'play' ? 1 - near / 9 : 0);
     this.city.pigeons.update(this.mode === 'pause' ? 0 : dt, this.mode === 'play' ? this.player : { x: 99, z: 99 }, () => this.sound.play('flap'));
     // Shadows move slowly enough that redrawing them every other frame can't be seen, and it halves their cost.
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = (this.tickTock = !this.tickTock);
-    // The shop and inventory cover the view, so the street behind them can tick over slowly
-    const covered = this.mode === 'play' && (this.panels.kind === 'shop' || this.panels.kind === 'inventory');
+    // The shop covers the view, so the street behind it can tick over slowly
+    const covered = this.mode === 'play' && this.panels.kind === 'shop';
     if (!covered || now - this.drawn > 120) { this.drawn = now; this.meter.startDraw(); this.draw(minutes, dt); this.meter.endDraw(); }
     this.watchSpeed(now, covered);
   }
@@ -614,7 +693,6 @@ export class Game {
   draw(minutes, dt) {
     const near = this.gfx.shadows > 1 ? CASTERS : this.gfx.lamps;
     if (near < this.city.lampLights.length) this.passShadows(this.camera.position, near);
-    this.hideFar();
     this.sky.capture(minutes);
     const { x, z } = this.camera.position;
     const above = this.builder.on;
@@ -623,14 +701,39 @@ export class Game {
     if (this.gfx.shadows > 1 && home && (this.lampTick = (this.lampTick ?? 0) + 1) % 20 === 0) this.city.apartment.light.shadow.needsUpdate = true;
     this.effects.update(dt, this.camera, this.sky, this.weather, home && !above ? 1 : 0);
     this.sound.setRain(this.mode === 'play' ? this.weather.rain * (home || (x > -8 && x < 6 && z < -8 && z > -18) ? 0.3 : 1) : 0);
+    for (const n of Object.values(this.npcs)) n.dressFor(this.camera.position, this.gfx.look === 'simple', { simple: 0, normal: 5 }[this.gfx.look] ?? 16);
+    this.sight.update(this.camera, this.gfx, above);
     this.pipeline.render(this.sky, this.weather, dt);
+    this.sight.restore();
   }
 
-  /** Lower presets close the fog early. Whatever is behind it doesn't need drawing. */
-  hideFar() {
-    const { far } = this.gfx;
-    const p = this.camera.position;
-    for (const m of this.blocks ??= this.scene.children.find((o) => o.userData.blocks).children) m.visible = m.geometry.boundingSphere ? m.userData.middle.distanceTo(p) - m.userData.reach < far : true;
+  /** Tell the culling where everything is. Things that move are asked for their box every frame. */
+  setupSight(city) {
+    const sight = (this.sight = new Sight(this.scene, () => this.city.apartment.door.angle < 0.02));
+    // Both versions of a block share one box, so exactly one of them shows
+    const boxes = {};
+    for (const m of city.children) (boxes[m.name] ??= new THREE.Box3()).union(m.userData.box);
+    for (const m of city.children) {
+      const zone = m.name.split('|')[0];
+      const at = { apt: 'home', shop: 'shop' }[zone] ?? 'out';
+      const fine = /^(sky\|.*glass|ground\d\d\|.*foliage)/.test(m.name); // lost in the fog, or too small to miss
+      for (const o of [m, m.userData.depth]) if (o) sight.add(o, at, { box: boxes[m.name], lite: m.userData.lite, ground: /^(ground|seams)/.test(zone), fine });
+    }
+    for (const n of Object.values(this.npcs)) {
+      const box = new THREE.Box3();
+      const { position: p } = n.model.root;
+      sight.add(n.model.root, n.id === 'pilar' ? 'shop' : 'out', { box: () => box.set(box.min.set(p.x - 0.8, p.y, p.z - 0.8), box.max.set(p.x + 0.8, p.y + 2.1, p.z + 0.8)), moves: true });
+    }
+    for (const c of this.sky.clouds.children) sight.add(c, 'out', { box: new THREE.Box3(new THREE.Vector3(-150, 25, -150), new THREE.Vector3(150, 70, 150)) });
+    sight.add(this.city.pigeons.mesh, 'out', { box: new THREE.Box3(new THREE.Vector3(-46, 0, -12), new THREE.Vector3(10, 14, 32)), moves: true, fine: true });
+    // Signs, posters and the like: each is one small thing in one place
+    for (const o of this.scene.children) {
+      if (!o.isMesh || o.name === 'pane' || o.isInstancedMesh || !o.frustumCulled || o.userData.roams) continue;
+      o.updateMatrixWorld();
+      const box = new THREE.Box3().setFromObject(o);
+      const mid = box.getCenter(new THREE.Vector3());
+      sight.add(o, Sight.place(mid), { box });
+    }
   }
 
   /** Frame counter, and the safety net: a preset the game picked gets lowered if it runs badly. One you picked is only overruled when it can't be played. */
@@ -681,13 +784,13 @@ export class Game {
   }
 
   step(dt) {
-    const free = !this.panels.open && !this.asleep && !this.actions.busy && !this.builder.on;
-    const [dx, dy] = this.input.takeLook();
-    if (free) this.player.look(dx, dy, this.settings.sensitivity);
+    const free = !this.panels.open && !this.asleep && !this.actions.busy && !this.builder.on && !this.jobs.busy;
+    if (!this.jobs.busy) { const [dx, dy] = this.input.takeLook(); if (free) this.player.look(dx, dy, this.settings.sensitivity); }
     this.state.tick(dt);
     this.player.update(dt, free);
     if (this.builder.on) this.builder.update(dt);
     this.camera.updateMatrixWorld();
+    if (!this.builder.on) this.jobs.update(dt);
     this.panels.frame?.(dt);
 
     this.placement.update();
@@ -696,15 +799,21 @@ export class Game {
     this.hud.setCarry(free ? carrying : null);
     const hit = free && !carrying ? this.interactions.update() : null;
     if (!hit) this.interactions.current = null;
-    this.hud.setPrompt(hit ? { main: hit.label(), alt: hit.altLabel?.(), plant: hit.info?.() } : {});
+    const inHand = free && !carrying && this.holdable;
+    const does = hit?.label() ?? '';
+    this.hud.setPrompt(hit || inHand ? { main: does || (inHand ? `Put down the ${ITEMS[inHand].name.toLowerCase()}` : ''), no: hit?.no?.(), alt: hit?.altLabel?.(), plant: hit?.info?.() } : {});
+    this.highlight.show(hit && !hit.plain ? this.interactions.boxesOf(hit)[0] : null, !!does, dt);
     this.hud.lookHint.classList.toggle('on', free && !this.input.locked);
+    this.hotbar.update();
+    const pace = Math.min(1, Math.hypot(this.player.vx, this.player.vz) / 3.6);
+    this.hands.update(dt, this.state, selected(this.state.data), !free || !!carrying || this.jobs.lean > 0.3, pace);
 
     const away = this.player.z > -8 || this.player.x > -18;
-    const goal = this.state.objective(away);
+    const goal = (this.goal = this.state.objective(away));
     const pos = this.target(goal.target);
     const dist = Math.hypot(pos.x - this.player.x, pos.z - this.player.z);
     this.hud.update(this.state, dist, goal);
-    this.marker.visible = dist > 3.2 && !this.builder.on;
+    this.marker.visible = dist > 3.2 && !this.builder.on && !this.jobs.busy && this.panels.kind !== 'pack';
     this.marker.position.set(pos.x, pos.y + 1 + Math.sin(performance.now() / 400) * 0.08, pos.z);
     this.marker.rotation.y += dt * 1.6;
     this.marker.scale.set(1, 1.5, 1).multiplyScalar(1 + dist * 0.035);
@@ -714,7 +823,7 @@ export class Game {
   }
 
   titleCamera(t) {
-    this.marker.visible = false;
+    this.marker.visible = this.hands.root.visible = this.highlight.mesh.visible = false;
     const a = Math.sin(t * 0.06) * 0.22;
     this.camera.position.set(18 + Math.sin(a) * 4, 5.2, 7.2);
     this.camera.rotation.set(-0.05, 1.12 + a * 0.35, 0);

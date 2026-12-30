@@ -1,7 +1,11 @@
 #!/bin/sh
-# Rebuild the city model. PYTHON must have Blender's `bpy` package (pip install bpy).
+# Rebuild the city model, in full and in the light version. PYTHON must have Blender's `bpy` package (pip install bpy).
 set -e
 cd "$(dirname "$0")/.."
-"${PYTHON:-python3}" blender/build.py "$@"
+PY="${PYTHON:-python3}"
+"$PY" blender/build.py "$@"
+LITE=1 "$PY" blender/build.py "$@"
 npx gltfpack -i blender/out/city-raw.glb -o src/assets/city.glb -cz -kn -km -vp 16 -vn 8
+npx gltfpack -i blender/out/city-lite-raw.glb -o src/assets/city-lite.glb -cz -kn -km -vp 16 -vn 8 -si 0.5 -se 0.002
+npx gltfpack -i blender/out/city-seams-raw.glb -o src/assets/city-seams.glb -cz -kn -km -vp 16 -vn 8
 ls -l src/assets/*.glb

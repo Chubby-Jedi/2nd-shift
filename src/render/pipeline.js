@@ -263,6 +263,7 @@ export class Pipeline {
       m.matrix.copy(o.matrix);
       m.matrixAutoUpdate = false;
       m.renderOrder = -10;
+      o.userData.depth = m;
       this.depthOnly.add(m);
     }
     this.scene.add(this.depthOnly);

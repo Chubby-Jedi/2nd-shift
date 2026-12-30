@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "build:single": "vite build --mode single && node scripts/inline.mjs",
-    "test": "node --test tests/unit.test.js tests/input.test.mjs tests/orders.test.mjs",
+    "test": "node --test tests/sight.test.mjs tests/unit.test.js tests/hands.test.js tests/input.test.mjs tests/orders.test.mjs",
     "test:world": "node tests/world.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:lights": "node tests/lights.mjs",
@@ -18,6 +18,7 @@
     "test:shop": "node tests/shop.mjs",
     "test:orders": "node tests/orders.mjs",
     "test:layout": "node tests/layout.mjs",
+    "test:feel": "node tests/feel.mjs",
     "test:upgrades": "node tests/upgrades.mjs",
     "build:city": "sh blender/build.sh",
     "build:people": "sh blender/people.sh"

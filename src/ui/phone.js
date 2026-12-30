@@ -1,11 +1,14 @@
-// The phone: orders, a map of the block, and the people who have your number.
+// The phone, and the page about you next to it. Everything on it reads the real game: nothing here is for show unless it says Coming Soon.
 import { el } from './dom.js';
-import { CLIENTS, CUSTOMERS, STRAINS, RANKS, ORDERS } from '../config.js';
+import { CLIENTS, CUSTOMERS, STRAINS, STRAIN_IDS, RANKS, ORDERS, NIGHT, CRISP_BONUS } from '../config.js';
+import { formatClock } from '../core/state.js';
+import { journal, ledger } from '../core/journal.js';
+import { loose, describe, swapIn, keyFor } from '../core/hotbar.js';
 import { doorOf } from '../world/doors.js';
 import layout from '../world/layout.json';
+import youUrl from '../assets/you.webp?url';
 
 export const clock = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
-const TABS = { orders: 'Orders', map: 'Map', people: 'People' };
 const SVG = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}, ...kids) => {
   const n = document.createElementNS(SVG, tag);
@@ -15,37 +18,117 @@ const svg = (tag, attrs = {}, ...kids) => {
 };
 const hearts = (n) => el('span.hearts', { role: 'img', ariaLabel: `${n} of ${ORDERS.hearts} hearts` }, Array.from({ length: ORDERS.hearts }, (_, i) => el(i < n ? 'i.full' : 'i', {}, '♥')));
 
-export class Phone {
-  constructor(game) { this.game = game; this.tab = 'orders'; }
+/** name, tile colours, picture (24 × 24). soon: not built yet, and says so. */
+const APPS = {
+  messages: ['Messages', '#4fd07b', '#1f9d5a', '<path d="M4 5h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>'],
+  journal: ['Journal', '#ffb75a', '#e8743a', '<path d="M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6V2zM4 5h1v2H4zm0 6h1v2H4zm0 6h1v2H4z"/><path d="M9 7h8v2H9zm0 4h8v2H9zm0 4h5v2H9z" fill="var(--b)"/>'],
+  products: ['Products', '#b48ae0', '#7a55b8', '<path d="M7 7V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v2h2v3H5V7zM6 11h12v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z"/>'],
+  contacts: ['Contacts', '#8d99b3', '#58647f', '<circle cx="12" cy="8" r="4.6"/><path d="M3 21c0-5 4-7.5 9-7.5s9 2.5 9 7.5z"/>'],
+  map: ['Map', '#6fd3c8', '#1f8f9a', '<path d="M12 1.5a7.5 7.5 0 0 1 7.5 7.5c0 5.4-7.5 13.5-7.5 13.5S4.500 14.400 4.500 9A7.500 7.500 0 0 1 12 1.500zM12 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fill-rule="evenodd"/>'],
+  dealers: ['Dealers', '#f08fb0', '#c44a78', '<circle cx="8" cy="8" r="3.6"/><circle cx="16.500" cy="8.500" r="3"/><path d="M1.500 19c0-4 2.800-6 6.500-6s6.500 2 6.500 6zM16 19c0-2-.5-3.800-1.500-5.200 4.500-1 8 1.200 8 5.200z"/>', true],
+  deliveries: ['Deliveries', '#ffd257', '#d99a1c', '<path d="M1 6h13v10H1zM15 9h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2.600"/><circle cx="18" cy="18" r="2.600"/>'],
+};
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-  open(tab = this.tab) {
+export class Phone {
+  constructor(game) { this.game = game; this.page = 'phone'; this.app = null; }
+
+  /** page: 'phone' or 'you'. app: one of APPS, or null for the home screen. */
+  open(page = 'phone', app = null) {
     const g = this.game;
-    const { orders, data } = g.state;
-    this.tab = tab;
-    this.timers = [];
-    const rank = RANKS[orders.rank];
-    const next = RANKS[orders.rank + 1];
-    const from = rank.at;
-    const body = { orders: () => this.orders(), map: () => this.map(), people: () => this.people() }[tab]();
-    const keys = { KeyP: () => g.closePanel(), KeyE: () => g.closePanel() };
-    Object.keys(TABS).forEach((t, i) => { keys[`Digit${i + 1}`] = () => { g.sound.play('click'); this.open(t); }; });
-    g.panels.show('phone', el('section.card.phone', { role: 'dialog', ariaLabel: 'Phone' },
-      el('header', {}, el('div', {}, el('h2', {}, rank.name), el('p.sub', {}, next ? `${data.rep} of ${next.at} reputation to ${next.name}` : `${data.rep} reputation. Nowhere left to climb on this block.`)), g.panels.closeButton()),
-      el('div.gauge', { ariaHidden: 'true' }, el('i', { style: `width:${next ? ((data.rep - from) / (next.at - from)) * 100 : 100}%` })),
-      el('div.tabs', {}, Object.entries(TABS).map(([t, name], i) => el('button.tab', { onclick: () => { g.sound.play('click'); this.open(t); }, ariaPressed: String(t === tab) }, el('kbd', {}, String(i + 1)), name, t === 'orders' && orders.offers.length > 0 && el('em', {}, `${orders.offers.length} new`)))),
-      el('div.scroll', {}, body)), keys);
+    const fresh = g.panels.kind !== 'phone';
+    const from = this.app;
+    Object.assign(this, { page, app: page === 'phone' ? app : null, timers: [] });
+    const keys = { KeyE: () => g.closePanel(), Backspace: () => this.back(), KeyQ: () => this.go(page === 'you' ? 'phone' : 'you') };
+    if (page === 'phone' && !app) Object.keys(APPS).forEach((id, i) => { keys[`Digit${i + 1}`] = () => this.go('phone', id); });
+    const tab = (id, name) => el('button.side', { onclick: () => this.go(id), ariaPressed: String(id === page) }, name);
+    const node = el(`section.phone-wrap${fresh ? '.fresh' : ''}`, { role: 'dialog', ariaLabel: page === 'you' ? 'Character' : 'Phone' },
+      el('nav.sides', {}, tab('phone', 'Phone'), tab('you', 'Character'), el('span.shut', {}, el('kbd', {}, 'Tab'), 'Close')),
+      page === 'you' ? this.you() : this.device(fresh || from !== this.app));
+    g.panels.show('phone', node, keys);
+    if (this.stay && this.stay.app === app) { const s = node.querySelector('.app-body'); if (s) s.scrollTop = this.stay.at; }
+    this.stay = null;
+    const { orders } = g.state;
     const shape = () => orders.book.list.map((o) => `${o.id}${o.taken}${orders.ready(o)}`).join();
     const was = shape();
+    g.panels.refresh = () => this.again();
     g.panels.frame = () => {
-      for (const [node, o] of this.timers) { const t = clock(o.left); if (node.textContent !== t) node.textContent = t; node.classList.toggle('late', o.left < 45); }
-      if (shape() !== was) this.open(tab); // someone texted, or gave up
+      const time = formatClock(g.state.data.clock.minutes);
+      for (const n of node.querySelectorAll('.now')) if (n.textContent !== time) n.textContent = time;
+      for (const [n, o] of this.timers) { const t = clock(o.left); if (n.textContent !== t) n.textContent = t; n.classList.toggle('late', o.left < 45); }
+      if (shape() !== was) this.again(); // someone texted, or gave up
     };
   }
 
-  orders() {
+  go(page, app = null) { this.game.sound.play('click'); this.open(page, app); }
+  /** Draw it again without losing your place. */
+  again() { this.stay = { app: this.app, at: this.game.panels.layer.querySelector('.app-body')?.scrollTop ?? 0 }; this.open(this.page, this.app); }
+  back() { if (this.app) this.go('phone'); }
+
+  device(slide) {
+    const { data } = this.game.state;
+    const bar = el('div.status', {}, el('span.now', {}, formatClock(data.clock.minutes)), el('span', {}, `Day ${data.clock.day}`), el('span.bars', { ariaHidden: 'true' }, el('i'), el('i'), el('i'), el('i')), el('span.cell', { ariaHidden: 'true' }, el('i')));
+    const inside = this.app ? this.screen(this.app) : this.home();
+    if (slide && !calm.matches) inside.classList.add('in');
+    return el('div.device', {}, el('div.glass', {}, bar, el('i.notch', { ariaHidden: 'true' }), inside, el('button.homebar', { onclick: () => (this.app ? this.go('phone') : this.game.closePanel()), ariaLabel: this.app ? 'Home screen' : 'Close phone' })));
+  }
+
+  home() {
+    const { state } = this.game;
+    const { orders, data } = state;
+    const badge = { messages: orders.offers.length, deliveries: orders.active.length, journal: 0 };
+    const tile = ([id, [name, a, b, art, soon]], i) => {
+      const pic = el('i.tile', { style: `--a:${a};--b:${b}` });
+      pic.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${art}</svg>`;
+      return el(`button.app${soon ? '.soon' : ''}`, { onclick: () => this.go('phone', id), ariaLabel: `${name}${soon ? ', coming soon' : ''}${badge[id] ? `, ${badge[id]} new` : ''}` }, pic, badge[id] > 0 && el('em', {}, String(badge[id])), el('span', {}, name), soon && el('small', {}, 'Soon'));
+    };
+    const rank = RANKS[orders.rank];
+    const next = RANKS[orders.rank + 1];
+    return el('div.homescreen', {},
+      el('div.widget', {}, el('b.now', {}, formatClock(data.clock.minutes)), el('span', {}, state.isNight ? `Night rate: bags sell for ${Math.round((NIGHT.bonus - 1) * 100)}% more` : 'Night rate starts at 8 PM')),
+      el('div.widget.rank', {}, el('span', {}, rank.name), el('div.meter', { ariaHidden: 'true' }, el('i', { style: `width:${next ? ((data.rep - rank.at) / (next.at - rank.at)) * 100 : 100}%` })), el('span', {}, next ? `${data.rep} of ${next.at} to ${next.name}` : `${data.rep} reputation`)),
+      el('div.apps', {}, Object.entries(APPS).map(tile)));
+  }
+
+  screen(id) {
+    const [name, a, b, , soon] = APPS[id];
+    const body = soon ? this.soon(name) : this[id]();
+    return el('div.appscreen', { style: `--a:${a};--b:${b}` },
+      el('header.app-head', {}, el('button.back', { onclick: () => this.back(), ariaLabel: 'Back to the home screen' }, '‹'), el('h2', {}, name)),
+      el('div.app-body', {}, body));
+  }
+
+  soon(name) { return el('div.coming', {}, el('b', {}, 'Coming Soon'), el('p', {}, `${name} isn't built yet. One day other people will do the walking.`)); }
+
+  // ---- Apps ----
+  journal() {
+    const steps = journal(this.game.state);
+    const now = steps.findIndex((s) => !s.done);
+    return [
+      el('div.todo', {}, el('h4', {}, 'Right now'), el('p.big', {}, this.game.goal?.text ?? '')),
+      el('div', {}, el('h4', {}, `First shift, ${steps.filter((s) => s.done).length} of ${steps.length}`),
+        el('ol.steps', {}, steps.map((s, i) => el(`li${s.done ? '.done' : i === now ? '.next' : ''}`, {}, el('i', { ariaHidden: 'true' }, s.done ? '✓' : ''), el('div', {}, el('b', {}, s.text), i === now && el('span', {}, s.tip)))))),
+      el('div', {}, el('h4', {}, 'So far'), el('dl.ledger', {}, ledger(this.game.state).map(([k, x]) => el('div', {}, el('dt', {}, k), el('dd', {}, String(x)))))),
+    ];
+  }
+
+  products() {
+    const { state, panels } = this.game;
+    const { data: d } = state;
+    return el('div.goods', {}, STRAIN_IDS.map((s) => {
+      const def = STRAINS[s];
+      if (!d.tried[s]) return el('article.unknown', {}, el('b', {}, 'Never grown'), el('p', {}, `Pilar has a $${def.seed} seed you haven't tried.`));
+      const { crisp, plain } = d.bags[s];
+      return el('article', {}, el('div.want', {}, panels.icon(`bag:${s}:crisp`), el('p', {}, el('b', {}, def.name), el('span', {}, def.blurb))),
+        el('dl.ledger', {}, [['Plain sells for', `$${state.priceOf(s, 'plain')}`], ['Crisp sells for', `$${state.priceOf(s, 'crisp')}`], ['Bags', `${crisp} crisp, ${plain} plain`], ['Buds to pack', d.buds[s]], ['Seeds', d.seeds[s]], ['Grows in', `${def.seconds}s`]].map(([k, x]) => el('div', {}, el('dt', {}, k), el('dd', {}, String(x))))));
+    }), el('p.sub', {}, `Prices are what Dez and Vern pay ${state.isNight ? 'tonight' : 'by day'}. Crisp is worth ${Math.round((CRISP_BONUS - 1) * 100)}% more.`));
+  }
+
+  /** One text, with its buttons. */
+  cards() {
     const g = this.game;
     const { orders } = g.state;
-    const act = (fn, sound) => () => { const r = fn(); if (r.ok) g.sound.play(sound); else g.refuse(r); this.open('orders'); };
+    const act = (fn, sound) => () => { const r = fn(); if (r.ok) g.sound.play(sound); else g.refuse(r); this.again(); };
     const card = (o) => {
       const c = CLIENTS[o.who];
       const time = el('b.timer', {}, clock(o.left));
@@ -61,14 +144,28 @@ export class Phone {
           el('strong', {}, `$${o.qty * o.unit}`)),
         el('div.reply', {}, !o.taken && el('button.primary', { disabled: orders.active.length >= orders.calls, onclick: act(() => orders.accept(o.id), 'good') }, 'On my way'), drop));
     };
+    return card;
+  }
+
+  messages() {
+    const { orders } = this.game.state;
     const { active, offers } = orders;
     if (!orders.open) return el('p.line', {}, 'No messages. Word gets around once you have grown something.');
     return [
-      active.length > 0 && el('div.texts', {}, el('h4', {}, `Promised, ${active.length} of ${orders.calls} at once`), active.map(card)),
-      el('div.texts', {}, el('h4', {}, 'Messages'), offers.length ? offers.map(card) : el('p.sub', {}, 'Nothing new. Someone will want something.'),
-        offers.length > 0 && active.length >= orders.calls && el('p.sub', {}, orders.calls === 1 ? 'Finish the one you promised first. People who are Somebody can take two.' : `${orders.calls} at once is your limit for now.`)),
-      el('p.sub', {}, `Turn up with half the time left and they tip ${Math.round(ORDERS.quickTip * 100)}%.`),
-    ].filter(Boolean);
+      el('div.texts', {}, offers.length ? offers.map(this.cards()) : el('p.sub', {}, 'Nothing new. Someone will want something.')),
+      offers.length > 0 && active.length >= orders.calls && el('p.sub', {}, orders.calls === 1 ? 'Finish the one you promised first. People who are Somebody can take two.' : `${orders.calls} at once is your limit for now.`),
+      active.length > 0 && el('button', { onclick: () => this.go('phone', 'deliveries') }, `You have ${active.length} to deliver`),
+    ];
+  }
+
+  deliveries() {
+    const { orders } = this.game.state;
+    const { active } = orders;
+    return [
+      el('p.sub', {}, `${active.length} of ${orders.calls} at once. Turn up with half the time left and they tip ${Math.round(ORDERS.quickTip * 100)}%.`),
+      active.length ? el('div.texts', {}, active.map(this.cards())) : el('p.line', {}, 'Nobody is waiting on you. Say yes to someone in Messages.'),
+      active.length > 0 && el('button', { onclick: () => this.go('phone', 'map') }, 'Show on the map'),
+    ];
   }
 
   map() {
@@ -83,27 +180,57 @@ export class Phone {
       if (!o) return null;
       const d = doorOf(c.building);
       const z = d.z + d.out * 1.6;
-      return svg('g', { class: `pin ${o.taken ? (orders.ready(o) ? 'ready' : 'taken') : 'offer'}` }, svg('circle', { cx: d.x, cy: z, r: 1.7 }), text(d.x, z + 3.9 * d.out + (d.out > 0 ? 0 : 1.6), c.name));
+      return svg('circle', { cx: d.x, cy: z, r: 2.3, class: `pin ${stateOf(o)}` });
     };
-    const names = { Dunmore: 'Home' };
+    const stateOf = (o) => (o.taken ? (orders.ready(o) ? 'ready' : 'taken') : 'offer');
     const people = [['dez', 0.2, 13.2], ['vern', -18, 22.3], ['pilar', 1, -12.6]];
+    // Numbers on the map, names underneath: a phone is too narrow for both in one place
+    const houses = layout.buildings.filter((b) => b.id !== 'Dunmore').sort((a, b) => a.x0 - b.x0 || a.z0 - b.z0);
+    const mid = (b) => [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2 + 1.9];
+    const home = layout.buildings.find((b) => b.id === 'Dunmore');
     const view = svg('svg', { viewBox: '-47 -31 94 63', class: 'map', role: 'img', 'aria-label': 'Map of the block' },
       rect(-47, -31, 47, 32, 'ground'), rect(-29, 8.5, -8, 31, 'park'), rect(-8, 13, 14, 28, 'court'), rect(-47, -4, 47, 4, 'road'), rect(22, -31, 30, 32, 'road'),
-      layout.buildings.map((b) => [rect(b.x0, b.z0, b.x1, b.z1, `house${b.id === 'Dunmore' ? ' home' : ''}`), text((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2 + 0.8, names[b.id] ?? b.id)]),
-      rect(-8, -18, 6, -8, 'house shop'), text(-1, -14.6, 'Mostly Open'),
-      people.map(([id, x, z]) => svg('g', { class: 'who' }, svg('circle', { cx: x, cy: z, r: 0.9 }), text(x, z + 3.3, CUSTOMERS[id]?.name ?? 'Pilar'))),
+      rect(home.x0, home.z0, home.x1, home.z1, 'house home'), text(...mid(home), 'Home'), rect(-8, -18, 6, -8, 'house shop'), text(-1, -11.1, 'Shop'),
+      houses.map((b, i) => [rect(b.x0, b.z0, b.x1, b.z1, 'house'), text(...mid(b), String(i + 1))]),
+      people.filter(([id]) => id !== 'pilar').map(([id, x, z]) => svg('g', { class: 'who' }, svg('circle', { cx: x, cy: z, r: 1.2 }), text(x, z + 6.2, CUSTOMERS[id].name))),
       Object.keys(CLIENTS).map(pin),
-      svg('path', { class: 'me', d: 'M0 -2 L1.5 1.5 L0 0.7 L-1.5 1.5 Z', transform: `translate(${player.x} ${player.z}) rotate(${(-player.yaw * 180) / Math.PI})` }));
-    return [view, el('p.legend', {}, el('i.me'), 'You', el('i.ready'), 'Deliver now', el('i.taken'), 'Promised, short on bags', el('i.offer'), 'New message')];
+      svg('path', { class: 'me', d: 'M0 -3.4 L2.5 2.5 L0 1.2 L-2.5 2.5 Z', transform: `translate(${player.x} ${player.z}) rotate(${(-player.yaw * 180) / Math.PI})` }));
+    const rows = houses.map((b, i) => {
+      const here = Object.entries(CLIENTS).filter(([id, c]) => c.building === b.id && orders.knows(id));
+      const o = orders.book.list.find((x) => CLIENTS[x.who].building === b.id);
+      const at = doorOf(b.id);
+      return el('li', {}, el(`i${o ? `.${stateOf(o)}` : ''}`, {}, String(i + 1)), el('div', {}, el('b', {}, `The ${b.id}`), el('span', {}, here.map(([, c]) => c.name).join(', ') || 'Nobody you know')), el('em', {}, `${Math.round(Math.hypot(at.x - player.x, at.z - player.z))} m`));
+    });
+    return [view, el('p.legend', {}, [['me', 'You'], ['offer', 'New message'], ['taken', 'Short on bags'], ['ready', 'Deliver now']].map(([k, t]) => el('span', {}, el(`i.${k}`), t))), el('ol.places', {}, rows)];
   }
 
-  people() {
+  contacts() {
     const { orders, data } = this.game.state;
-    return el('div.folk', {}, Object.entries(CLIENTS).map(([id, c]) => {
+    const street = Object.entries(CUSTOMERS).map(([id, c]) => { const n = data.customers[id]; return el('article', {}, el('div.from', {}, el('b', {}, c.name), el('span', {}, id === 'dez' ? 'Basketball court' : 'The park')), el('p.sub', {}, n.appetite ? `Wants ${n.craving.left} ${STRAINS[n.craving.strain].name}. Will take ${n.appetite} bags right now.` : 'Stocked up. Give it a minute.')); });
+    return el('div.folk', {}, street, Object.entries(CLIENTS).map(([id, c]) => {
       const k = data.clients[id];
       if (!orders.knows(id)) return el('article.unknown', {}, el('b', {}, 'Unknown number'), el('p', {}, `Someone at the ${c.building}. Reach "${RANKS[c.rank].name}" and they might text.`));
       return el('article', {}, el('div.from', {}, el('b', {}, c.name), el('span', {}, `The ${c.building}, ${c.unit}`), hearts(k.hearts)), el('p', {}, c.blurb),
         el('p.sub', {}, `Likes ${c.likes.map((s) => STRAINS[s].name).join(', ')}.${c.crisp ? ' Crisp bags only.' : ''} Delivered ${k.done}${k.missed ? `, missed ${k.missed}` : ''}.`));
     }));
+  }
+
+  // ---- Character ----
+  you() {
+    const g = this.game;
+    const { state, panels, hotbar } = g;
+    const d = state.data;
+    const extra = loose(d);
+    const slot = d.bar.pick;
+    const there = d.bar.slots[slot];
+    return el('div.you', {},
+      el('div.figure', {}, el('img', { src: youUrl, alt: 'You, in the hoodie you always wear', draggable: false }), el('b', {}, 'You'), el('span', {}, `${RANKS[state.orders.rank].name}, day ${d.clock.day}`)),
+      el('div.you-side', {},
+        el('div.locked', { ariaLabel: 'Backpack slot, locked' }, el('i.lock', { ariaHidden: 'true' }), el('div', {}, el('b', {}, 'Backpack'), el('span', {}, 'Locked. Coming Soon. It holds nothing yet.'))),
+        el('dl.ledger', {}, [['Cash', `$${d.money}`], ...ledger(state).slice(0, 5)].map(([k, x]) => el('div', {}, el('dt', {}, k), el('dd', {}, String(x))))),
+        el('div', {}, el('h4', {}, 'Your hotbar'), el('p.sub', {}, 'Drag to rearrange. Drop a stack on the same thing to combine it. Right-click splits a stack in half.')),
+        extra.length > 0 && el('div', {}, el('h4', {}, 'No slot for these'), el('p.sub', {}, `Still yours, and still counted when you plant, pack or sell. Slot ${keyFor(slot)} is picked${there ? ` (${describe(d, there.id).name})` : ''}.`),
+          el('div.loose', {}, extra.map((x) => { const i = describe(d, x.id); return el('button', { onclick: () => hotbar.act(() => swapIn(d, d.bar.pick, x.id)), title: `Put in slot ${keyFor(slot)}`, ariaLabel: `Put ${i.name} in slot ${keyFor(slot)}` }, panels.icon(i.icon), el('span', {}, i.name), el('b', {}, String(x.n))); }))),
+        el('button', { onclick: () => { g.closePanel(); g.startBuilding(); } }, 'Rearrange the apartment from above ', el('kbd', {}, 'B'))));
   }
 }

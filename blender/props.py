@@ -265,17 +265,6 @@ def pole():
     for i in range(7): box((-1) ** i * .16, 2.6 + i * .35, 0, .14, .025, .03, '#8a9299')
 
 
-def wires(poles):
-    """Sagging lines from pole to pole."""
-    for a, b in zip(poles, poles[1:]):
-        for dz, y in ((-.85, 7.66), (-.45, 7.66), (.45, 7.66), (.85, 7.66)):
-            pts = []
-            for i in range(11):
-                t = i / 10
-                pts.append((a[0] + (b[0] - a[0]) * t, y - math.sin(math.pi * t) * (b[0] - a[0]) * .035, a[1] + (b[1] - a[1]) * t + dz))
-            tube(pts, .012, '#262b33', n=3, cut=99)
-
-
 def trafficlight(d):
     lathe(0, 0, 0, [(.17, 0), (.17, .05), (.1, .1), (.07, .3), (.06, 5.1), (0, 5.14)], IRON, n=12)
     tube([(0, 4.9, 0), (.0, 5.15, d * .4), (0, 5.2, d * 1.6), (0, 5.2, d * 3.2)], .05, IRON, n=8, r_end=.035)

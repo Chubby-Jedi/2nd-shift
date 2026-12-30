@@ -17,6 +17,7 @@ const preset = () => page.evaluate(() => window.__game.gfx.name);
 // A brand new player
 await open(null);
 assert.equal(await preset(), 'basic', 'no graphics card here, so the lightest preset');
+assert.ok(await page.locator('.warn', { hasText: 'graphics card' }).count(), 'and the title says why it will be slow');
 assert.equal(await draws(1000), 0, 'the still title draws nothing');
 let t = Date.now();
 await page.click('button:has-text("New game")', { timeout: 5000 });
@@ -36,10 +37,10 @@ assert.ok(await page.evaluate(() => !window.__game.stale), 'a change shows up be
 await page.click('button:has-text("Back")');
 await page.click('button:has-text("Resume")');
 const playing = await draws(2000);
-await page.evaluate(() => window.__game.openPanel(() => window.__game.panels.inventory()));
+await page.evaluate(() => window.__game.openPanel(() => window.__game.panels.shop()));
 const covered = await draws(2000);
-assert.ok(covered > 0 && covered <= 18, `behind the inventory the street ticks over slowly (${covered} draws in 2 s, ${playing} while playing)`);
-console.log(`draws in 2 s: ${playing} playing, ${covered} behind the inventory, 0 paused or on the title`);
+assert.ok(covered > 0 && covered <= 18, `behind the shop the street ticks over slowly (${covered} draws in 2 s, ${playing} while playing)`);
+console.log(`draws in 2 s: ${playing} playing, ${covered} behind the shop, 0 paused or on the title`);
 
 // Graphics is reachable without starting, and goes back to the title
 await open(null);

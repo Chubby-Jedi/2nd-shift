@@ -4,10 +4,12 @@ from kit import *
 
 ROAD, WALK, LINE = '#555a66', '#c6beaf', '#f4e9c8'
 Y = .15
+GAP = 0 if LITE else .01
 
 
 def plane(x0, x1, z0, z1, y, color, cell, wobble=0, jit=0, seed=0):
     """Finely divided flat ground so baked shadows land softly."""
+    if LITE: cell *= 2
     nx, nz = max(1, round((x1 - x0) / cell)), max(1, round((z1 - z0) / cell))
     bm = bmesh.new()
     g = [[bm.verts.new((x0 + (x1 - x0) * i / nx, y, z0 + (z1 - z0) * j / nz)) for j in range(nz + 1)] for i in range(nx + 1)]
@@ -25,12 +27,20 @@ def blotch(x, z, r, y, color, n=14, wob=.25):
 
 
 def slabs(x0, x1, z0, z1, w, d):
+    if LITE:  # one flat sheet with painted seams. Separate slabs meet in hairlines that break up into dots
+        span(x0, x1, Y - .05, Y - .004, z0, z1, WALK)
+        plane(x0, x1, z0, z1, Y, WALK, 1, jit=.03)
+        def seam(*at):  # its own group: build.py packs these untouched, or the simplifier eats them
+            with obj('Seams floor', 'seams', cast=False): plane(*at, Y + .005, mul(WALK, .62), 1)
+        for i in range(1, math.ceil((x1 - x0) / w - .01)): seam(x0 + i * w - .014, x0 + i * w + .014, z0, z1)
+        for i in range(1, math.ceil((z1 - z0) / d - .01)): seam(x0, x1, z0 + i * d - .014, z0 + i * d + .014)
     x = x0
     while x < x1 - .01:
         z = z0
         while z < z1 - .01:
             a, b = min(x + w, x1), min(z + d, z1)
             k = rng.uniform(.93, 1.05)
+            if LITE: rng.uniform(0, 1); z += d; continue  # same dice as the full version, so everything after lands in the same place
             span(x + .015, a - .015, Y - .06, Y + rng.uniform(-.003, .005), z + .015, b - .015, mul(WALK, k), r=.014, top_only=True, cut=.65)
             z += d
         x += w
@@ -55,6 +65,9 @@ def ground():
 
         def paint(x, z, w, d):  # worn paint
             n = max(1, round(max(w, d) / .5))
+            if LITE:  # one strip, a little fainter for the gaps it no longer has
+                worn = sum(rng.uniform(.05, .32) for _ in range(n)) / n
+                box(x, -.03, z, w, .041, d, mix(LINE, ROAD, worn + .04)); return
             for i in range(n):
                 t = (i + .5) / n - .5
                 box(x + (t * w if w > d else 0), -.03, z + (0 if w > d else t * d), (w / n if w > d else w) - .008, .041, (d if w > d else d / n) - .008, mix(LINE, ROAD, rng.uniform(.05, .32)))
@@ -81,14 +94,14 @@ def ground():
                 slabs(x0, x1, a, b, 2, 1.88)
                 x = x0
                 while x < x1 - .01:
-                    span(x + .01, min(x + 2, x1) - .01, -.05, Y + .012, *sorted((s * 4.0, s * 4.235)), mul('#ddd5c6', rng.uniform(.95, 1.03)), r=.03, top_only=True, cut=.7)
+                    span(x + GAP, min(x + 2, x1) - GAP, -.05, Y + .012, *sorted((s * 4.0, s * 4.235)), mul('#ddd5c6', rng.uniform(.95, 1.03)), r=.03, top_only=True, cut=.7)
                     x += 2
         for x0, x1 in ((19, 21.76), (30.24, 33)):
             for z0, z1 in ((-30, -8), (8, 31)):
                 span(x0, x1, -.1, Y - .05, z0, z1, '#8f887a'); slabs(x0, x1, z0, z1, 1.38, 2)
                 c = 21.88 if x0 == 19 else 30.12
                 z = z0
-                while z < z1 - .01: span(c - .12, c + .12, -.05, Y + .012, z + .01, min(z + 2, z1) - .01, '#ddd5c6', r=.03, top_only=True, cut=.7); z += 2
+                while z < z1 - .01: span(c - .12, c + .12, -.05, Y + .012, z + GAP, min(z + 2, z1) - GAP, '#ddd5c6', r=.03, top_only=True, cut=.7); z += 2
         for a, b in ((-70, -46), (46, 70)):
             for z in ((-8, -4), (4, 8)): plane(a, b, *z, Y, WALK, 8)
         rng.seed(5)

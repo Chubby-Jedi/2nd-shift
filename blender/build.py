@@ -9,8 +9,8 @@ import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import kit
-from kit import obj, at, rng, OBJECTS
-import props, buildings, interiors, ground
+from kit import obj, at, rng, OBJECTS, LITE
+import props, buildings, interiors, ground, hands
 
 FAST = '--fast' in sys.argv
 OUT = os.path.join(HERE, 'out')
@@ -32,8 +32,6 @@ for i, p in enumerate(L['props']):
     with obj(f"{t}.{i:03d}", 'shop' if t in indoor else 'auto', cast=t not in indoor):
         with at(p['x'], height(p['x'], p['z']), p['z'], p.get('turn', 0) * math.pi / 2):
             props.BUILDERS[t](p, i)
-with obj('Power lines', 'mid', cast=False):
-    props.wires([(p['x'], p['z']) for p in L['props'] if p['type'] == 'pole'])
 for i, f in enumerate(L['fences']):
     vertical = 'z0' in f
     with obj(f'fence.{i:02d}'):
@@ -71,6 +69,7 @@ with obj('part_door', 'part_door', cast=True):
         kit.lathe(.95, 1.08, s * .035, [(.045, 0), (.04, .012), (.015, .02), (.015, .05), (.045, .07), (.04, .1), (0, .11)], '#f2c14b', n=12, rot=(s * math.pi / 2, 0, 0))
     kit.ball(.53, 1.55, .045, .022, '#f2c14b', sub=1)
 with obj('part_pigeon', 'part_pigeon', cast=True): props.pigeon()
+hands.parts()
 
 tris = sum(len(f) - 2 for o in OBJECTS for f in o.faces)
 log(f'{len(OBJECTS)} objects, {tris} triangles before bake')
@@ -120,7 +119,7 @@ for k, o in enumerate(OBJECTS):
         n = len(o.verts)
         LOOSE[k] = BVHTree.FromPolygons(list(o.verts) + [Vector(p) for p in ((-9, 0, -9), (-9, 0, 9), (9, 0, 9), (9, 0, -9))], [list(f) for f in o.faces] + [[n, n + 1, n + 2, n + 3]], epsilon=0.0)
 FACADES = {b['id'] for b in L['buildings']}  # short reach: sills and shutters should smudge, not blacken
-RAYS = 10 if FAST else 40
+RAYS = 10 if FAST else 24 if LITE else 40
 DIRS = []
 for i in range(RAYS):
     u = (i + .5) / RAYS; a = i * 2.399963
@@ -178,7 +177,7 @@ TABLES = {
                             'fabric': '#bd5360 #d8707d #c95f3c #e8a23f #f6d28a #4f73bb #6f91d0 #e2a13c #f2b632 #35607a #fff8ea', 'sheer': '#3f8f8d'},
     'Fan blades': {'chrome': '*'},
     'Apartment shell': {'plaster': '#f1e0bf #fff6e2 #fffaf0 #fff4e2', 'brick': '#c9614c', 'chrome': '#b9835a'},
-    'Floorboards': {'woodZ': '*'}, 'part_door': {'chrome': '#f2c14b', 'satin': '*'}, 'part_pigeon': {},
+    'Floorboards': {'woodZ': '*'}, 'part_door': {'chrome': '#f2c14b', 'satin': '*'}, 'part_pigeon': {}, **{f'part_{n}': {} for n in hands.PARTS},
     'Mostly Open shell': {'plaster': '#3a8683 #f3e8cf', 'concrete': '#fff4e2 #bdb5a6 #8d8578', 'fabric': '#ea7434', 'metal': STEEL, 'chrome': '#f2b632'},
     'Shop floor': {'concrete': '#b9ad94', 'ceramic': '*'},
     'Shop shelves': {'paint': '#fff4e2 #c9bfa8 #8a8272 #d8cfb9 #3d8c89', 'ceramic': '*'},
@@ -187,7 +186,7 @@ TABLES = {
     'Roads': {'metal': '#575c67 #3f434d #6d7780 #2a2d36', 'asphalt': '*'}, 'Pavement': {'concrete': '*'},
     'Lots': {'grass': '#6fa352', 'gravel': '#978f81', 'asphalt': '#85827e #8d8a86 #6f7f92'},
     'Lawn': {'dirt': '#d9c79a #dcc99b', 'concrete': '#b3aa9a', 'plain': '#e59a35 #d9812c', 'grass': '#6da652 #86bd62'},
-    'Court': {'court': '*'}, 'Hoops': {'metal': '#6d7a86', 'fabric': '#ffffff', 'paint': '*'}, 'Power lines': {'rubber': '*'},
+    'Court': {'court': '*'}, 'Hoops': {'metal': '#6d7a86', 'fabric': '#ffffff', 'paint': '*'},
     'fence': {'wood': '*'}, 'tree': {'concrete': '#a79f90', 'wood': '*'}, 'pole': {'metal': STEEL, 'wood': '*'},
     'rock': {'concrete': '*'}, 'pigeonbath': {'ceramic': '#6db8d8', 'concrete': '*'}, 'bags': {'rubber': '*'}, 'planter': {'dirt': '#4d3626', 'wood': '*'},
     'bench': {'metal': STEEL, 'wood': '*'}, 'picnic': {'ceramic': '#c9543f #fff4e2', 'wood': '*'}, 'pallets': {'wood': '*'},
@@ -283,16 +282,17 @@ def make(name, parts, mats):
     return bpy.data.objects.new(name, me)
 
 
+if LITE: OUTNAME = 'city-lite'
+else: OUTNAME = 'city'
 # 1) A tidy .blend to open and edit by hand: one object per thing
 for k, o in enumerate(OBJECTS):
-    if not o.faces: continue
+    if not o.faces or LITE: continue
     cname = {'ground': 'Ground', 'apt': 'Apartment', 'shop': 'Mostly Open', 'sky': 'Skyline', 'mid': 'Street'}.get(o.group, 'Parts' if o.group.startswith('part') else 'Street')
     c = bpy.data.collections.get(cname) or bpy.data.collections.new(cname)
     if c.name not in scene.collection.children: scene.collection.children.link(c)
     c.objects.link(make(o.name, [(k, None)], sorted(set(o.mats))))
 sun = bpy.data.objects.new('Sun', bpy.data.lights.new('Sun', 'SUN')); sun.data.energy = 3; sun.rotation_euler = (.7, .2, .6); scene.collection.objects.link(sun)
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'city.blend'), compress=True)
-log('saved city.blend')
+if not LITE: bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'city.blend'), compress=True); log('saved city.blend')
 
 # 2) The game export: merged by neighbourhood and material so it draws fast
 for ob in list(bpy.data.objects): bpy.data.objects.remove(ob)
@@ -307,7 +307,11 @@ def zone(k):
 
 
 bins = {}
-for k, o in enumerate(OBJECTS):
+if LITE:  # only the city itself: parts you hold or move are always close by
+    keep = [k for k, o in enumerate(OBJECTS) if not o.group.startswith('part')]
+else: keep = list(range(len(OBJECTS)))
+for k in keep:
+    o = OBJECTS[k]
     if o.group == 'ground':  # split the ground so off-screen parts can be skipped
         for i, f in enumerate(o.faces):
             c = o.verts[f[0]]
@@ -319,6 +323,12 @@ for k, o in enumerate(OBJECTS):
         bins.setdefault((where, o.cast, m), {}).setdefault(k, []).append(i)
 for (z, cast, m), parts in sorted(bins.items()):
     scene.collection.objects.link(make(f"{z}|{'cast' if cast else 'flat'}|{m}", list(parts.items()), [m]))
-glb = os.path.join(OUT, 'city-raw.glb')
-bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', export_yup=True, export_normals=True, export_texcoords=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_materials='EXPORT', export_animations=False, export_apply=False)
+glb = os.path.join(OUT, f'{OUTNAME}-raw.glb')
+def export(path, only):
+    for o in scene.objects: o.select_set(only(o.name))
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_yup=True, export_normals=True, export_texcoords=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_materials='EXPORT', export_animations=False, export_apply=False)
+
+
+export(glb, lambda n: not n.startswith('seams'))
+if LITE: export(os.path.join(OUT, 'city-seams-raw.glb'), lambda n: n.startswith('seams'))
 log(f'{len(bins)} meshes, raw {os.path.getsize(glb) // 1024} kB')
