@@ -49,8 +49,8 @@ export class Input {
 
   async lock() {
     this.wanted = true;
+    this.askedAt = performance.now(); // even if it still looks locked: a release may be on its way
     if (this.locked) return;
-    this.askedAt = performance.now();
     try { await this.canvas.requestPointerLock(); } catch { /* drag to look still works */ }
   }
 
