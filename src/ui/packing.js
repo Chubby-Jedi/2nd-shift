@@ -43,8 +43,10 @@ export class Packing {
     this.hand = this.game.hands.hand('grip');
     const s = new Batch();
     s.cyl(0, -0.075, 0, 0.013, 0.013, 0.13, '#8a5a3c', 'solid', {}, 10); s.cyl(0, -0.105, 0, 0.056, 0.058, 0.032, '#d94f43', 'solid', {}, 20); s.cyl(0, 0.045, 0, 0.026, 0.02, 0.03, '#a8703f', 'solid', {}, 12);
-    this.hand.add(s.build());
-    this.hand.rotation.set(0.5, 0.35, 0);
+    const stamp = s.build();
+    stamp.rotation.x = 0.28; // flat on the mat, with the arm level above the bench
+    this.hand.add(stamp);
+    this.hand.rotation.set(-0.28, 0.35, 0);
     this.stage.add(this.hand);
     this.bag = new THREE.Group();
     this.bag.position.set(-0.47, 0.02, 0.05);

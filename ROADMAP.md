@@ -5,7 +5,7 @@ One stage at a time, each playable before the next one starts. Everything is inv
 | Stage | What | State |
 |---|---|---|
 | A | One full manual loop, from supplies to delivery | Built and tested by script. Needs people to play it |
-| B | Second property, buying and previewing places, inventory | Grid, storage, six floor plans and undo exist. Nothing to buy yet |
+| B | Second property, buying and previewing places, backpack | Hotbar, grid, storage, six floor plans and undo exist. Nothing to buy yet |
 | C | Mixing station, silly effects, discovery journal | Not started |
 | D | Employees and automation | Not started |
 | E | New neighborhoods, skateboard, vehicles, storefronts | Not started |

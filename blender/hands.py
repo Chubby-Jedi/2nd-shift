@@ -26,6 +26,7 @@ def arm(wrist, elbow):
     tube([p(-.05), p(.12), p(.3)], .0255, SKIN, n=12, r_end=.031)
     tube([p(.20), p(.205), p(.29), p(.295)], .0395, CUFF, n=14)
     tube([p(.27), p(.45), p(.7), p(1)], .043, SLEEVE, n=14, r_end=.062)
+    tube([p(.98), p(1.8), p(2.7)], .0615, SLEEVE, n=14, r_end=.085)  # up close the camera sees past the elbow
 
 
 def grip():

@@ -306,7 +306,7 @@ input[type='range'] { width: 100%; accent-color: var(--brick); }
 .job .row { display: flex; justify-content: space-between; align-items: center; }
 .job .row b { font: 400 1.05rem/1.2 Bungee, sans-serif; }
 .job .stop { display: flex; align-items: center; gap: .45rem; color: #c9cfdd; }
-.job .stop kbd { background: var(--card); color: var(--ink); }
+.job .stop kbd { background: var(--card); color: var(--ink); font-family: system-ui, sans-serif; font-weight: 700; } /* the game font's Q looks like a 0 */
 .job .meter { height: 16px; border-radius: 8px; }
 .job .meter i { border-radius: 8px; background: #7fd069; }
 .job.water .meter i, .job.fill .meter i { background: #6db8f5; }
