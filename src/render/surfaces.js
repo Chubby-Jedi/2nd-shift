@@ -180,7 +180,10 @@ ${surfaces ? `        // Flat upright things (signs, van sides) can catch a lamp
           float glancing = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 4.0);
           vec3 clear = texture2D(mirror, suv + bent.xy * 0.05).rgb;
           vec3 smear = vec3(0.0);
-          for (int i = -2; i <= 2; i++) smear += texture2D(mirror, suv + bent.xy * 0.10 + vec2(0.0, float(i) * 0.022)).rgb * 0.2;
+          // A tall blur: each read covers the gap to the next one, so lit windows smear instead of repeating
+          float lod = max(0.0, log2(0.011 * float(textureSize(mirror, 0).y))), sum = 0.0;
+          for (int i = -5; i <= 5; i++) { float k = exp(-float(i * i) * 0.09); smear += min(textureLod(mirror, suv + bent.xy * 0.10 + vec2(0.0, float(i) * 0.011), lod).rgb, vec3(6.0)) * k; sum += k; }
+          smear /= sum;
           outgoingLight = mix(outgoingLight, clear, pool * (0.16 + 0.78 * glancing) * mirrorOn);
           outgoingLight = mix(outgoingLight, smear, (1.0 - pool) * damp * (0.03 + 0.40 * glancing) * mirrorOn);
         }` : ''}

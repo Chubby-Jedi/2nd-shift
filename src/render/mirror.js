@@ -6,9 +6,9 @@ export const FLOOR = 4; // and for the ground, which only upright glass reflects
 
 export class Mirror {
   /** Plane through `point` facing `normal`. */
-  constructor(point, normal) {
+  constructor(point, normal, blurry = false) {
     this.point = point; this.normal = normal;
-    this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 0 });
+    this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 0, generateMipmaps: blurry, minFilter: blurry ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter });
     this.camera = new THREE.PerspectiveCamera();
     this.camera.matrixAutoUpdate = false;
     this.camera.layers.set(SEEN);

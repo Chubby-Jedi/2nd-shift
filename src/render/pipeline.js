@@ -24,7 +24,7 @@ export class Pipeline {
     this.ao2 = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
     this.mips = [0, 1, 2, 3].map(() => new THREE.WebGLRenderTarget(4, 4, half));
     this.ups = [0, 1, 2].map(() => new THREE.WebGLRenderTarget(4, 4, half));
-    this.street = new Mirror(new THREE.Vector3(0, 0.01, 0), new THREE.Vector3(0, 1, 0));
+    this.street = new Mirror(new THREE.Vector3(0, 0.01, 0), new THREE.Vector3(0, 1, 0), true);
     this.shop = new Mirror(new THREE.Vector3(0, 0, -8.02), new THREE.Vector3(0, 0, 1));
     this.blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.blank.needsUpdate = true;
     this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.white.needsUpdate = true;
@@ -122,7 +122,7 @@ export class Pipeline {
       uniforms: { mirror: v(this.blank), on: v(0), screen: shared.screen, sky: v(new THREE.Color()), rain: shared.rain, time: shared.time },
       vertexShader: 'varying vec3 w; void main() { w = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }',
       fragmentShader: `uniform sampler2D mirror; uniform float on; uniform vec2 screen; uniform vec3 sky; varying vec3 w;
-        void main() { vec3 e = normalize(cameraPosition - w); float f = 0.05 + 0.75 * pow(1.0 - abs(e.z), 3.0);
+        void main() { vec3 e = normalize(cameraPosition - w); float f = 0.05 + 0.75 * pow(max(0.0, 1.0 - abs(e.z)), 3.0);
           vec2 s = gl_FragCoord.xy / screen; s.x = 1.0 - s.x; s += vec2(sin(w.y * 3.0 + w.x), cos(w.x * 2.0)) * 0.0012;
           vec3 c = mix(sky, texture2D(mirror, s).rgb, on); float k = clamp(f + 0.05 * on, 0.0, 1.0) * step(0.0, e.z); gl_FragColor = vec4(c * k, k * 0.9); }`,
     });

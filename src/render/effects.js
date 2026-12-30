@@ -149,9 +149,10 @@ export class Effects {
         uniforms: { on: { value: 0 } }, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
         vertexShader: 'varying vec3 w, n; varying float h; void main() { h = uv.y; w = (modelMatrix * vec4(position, 1.0)).xyz; n = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }',
         fragmentShader: `uniform float on, time, rain; varying vec3 w, n; varying float h;
-          void main() { vec3 v = normalize(cameraPosition - w); float edge = pow(abs(dot(v, normalize(n))), 2.2);
+          void main() { float k = clamp(h, 0.0, 1.0); // smoothed edges read slightly outside the mesh, and pow() of a negative is garbage on some cards
+            vec3 v = normalize(cameraPosition - w); float edge = pow(abs(dot(v, normalize(n))), 2.2);
             float drift = 0.8 + 0.2 * sin(w.x * 1.9 + time * 0.4) * sin(w.y * 1.4 - time * 0.25 + w.z);
-            gl_FragColor = vec4(vec3(1.0, 0.66, 0.32) * on * edge * pow(h, 1.7) * drift * (0.13 + rain * 0.10), 1.0); }`,
+            gl_FragColor = vec4(vec3(1.0, 0.66, 0.32) * on * edge * pow(k, 1.7) * drift * (0.13 + rain * 0.10), 1.0); }`,
       }));
       m.position.set(l.position.x, l.position.y - 2.1, l.position.z);
       m.frustumCulled = true;
