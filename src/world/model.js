@@ -1,8 +1,10 @@
 // Loads the city modelled in Blender (see blender/) and dresses it in the game's materials.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import cityUrl from '../assets/city.glb?url';
+import liteUrl from '../assets/city-lite.glb?url';
 import dezUrl from '../assets/dez.glb?url';
 import pilarUrl from '../assets/pilar.glb?url';
 import vernUrl from '../assets/vern.glb?url';
@@ -93,14 +95,28 @@ export function furnitureShapes(parts) {
   }]));
 }
 
+/** The same model with a quarter of the triangles, for people further away. Shares everything but the list of corners. */
+function lighter(geo) {
+  const { position } = geo.attributes;
+  const flat = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) flat.set([position.getX(i), position.getY(i), position.getZ(i)], i * 3);
+  const [index] = MeshoptSimplifier.simplify(new Uint32Array(geo.index.array), flat, 3, Math.floor(geo.index.count / 12) * 3, 0.02);
+  const g = new THREE.BufferGeometry();
+  Object.assign(g.attributes, geo.attributes);
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  return g;
+}
+
 export async function loadCity(onProgress) {
-  const [gltf, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(dezUrl), read(pilarUrl), read(vernUrl)]);
+  const [gltf, small, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(liteUrl), read(dezUrl), read(pilarUrl), read(vernUrl)]);
   const city = new THREE.Group();
   city.userData.blocks = true;
   const parts = {};
-  for (const o of meshesIn(gltf)) {
+  for (const [o, lite] of [...meshesIn(gltf).map((o) => [o, false]), ...meshesIn(small).map((o) => [o, true])]) {
     const name = nameOf(o);
     const [zone, cast, look] = name.split('|');
+    const bright = look === 'lamp' || look === 'glow'; // tiny and easy to spot: always the full version
+    if (lite && bright) continue;
     if (!looks[look]) throw new Error(`Unexpected mesh in the city model: ${o.name}`);
     const mesh = new THREE.Mesh(o.geometry, looks[look]);
     o.matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale);
@@ -110,11 +126,12 @@ export async function loadCity(onProgress) {
     if (zone.startsWith('part_')) { (parts[zone.slice(5)] ??= []).push(mesh); continue; }
     mesh.updateMatrix();
     mesh.matrixAutoUpdate = false;
-    mesh.geometry.computeBoundingSphere();
-    const s = mesh.geometry.boundingSphere;
-    mesh.userData.middle = s.center.clone().applyMatrix4(mesh.matrix);
-    mesh.userData.reach = s.radius * mesh.matrix.getMaxScaleOnAxis();
+    mesh.geometry.computeBoundingBox();
+    mesh.userData.lite = bright ? null : lite;
+    mesh.userData.box = mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrix);
     city.add(mesh);
   }
+  await MeshoptSimplifier.ready;
+  for (const { scene } of [dez, pilar, vern]) scene.traverse((o) => { if (o.isMesh) o.geometry.light = lighter(o.geometry); });
   return { city, parts, people: { dez, pilar, vern } };
 }

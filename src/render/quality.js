@@ -1,11 +1,12 @@
 // Graphics presets, plus the sliders that override them, and the rules for picking one when the player hasn't.
 // cap: most device pixels drawn per screen pixel. lamps: streetlights that really light things (the rest keep their glow on the ground). far: where the fog closes, and nothing past it is drawn.
+// look: which materials (see surfaces.js). detail: metres out to where blocks switch to the light version of the city.
 export const PRESETS = {
-  basic: { shadows: 0, reflections: 0, particles: 0, resolution: 0.5, motionBlur: 0, post: false, samples: 0, ao: 0, bloom: false, volumetrics: false, cap: 1, lamps: 2, far: 62 },
-  low: { shadows: 0, reflections: 0, particles: 0.3, resolution: 0.75, motionBlur: 0, post: false, samples: 0, ao: 0, bloom: false, volumetrics: false, cap: 1, lamps: 4, far: 130 },
-  medium: { shadows: 1, reflections: 0, particles: 0.6, resolution: 1, motionBlur: 0, post: true, samples: 0, ao: 0, bloom: true, volumetrics: false, cap: 1.25, lamps: 6, far: 130 },
-  high: { shadows: 2, reflections: 1, particles: 1, resolution: 1, motionBlur: 0.35, post: true, samples: 4, ao: 8, bloom: true, volumetrics: true, cap: 2, lamps: 6, far: 130 },
-  ultra: { shadows: 3, reflections: 2, particles: 1.6, resolution: 1.5, motionBlur: 0.35, post: true, samples: 4, ao: 14, bloom: true, volumetrics: true, cap: 2, lamps: 6, far: 130 },
+  basic: { shadows: 0, reflections: 0, particles: 0, resolution: 0.5, motionBlur: 0, post: false, samples: 0, ao: 0, bloom: false, volumetrics: false, cap: 1, lamps: 2, far: 62, look: 'simple', detail: 0 },
+  low: { shadows: 0, reflections: 0, particles: 0.3, resolution: 0.75, motionBlur: 0, post: false, samples: 0, ao: 0, bloom: false, volumetrics: false, cap: 1, lamps: 4, far: 130, look: 'normal', detail: 10 },
+  medium: { shadows: 1, reflections: 0, particles: 0.6, resolution: 1, motionBlur: 0, post: true, samples: 0, ao: 0, bloom: true, volumetrics: false, cap: 1.25, lamps: 6, far: 130, look: 'rich', detail: 35 },
+  high: { shadows: 2, reflections: 1, particles: 1, resolution: 1, motionBlur: 0.35, post: true, samples: 4, ao: 8, bloom: true, volumetrics: true, cap: 2, lamps: 6, far: 130, look: 'rich', detail: 70 },
+  ultra: { shadows: 3, reflections: 2, particles: 1.6, resolution: 1.5, motionBlur: 0.35, post: true, samples: 4, ao: 14, bloom: true, volumetrics: true, cap: 2, lamps: 6, far: 130, look: 'rich', detail: 999 },
 };
 export const NAMES = { basic: 'Bare minimum', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
 const LADDER = Object.keys(PRESETS);

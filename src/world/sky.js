@@ -32,7 +32,7 @@ export class Sky {
 
     this.uniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sun: { value: new THREE.Vector3() }, moon: { value: new THREE.Vector3() }, night: { value: 0 }, cloud: { value: 0 }, disc: { value: 1 }, time: { value: 0 } };
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(200, 24, 16), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.uniforms,
+      side: THREE.BackSide, defines: { WISPS: 1 }, depthWrite: false, fog: false, toneMapped: false, uniforms: this.uniforms,
       vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `
         varying vec3 d; uniform vec3 top, horizon, sun, moon; uniform float night, cloud, disc, time;
@@ -50,6 +50,7 @@ export class Sky {
           vec3 cell = floor(n * 90.0);
           vec3 f = fract(n * 90.0) - 0.5;
           c += step(0.993, hash(cell)) * smoothstep(0.35, 0.05, length(f)) * night * smoothstep(0.05, 0.4, n.y);
+          #ifdef WISPS
           // High cloud: wisps on a clear day, a lid on a bad one
           vec2 q = n.xz / (max(n.y, 0.0) + 0.22);
           float f1 = fbm(q * 1.3 + time * 0.012), f2 = fbm(q * 1.3 + sun.xz * 0.12 + time * 0.012);
@@ -58,11 +59,14 @@ export class Sky {
           float edge = clamp(0.5 + (f1 - f2) * 2.5, 0.0, 1.0);
           vec3 puff = mix(grey * mix(1.25, 0.75, cloud), mix(horizon * 1.25, grey * 1.1, cloud), edge);
           c = mix(c, puff, cover);
+          #else
+          c = mix(c, mix(horizon, vec3(dot(horizon, vec3(0.3, 0.5, 0.2))), 0.5), cloud * 0.8 * step(0.3, cloud));
+          #endif
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
     }));
-    this.dome.renderOrder = -1;
+    this.dome.renderOrder = 4; // after everything solid, so it's only worked out where you can actually see sky
     this.dome.frustumCulled = false;
 
     // What shiny things reflect and what fills the shade: the same sky over a plain street, captured into a light probe
@@ -104,6 +108,9 @@ export class Sky {
 
     this.c = { top: new THREE.Color(), horizon: new THREE.Color(), key: new THREE.Color(), amb: new THREE.Color() };
   }
+
+  /** The lightest preset goes without the high clouds. */
+  setWisps(on) { const { defines } = this.dome.material; if (on) defines.WISPS = 1; else delete defines.WISPS; this.dome.material.needsUpdate = true; }
 
   update(minutes, focus, dt, weather = CLEAR) {
     const h = minutes / 60;

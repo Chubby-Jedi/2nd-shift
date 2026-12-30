@@ -6,6 +6,7 @@ import atlasUrl from '../assets/surfaces.webp?url';
 import table from '../world/surfaces.json';
 import { materials, seeThrough } from '../world/kit.js';
 import { wind, foliageSway } from '../world/model.js';
+import { plain } from './simple.js';
 
 // Three.js runs the full lighting sum for every lamp on every pixel, even lamps that are off or too far away to reach it.
 // Those add exactly nothing, so skipping them changes no pixel and saves a lot.
@@ -218,11 +219,11 @@ export const rich = {
   clear: dress(std({ ...glass, ...seeThrough(0.3) })),
   lamp: dress(std({ emissive: '#ffd79a', emissiveIntensity: 0 })),
 };
-const swap = new Map(Object.entries(rich).map(([k, m]) => [materials[k], m]));
-const back = new Map([...swap].map(([a, b]) => [b, a]));
+const LOOKS = { normal: materials, rich, simple: { ...materials, ...plain } };
+const keyOf = new Map(Object.values(LOOKS).flatMap((set) => Object.entries(set).map(([k, m]) => [m, k])));
 
-/** Put every mesh in the scene on textured or plain materials. */
-export function wear(scene, textured) {
-  const map = textured ? swap : back;
-  scene.traverse((o) => { if (o.isMesh && map.has(o.material)) o.material = map.get(o.material); });
+/** Put every mesh in the scene on 'rich' (textured), 'normal' or 'simple' (no graphics card) materials. */
+export function wear(scene, look) {
+  const set = LOOKS[look];
+  scene.traverse((o) => { const k = o.isMesh && keyOf.get(o.material); if (k && set[k]) o.material = set[k]; });
 }

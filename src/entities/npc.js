@@ -30,16 +30,20 @@ function contactShade(size) {
 function rigged(gltf) {
   const root = clone(gltf.scene);
   const bones = {};
+  const bodies = [];
   root.traverse((o) => {
     if (o.isBone) bones[o.name] = o;
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true;
     o.frustumCulled = false;
-    o.material = dress(o.material.clone(), { skin: true });
+    const { map } = o.material;
+    const looks = { rich: dress(o.material.clone(), { skin: true }), simple: new THREE.MeshLambertMaterial({ map }) };
+    o.material = looks.rich;
+    bodies.push({ mesh: o, looks, full: o.geometry, light: o.geometry.light });
   });
   const mixer = new THREE.AnimationMixer(root);
   const clips = Object.fromEntries(gltf.animations.map((a) => [a.name, mixer.clipAction(a).play()]));
-  return { root, bones, mixer, clips };
+  return { root, bones, mixer, clips, bodies };
 }
 
 const HOME_RANGE = 10; // Dez only wanders while the player is further than this
@@ -68,6 +72,12 @@ export class NPC {
   }
 
   greet() { this.wave = 1.6; }
+
+  /** Fewer triangles past `near` metres, and plainer paint on the lightest preset. */
+  dressFor(camera, simple, near) {
+    const light = Math.hypot(camera.x - this.x, camera.z - this.z) > near;
+    for (const b of this.model.bodies) { b.mesh.geometry = light ? b.light : b.full; b.mesh.material = simple ? b.looks.simple : b.looks.rich; }
+  }
 
   update(dt, player) {
     this.time += dt;

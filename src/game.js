@@ -31,6 +31,7 @@ import { loadSurfaces, wear, shared } from './render/surfaces.js';
 import { Pipeline } from './render/pipeline.js';
 import { Effects } from './render/effects.js';
 import { Meter } from './render/meter.js';
+import { Sight } from './render/sight.js';
 import { Weather } from './render/weather.js';
 
 const AUTOSAVE = 20;
@@ -101,6 +102,7 @@ export class Game {
     this.pipeline.prepass(model.city);
     Pipeline.tagReflected(this.scene);
     this.marker.layers.set(0);
+    this.setupSight(model.city);
     this.setupInteractions();
     this.setupInput(canvas);
     this.bindState();
@@ -533,9 +535,10 @@ export class Game {
       Object.assign(l.shadow.camera, { near: inside.includes(l) ? 0.25 : 0.7, far: 18 });
     }
     this.sky.rich = gfx.post;
+    this.sky.setWisps(gfx.look !== 'simple');
     this.sky.envKey = '';
-    wear(this.scene, gfx.post);
-    this.greenhouse.onSync = () => wear(this.scene, this.gfx.post);
+    wear(this.scene, gfx.look);
+    this.greenhouse.onSync = () => wear(this.scene, this.gfx.look);
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     this.resize();
   }
@@ -614,7 +617,6 @@ export class Game {
   draw(minutes, dt) {
     const near = this.gfx.shadows > 1 ? CASTERS : this.gfx.lamps;
     if (near < this.city.lampLights.length) this.passShadows(this.camera.position, near);
-    this.hideFar();
     this.sky.capture(minutes);
     const { x, z } = this.camera.position;
     const above = this.builder.on;
@@ -623,14 +625,39 @@ export class Game {
     if (this.gfx.shadows > 1 && home && (this.lampTick = (this.lampTick ?? 0) + 1) % 20 === 0) this.city.apartment.light.shadow.needsUpdate = true;
     this.effects.update(dt, this.camera, this.sky, this.weather, home && !above ? 1 : 0);
     this.sound.setRain(this.mode === 'play' ? this.weather.rain * (home || (x > -8 && x < 6 && z < -8 && z > -18) ? 0.3 : 1) : 0);
+    for (const n of Object.values(this.npcs)) n.dressFor(this.camera.position, this.gfx.look === 'simple', { simple: 0, normal: 5 }[this.gfx.look] ?? 16);
+    this.sight.update(this.camera, this.gfx, above);
     this.pipeline.render(this.sky, this.weather, dt);
+    this.sight.restore();
   }
 
-  /** Lower presets close the fog early. Whatever is behind it doesn't need drawing. */
-  hideFar() {
-    const { far } = this.gfx;
-    const p = this.camera.position;
-    for (const m of this.blocks ??= this.scene.children.find((o) => o.userData.blocks).children) m.visible = m.geometry.boundingSphere ? m.userData.middle.distanceTo(p) - m.userData.reach < far : true;
+  /** Tell the culling where everything is. Things that move are asked for their box every frame. */
+  setupSight(city) {
+    const sight = (this.sight = new Sight(this.scene, () => this.city.apartment.door.angle < 0.02));
+    // Both versions of a block share one box, so exactly one of them shows
+    const boxes = {};
+    for (const m of city.children) (boxes[m.name] ??= new THREE.Box3()).union(m.userData.box);
+    for (const m of city.children) {
+      const zone = m.name.split('|')[0];
+      const at = { apt: 'home', shop: 'shop' }[zone] ?? 'out';
+      const fine = /^(sky\|.*glass|ground\d\d\|.*foliage)/.test(m.name); // lost in the fog, or too small to miss
+      for (const o of [m, m.userData.depth]) if (o) sight.add(o, at, { box: boxes[m.name], lite: m.userData.lite, ground: zone.startsWith('ground'), fine });
+    }
+    for (const n of Object.values(this.npcs)) {
+      const box = new THREE.Box3();
+      const { position: p } = n.model.root;
+      sight.add(n.model.root, n.id === 'pilar' ? 'shop' : 'out', { box: () => box.set(box.min.set(p.x - 0.8, p.y, p.z - 0.8), box.max.set(p.x + 0.8, p.y + 2.1, p.z + 0.8)), moves: true });
+    }
+    for (const c of this.sky.clouds.children) sight.add(c, 'out', { box: new THREE.Box3(new THREE.Vector3(-150, 25, -150), new THREE.Vector3(150, 70, 150)) });
+    sight.add(this.city.pigeons.mesh, 'out', { box: new THREE.Box3(new THREE.Vector3(-46, 0, -12), new THREE.Vector3(10, 14, 32)), moves: true, fine: true });
+    // Signs, posters and the like: each is one small thing in one place
+    for (const o of this.scene.children) {
+      if (!o.isMesh || o.name === 'pane' || o.isInstancedMesh || !o.frustumCulled || o === this.marker) continue;
+      o.updateMatrixWorld();
+      const box = new THREE.Box3().setFromObject(o);
+      const mid = box.getCenter(new THREE.Vector3());
+      sight.add(o, Sight.place(mid), { box });
+    }
   }
 
   /** Frame counter, and the safety net: a preset the game picked gets lowered if it runs badly. One you picked is only overruled when it can't be played. */

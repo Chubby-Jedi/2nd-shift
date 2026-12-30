@@ -4,16 +4,19 @@ Everything is written in game coordinates (x east, y up, z south, metres) and tu
 into Blender's z-up space at the very end. Colour lives on the vertices, so the whole
 city needs only a handful of materials.
 """
-import math, random
+import math, os, random
 from contextlib import contextmanager
 import bmesh, bpy
 from mathutils import Matrix, Vector
 
 rng = random.Random(7)
+jit_rng = random.Random(8)  # for per-face and per-corner variation, so models with fewer faces still place everything the same
+# The light version of the city, for far away and for slow machines: same shapes and colours, no bevels, fewer sides
+LITE = bool(os.environ.get('LITE'))
 OBJECTS = []
 _cur = None
 _stack = [Matrix.Identity(4)]
-CUT = 1.3      # big faces are split this fine so baked shading has somewhere to live
+CUT = 3.2 if LITE else 1.3      # big faces are split this fine so baked shading has somewhere to live
 
 
 def rgb(c):
@@ -72,12 +75,13 @@ def emit(bm, color, mat='solid', flat=False, jit=0.0, cut=None):
     for f in bm.faces:
         c = rgb(fn(f.calc_center_median(), f.normal)) if fn else base
         if jit:
-            c = mul(c, 1 + rng.uniform(-jit, jit))
+            c = mul(c, 1 + jit_rng.uniform(-jit, jit))
         f[layer] = c
     bm.transform(m)
     if m.determinant() < 0:
         bmesh.ops.reverse_faces(bm, faces=bm.faces)
     size = cut or _cur.cut
+    if LITE and size < CUT: size = max(1.4, size * 2)
     spread = [max(v.co[i] for v in bm.verts) - min(v.co[i] for v in bm.verts) for i in range(3)]
     axis = spread.index(max(spread))  # wood grain runs the long way
     for axis in range(3):
@@ -127,6 +131,7 @@ def box(x, y, z, w, h, d, color, mat='solid', r=0.0, seg=1, rot=None, taper=None
             v.co.x *= taper[0]; v.co.z *= taper[1]
     if r and r < .05 and (_stack[-1] @ Vector((x, y, z))).y > 6:
         r = 0  # nobody can see a 2 cm bevel four floors up
+    if LITE and r < .12: r = 0
     if r:
         r = min(r, w * .49, h * .49, d * .49)
         bevel(bm, r, seg, [e for e in bm.edges if not top_only or all(v.co.y > 0 for v in e.verts)])
@@ -140,6 +145,7 @@ def span(x0, x1, y0, y1, z0, z1, color, mat='solid', **k):
 
 def lathe(x, y, z, profile, color, mat='solid', n=16, rot=None, cap=True, **k):
     """Spin a list of (radius, height) around y."""
+    if LITE: n = max(5, round(n * .55))
     bm = bmesh.new()
     rings = []
     for r, h in profile:
@@ -173,9 +179,10 @@ def cyl(x, y, z, r_top, r_bot, h, color, mat='solid', n=14, r=0.0, rot=None, **k
 
 def ball(x, y, z, r, color, mat='solid', sub=2, scale=(1, 1, 1), noise=0.0, flat=False, rot=None, **k):
     bm = bmesh.new()
+    if LITE: sub = max(1, sub - 1)
     bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r)
     for v in bm.verts:
-        q = 1 + rng.uniform(-noise, noise)
+        q = 1 + jit_rng.uniform(-noise, noise)
         v.co = Vector((v.co.x * scale[0], v.co.y * scale[1], v.co.z * scale[2])) * q
     _pre(bm, x, y, z, rot)
     emit(bm, color, mat, flat=flat, **k)
@@ -183,6 +190,7 @@ def ball(x, y, z, r, color, mat='solid', sub=2, scale=(1, 1, 1), noise=0.0, flat
 
 def tube(points, r, color, mat='solid', n=7, r_end=None, closed=False, **k):
     """A pipe along a list of points."""
+    if LITE: n = max(3, round(n * .55))
     pts = [Vector(p) for p in points]
     bm = bmesh.new()
     rings = []
@@ -222,7 +230,7 @@ def extrude(poly, depth, color, mat='solid', r=0.0, seg=1, x=0, y=0, z=0, rot=No
         j = (i + 1) % len(poly)
         bm.faces.new((a[i], a[j], b[j], b[i]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    if r:
+    if r and not LITE:
         bevel(bm, r, seg, angle=.45)
     big = [f for f in bm.faces if len(f.verts) > 4]
     if big:
