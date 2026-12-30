@@ -14,6 +14,7 @@
     "test:lights": "node tests/lights.mjs",
     "test:build": "node tests/build.mjs",
     "test:startup": "node tests/startup.mjs",
+    "test:playtest": "node tests/playtest.mjs",
     "test:shop": "node tests/shop.mjs",
     "test:layout": "node tests/layout.mjs",
     "test:upgrades": "node tests/upgrades.mjs",
