@@ -16,7 +16,7 @@ async function point(col, row) {
   await frames();
 }
 const click = async () => { await page.mouse.down(); await page.mouse.up(); await frames(); };
-const says = () => page.locator('.build-head p').innerText();
+const says = () => page.locator('.build-tag').innerText();
 const take = (name) => page.locator('.stock-item', { hasText: name }).click();
 /** Turn what you're carrying until it faces the way you want. */
 const face = async (rot) => { for (let i = 0; i < 4 && await G(() => window.__game.placement.active.rot) !== rot; i++) { await kb.press('KeyR'); await frames(); } };

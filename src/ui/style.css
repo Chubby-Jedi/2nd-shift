@@ -198,7 +198,7 @@ input[type='range'] { width: 100%; accent-color: var(--brick); }
 
 .set select { font: inherit; padding: .25rem .4rem; border: 2px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
 .set input[type='checkbox'] { justify-self: start; width: 1.2rem; height: 1.2rem; accent-color: var(--brick); }
-.fps { position: fixed; right: 8px; bottom: 6px; color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: pre-line; text-align: right; font-variant-numeric: tabular-nums; }
+.fps { position: fixed; left: 10px; bottom: 8px; font-size: .88rem; color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: pre-line; font-variant-numeric: tabular-nums; }
 
 /* Building view */
 .buildbar { display: none; position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(860px, calc(100% - 36px)); padding: 14px 18px; border-radius: 14px; background: var(--card); box-shadow: 0 14px 40px rgb(16 22 42 / .4); gap: 10px; pointer-events: auto; }

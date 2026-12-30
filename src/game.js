@@ -344,7 +344,7 @@ export class Game {
   buy(item, count) {
     // Buying an upgrade puts the next, dearer one under the mouse. The second half of a double-click shouldn't buy that too.
     const oneOff = item.left === 1;
-    if (oneOff && this.bought?.id === item.id && performance.now() - this.bought.at < 700) return;
+    if (oneOff && this.bought?.id === item.id && performance.now() - this.bought.at < 500) return;
     const r = this.state.buy(item.id, count);
     if (!r.ok) { this.refuse(r); return; }
     this.bought = { id: item.id, at: performance.now() };
