@@ -295,9 +295,9 @@ def busstop():
     c = '#35607a'
     for x in (-1.5, 1.5):
         for z in (-.5, .45): box(x, 0, z, .08, 2.35, .08, c, r=.015)
-        box(x, .35, -.02, .03, 1.75, .85, '#8fb8cc', 'glassDark')
+        box(x, .35, -.02, .03, 1.75, .85, '#8fb8cc', 'clear')
     extrude([(-.75, 0), (.72, .12), (.72, .2), (-.75, .1)], 3.3, mul(c, 1.15), r=.02, y=2.35, rot=(0, math.pi / 2, 0))
-    for i in range(3): box(-1 + i, .35, -.5, .94, 1.75, .03, '#8fb8cc', 'glassDark')
+    for i in range(3): box(-1 + i, .35, -.5, .94, 1.75, .03, '#8fb8cc', 'clear')
     for i in range(4): box(-1.5 + i, .3, -.5, .06, 1.95, .06, c)
     box(0, .3, -.5, 3, .06, .07, c); box(0, 2.1, -.5, 3, .06, .07, c)
     for i in range(3): box(-.2, .45, -.33 + i * .15, 2.2, .045, .12, WOOD, r=.012, jit=.06)

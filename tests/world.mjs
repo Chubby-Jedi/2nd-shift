@@ -84,6 +84,23 @@ const r = await page.evaluate(() => {
     areas: { store: inside(-7, 5, -17, -9), court: inside(-6, 12, 12, 26), park: inside(-28, -10, 9, 30), alley: inside(-13, -9, -17, -9) },
   };
 });
+// People look at you, from any side, however long you stand there
+const stares = await page.evaluate(() => {
+  const g = window.__game;
+  const V = g.camera.position.constructor;
+  const out = [];
+  for (const n of Object.values(g.npcs)) for (const a of [0, 0.7, -0.7]) for (const frames of [60, 300]) {
+    const at = n.def.face + a;
+    const you = { x: n.x + Math.sin(at) * 2, z: n.z + Math.cos(at) * 2 };
+    if (frames === 60 && a) n.greet();
+    for (let i = 0; i < frames; i++) n.update(1 / 30, you);
+    n.model.root.updateMatrixWorld(true);
+    const d = new V(0, 0, 1).transformDirection(n.model.bones.head.matrixWorld);
+    const off = Math.atan2(d.x, d.z) - Math.atan2(you.x - n.x, you.z - n.z);
+    out.push([n.id, a, frames, Math.abs(Math.atan2(Math.sin(off), Math.cos(off)))]);
+  }
+  return out;
+});
 console.log(JSON.stringify({ room, ...r }, null, 1));
 await close();
 assert.ok(r.shut[0] > -28 && r.shut[1] < -18 && r.shut[2] > -15.5 && r.shut[3] < -8, 'closed apartment leaks');
@@ -94,6 +111,7 @@ for (const [k, n] of Object.entries(r.areas)) assert.ok(n > 200, `${k} is cut of
 assert.equal(room.lights, 4, 'room is too small for four lights');
 assert.equal(room.lit, 12);
 assert.ok(room.refusals.every(Boolean), 'placed furniture somewhere silly');
+for (const [id, a, n, off] of stares) assert.ok(off < 0.35, `${id} looks ${off.toFixed(2)} rad past you (side ${a}, ${n} frames)`);
 assert.equal(r.strays, 0, 'sprinting got through a wall');
 assert.deepEqual(errors, []);
 console.log('world ok');

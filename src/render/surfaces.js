@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import atlasUrl from '../assets/surfaces.webp?url';
 import table from '../world/surfaces.json';
-import { materials } from '../world/kit.js';
+import { materials, seeThrough } from '../world/kit.js';
 import { wind, foliageSway } from '../world/model.js';
 
 const SIZE = 512;
@@ -160,6 +160,8 @@ export function dress(mat, { surfaces = false, thin = 0, sway = false, skin = fa
       .replace('#include <lights_fragment_end>', `
         #include <lights_fragment_end>
         float skylight = mix(1.0, room1 > room2 ? roomLight.x : roomLight.y, inside);
+${surfaces ? `        // Flat upright things (signs, van sides) can catch a lamp dead on and flare
+        if (abs(gn.y) < 0.5) reflectedLight.directSpecular *= min(1.0, 0.35 / max(1e-3, max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b))));` : ''}
         reflectedLight.indirectDiffuse *= skylight;
         reflectedLight.indirectSpecular *= min(1.0, skylight * skylight) * mix(1.0, 0.6, inside);
         // Thin things glow when the sun is behind them
@@ -196,6 +198,7 @@ export const rich = {
   foliage: dress(std({ roughness: 0.8 }), { thin: 0.9, sway: true }),
   glassLit: dress(std({ ...glass, emissive: '#ffc873', emissiveIntensity: 0 })),
   glassDark: dress(std({ ...glass, emissive: '#5a78b8', emissiveIntensity: 0.05 })),
+  clear: dress(std({ ...glass, ...seeThrough(0.3) })),
   lamp: dress(std({ emissive: '#ffd79a', emissiveIntensity: 0 })),
 };
 const swap = new Map(Object.entries(rich).map(([k, m]) => [materials[k], m]));

@@ -23,12 +23,16 @@ function prepare(geo, color, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx =
   return g;
 }
 
+// Vertex alpha holds the surface id (4/255 for plain), not opacity, so see-through things have to cancel it out
+export const seeThrough = (opacity) => ({ transparent: true, opacity: (opacity * 255) / 4, depthWrite: false });
+
 export const materials = {
   solid: new THREE.MeshLambertMaterial({ vertexColors: true }),
   foliage: new THREE.MeshLambertMaterial({ vertexColors: true }), // sways, see model.js
   // Window groups. Their glow is driven by the day/night cycle.
   glassLit: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffc873', emissiveIntensity: 0 }),
   glassDark: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#5a78b8', emissiveIntensity: 0.05 }),
+  clear: new THREE.MeshLambertMaterial({ vertexColors: true, ...seeThrough(0.3) }), // bus shelter glass
   lamp: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffd79a', emissiveIntensity: 0 }),
   glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
 };

@@ -231,7 +231,7 @@ def surface(o, i):
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 MATS = {}
-for name, glow in (('solid', 0), ('foliage', 0), ('glassLit', .6), ('glassDark', 0), ('lamp', 1), ('glow', 1)):
+for name, glow in (('solid', 0), ('foliage', 0), ('glassLit', .6), ('glassDark', 0), ('clear', 0), ('lamp', 1), ('glow', 1)):
     m = MATS[name] = bpy.data.materials.new(name)
     try: m.use_nodes = True
     except Exception: pass
@@ -255,7 +255,7 @@ def make(name, parts, mats):
                 f.append(remap[v])
             if len(set(f)) < 3: continue
             fs.append(f); ms.append(mats.index(o.mats[i]))
-            strength = {'glassLit': .25, 'glassDark': .45, 'lamp': 0, 'glow': 0, 'foliage': .5}.get(o.mats[i], .68)
+            strength = {'glassLit': .25, 'glassDark': .45, 'clear': 0, 'lamp': 0, 'glow': 0, 'foliage': .5}.get(o.mats[i], .68)
             tag = (surface(o, i) * 8 + 4) / 255  # spaced out so 8-bit rounding cannot change it
             for n, a in zip(NORMALS[k][i], AO[k][i]):
                 ns.append((n.x, -n.z, n.y))

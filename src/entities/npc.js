@@ -147,7 +147,11 @@ export class NPC {
     clips.wave.setEffectiveWeight(this.hello);
     clips.walk?.setEffectiveWeight(gait * (1 - this.hello));
     clips.idle.setEffectiveWeight((1 - gait) * (1 - this.hello));
+    // The mixer skips bones that didn't change, so undo last frame's head turn or it piles up
+    const aimed = [bones.chest, bones.neck, bones.head];
+    aimed.forEach((b, i) => this.posed && b.quaternion.copy(this.posed[i]));
     mixer.update(dt);
+    this.posed = aimed.map((b) => b.quaternion.clone());
     bones.neck.rotateY(this.turn * 0.3);
     bones.head.rotateY(this.turn * 0.45);
   }

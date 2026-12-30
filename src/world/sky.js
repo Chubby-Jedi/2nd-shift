@@ -149,6 +149,7 @@ export class Sky {
     this.key.position.set(fx, 0, fz).addScaledVector(dir, 60);
 
     const n = (this.night = h > 12 ? smooth(18, 19.8, h) : 1 - smooth(5.2, 6.6, h));
+    if (this.rich) this.hemi.intensity *= 1 + n * 0.7; // moonlight, so you can still see who you're selling to
     this.uniforms.night.value = n;
     this.gold = Math.max(smooth(16.8, 18.2, h) * (1 - smooth(19.5, 20.5, h)), smooth(5.6, 6.4, h) * (1 - smooth(7, 8.8, h)));
     materials.glassLit.emissiveIntensity = n * 0.95;
