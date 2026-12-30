@@ -46,6 +46,7 @@ async function face(x, z, y = null) {
 }
 async function walk(...points) {
   for (const [x, z] of points) {
+    if (await G(([tx, tz]) => Math.hypot(tx - window.__game.player.x, tz - window.__game.player.z) < 0.7, [x, z])) continue; // already there: a tap of the key would overshoot
     await face(x, z);
     await kb.down('ShiftLeft'); await kb.down('KeyW');
     const from = Date.now();
@@ -66,6 +67,18 @@ async function walk(...points) {
     }
     await kb.up('KeyW'); await kb.up('ShiftLeft');
   }
+}
+/** Shuffle to an exact spot with short taps of the key, for work that depends on where you stand. */
+async function creep(x, z) {
+  for (let i = 0; i < 20; i++) {
+    await G(() => new Promise((r) => { setTimeout(r, 350); })); // come to a stop first
+    if (await G(([tx, tz]) => Math.hypot(tx - window.__game.player.x, tz - window.__game.player.z) < 0.4, [x, z])) return;
+    await face(x, z);
+    await kb.down('KeyW');
+    await G(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }));
+    await kb.up('KeyW');
+  }
+  throw new Error(`could not settle at ${x},${z}`);
 }
 async function use(id, kind, key = 'KeyE') {
   const pos = await G((i) => { const p = window.__game.interactions.items.find((n) => n.id === i).pos; return [p.x, p.z, p.y]; }, id);
@@ -133,5 +146,5 @@ async function sellTo(id) {
   await kb.press('KeyE');
   return shown;
 }
-return { page, kb, G, data, log, face, walk, use, choose, frames, until, idle, go, putDown, tend, packAll, sellTo, errors, close };
+return { page, kb, G, data, log, face, walk, creep, use, choose, frames, until, idle, go, putDown, tend, packAll, sellTo, errors, close };
 }
