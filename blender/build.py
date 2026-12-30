@@ -112,6 +112,12 @@ for o in OBJECTS:
     if o.group.startswith('part'): continue
     off = len(allv); allv += o.verts; allp += [[off + i for i in f] for f in o.faces]
 TREE = BVHTree.FromPolygons(allv, allp, epsilon=0.0)
+# Loose furniture is shaded by itself and the floor it stands on, because it can stand anywhere
+LOOSE = {}
+for k, o in enumerate(OBJECTS):
+    if o.name.startswith('Apartment furniture.'):
+        n = len(o.verts)
+        LOOSE[k] = BVHTree.FromPolygons(list(o.verts) + [Vector(p) for p in ((-9, 0, -9), (-9, 0, 9), (9, 0, 9), (9, 0, -9))], [list(f) for f in o.faces] + [[n, n + 1, n + 2, n + 3]], epsilon=0.0)
 FACADES = {b['id'] for b in L['buildings']}  # short reach: sills and shutters should smudge, not blacken
 RAYS = 10 if FAST else 40
 DIRS = []
@@ -121,13 +127,14 @@ for i in range(RAYS):
 
 def bake(k):
     o = OBJECTS[k]
-    if o.group == 'sky' or o.group.startswith('part'): return [[1.0] * len(f) for f in o.faces]
-    reach = 1.5 if o.group in ('apt', 'shop') else 1.0 if o.name in FACADES else 2.6
+    tree = LOOSE.get(k, TREE)
+    if o.group == 'sky' or o.group.startswith('part') and k not in LOOSE: return [[1.0] * len(f) for f in o.faces]
+    reach = 1.5 if o.group in ('apt', 'shop') or k in LOOSE else 1.0 if o.name in FACADES else 2.6
     seen, out = {}, []
     def look(p, n):
         t = n.orthogonal().normalized(); b = n.cross(t); start = p + n * .004; dark = 0
         for dx, dy, dz in DIRS[::3]:
-            hit = TREE.ray_cast(start, t * dx + b * dy + n * dz, .5)
+            hit = tree.ray_cast(start, t * dx + b * dy + n * dz, .5)
             if hit[0] is not None: dark += 1
         return dark == len(DIRS[::3])
     for f, ns in zip(o.faces, NORMALS[k]):
@@ -143,7 +150,7 @@ def bake(k):
             if key not in seen:
                 t = n.orthogonal().normalized(); b = n.cross(t); start = p + n * .015; dark = 0
                 for dx, dy, dz in DIRS:
-                    hit = TREE.ray_cast(start, t * dx + b * dy + n * dz, reach)
+                    hit = tree.ray_cast(start, t * dx + b * dy + n * dz, reach)
                     if hit[0] is not None: dark += 1 - hit[3] / reach
                 seen[key] = 1 - dark / RAYS
             row.append(seen[key])

@@ -1,5 +1,6 @@
 import { el } from './dom.js';
 import { formatClock } from '../core/state.js';
+import { ITEMS } from '../core/grid.js';
 
 export class Hud {
   constructor(root) {
@@ -85,12 +86,13 @@ export class Hud {
     this.carry.classList.toggle('on', !!a);
     if (!a) { this.carryKey = ''; return; }
     const key = `${a.why}${a.type}${a.id}`;
+    const { name, keep } = ITEMS[a.type];
     if (key === this.carryKey) return;
     this.carryKey = key;
     this.carry.replaceChildren(...[
-      el('b', { className: a.ok ? '' : 'bad' }, a.why || (a.type === 'pot' ? 'Pot fits here' : 'Grow light fits here')),
-      el('span', {}, el('kbd', {}, 'E'), 'Put down'), a.type === 'light' && el('span', {}, el('kbd', {}, 'R'), 'Turn'),
-      el('span', {}, el('kbd', {}, 'Q'), a.id ? 'Put in pockets' : 'Cancel'), a.id && el('span', {}, el('kbd', {}, 'F'), 'Leave it'),
+      el('b', { className: a.ok ? '' : 'bad' }, a.why || `${name} fits here`),
+      el('span', {}, el('kbd', {}, 'E'), 'Put down'), a.type !== 'pot' && el('span', {}, el('kbd', {}, 'R'), 'Turn'),
+      !(a.id && keep) && el('span', {}, el('kbd', {}, 'Q'), a.id ? 'Put away' : 'Cancel'), a.id && el('span', {}, el('kbd', {}, 'F'), 'Leave it'),
     ].filter(Boolean));
   }
 

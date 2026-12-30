@@ -6,8 +6,6 @@ const Y = 0.15; // floor height
 
 export const APARTMENT = { spawn: { x: -22.4, z: -11.4, yaw: -Math.PI / 2 - 0.25, pitch: -0.12 }, door: { x: -20.5, z: -8 } };
 
-/** Where furniture may go: the open floor, minus the landing inside the front door. */
-export const ROOM = { minX: -27.72, maxX: -18.12, minZ: -15.35, maxZ: -8.3, floor: Y, keepOut: { minX: -21.3, maxX: -19.7, minZ: -10, maxZ: -8 } };
 export const SINK = { x: -22.9, y: Y + 1.05, z: -15.0 };
 
 export function buildApartment(cols, scene, doorMeshes) {
@@ -18,15 +16,8 @@ export function buildApartment(cols, scene, doorMeshes) {
   const at = -8.08;
   cols.add(-28.03, -27.73, -15.6, -7.9);
   for (const [a, b] of [[-28, -26.3], [-26.3, -23.7], [-23.7, -21.05], [-19.95, -17.95]]) cols.add(a, b, at - 0.15, at + 0.15);
-  // Furniture
-  cols.add(-27.6, -25.5, -15.4, -12.2, false); // bed
-  cols.add(-25.3, -24.6, -15.4, -14.6, false); // nightstand
+  // Built in. Everything else in here is furniture, and lives in the save (see world/greenhouse.js)
   cols.add(-23.65, -19.45, -15.4, -14.55, false); // kitchen
-  cols.add(-26.35, -23.65, -9.6, -8.4, false); // couch
-  cols.addAt(-25, -10.75, 1.15, 0.65); // coffee table
-  cols.addAt(-27.15, -11.35, 0.85, 0.8); // moving boxes
-  cols.addAt(-27.3, -9, 0.3, 0.3); // lamp
-  cols.add(-19.25, -18.1, -14.05, -10.75, false); // workbench
 
   // Posters
   const poster = textSign('NO\nLOITERING\nUNTIL\n5 PM', 0.9, 1.2, { bg: '#22304a', fg: '#ffc145', size: 0.72, border: '#ffc145' });
@@ -65,5 +56,5 @@ export function buildApartment(cols, scene, doorMeshes) {
   const light = new THREE.PointLight('#ffd9a0', 14, 13, 1.5);
   light.position.set(-22.8, Y + 2.6, -11.6);
   scene.add(light);
-  return { door, light, benchPos: new THREE.Vector3(-18.66, Y + 0.9, -12.4) };
+  return { door, light };
 }

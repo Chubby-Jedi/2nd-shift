@@ -1,0 +1,27 @@
+{
+  "note": "One entry per property. Everything is measured in tiles of 1.2 m; halves are allowed because the grid snaps to half tiles. size: across, deep. cut: parts of that rectangle that are not floor (this makes L shapes, odd shapes and inside walls). fixed: built-in things. landing: floor inside the door that must stay clear. Each is [x, y, width, depth] from the back left corner. origin: that corner in the world. built: false means it is planned but cannot be bought yet.",
+  "tile": 1.2,
+  "list": [
+    {
+      "id": "apartment", "name": "Apartment 1B", "price": 0, "built": true,
+      "origin": { "x": -27.74, "z": -15.4 }, "floor": 0.15,
+      "size": [8, 6], "cut": [], "fixed": [[3, 0, 4, 1]], "landing": [[5.5, 4.5, 1, 1.5]],
+      "sink": { "x": -22.9, "z": -15.0 },
+      "start": [
+        { "type": "bench", "col": 14, "row": 3, "rot": 0 },
+        { "type": "bed", "col": 0, "row": 0, "rot": 0 },
+        { "type": "nightstand", "col": 4, "row": 0, "rot": 0 },
+        { "type": "rug", "col": 2, "row": 6, "rot": 0 },
+        { "type": "couch", "col": 3, "row": 10, "rot": 0 },
+        { "type": "table", "col": 4, "row": 7, "rot": 0 },
+        { "type": "boxes", "col": 0, "row": 6, "rot": 0 },
+        { "type": "lamp", "col": 0, "row": 10, "rot": 0 }
+      ]
+    },
+    { "id": "garage", "name": "Garage", "price": 600, "built": false, "size": [8, 10], "cut": [], "fixed": [], "landing": [[3, 8.5, 2, 1.5]] },
+    { "id": "house", "name": "Small house", "price": 2000, "built": false, "size": [10, 12], "cut": [[6, 0, 4, 5]], "fixed": [[0, 0, 3, 1]], "landing": [[4, 10.5, 1, 1.5]] },
+    { "id": "bighouse", "name": "Large house", "price": 6500, "built": false, "size": [14, 16], "cut": [[0, 0, 4, 4], [10, 12, 4, 4], [5, 7.5, 3, 0.5], [10, 7.5, 4, 0.5]], "fixed": [[9, 0, 5, 1]], "landing": [[6, 14.5, 1, 1.5]] },
+    { "id": "warehouse", "name": "Small warehouse", "price": 18000, "built": false, "size": [20, 24], "cut": [[14, 0, 6, 6]], "fixed": [], "landing": [[9, 22, 3, 2]] },
+    { "id": "factory", "name": "Industrial facility", "price": 60000, "built": false, "size": [32, 40], "cut": [[0, 0, 8, 10], [24, 30, 8, 10], [12, 18, 8, 0.5]], "fixed": [], "landing": [[14, 38, 4, 2]] }
+  ]
+}

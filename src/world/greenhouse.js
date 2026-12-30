@@ -1,9 +1,9 @@
 // Shows the player's placed lights, pots and plants, plus what's on the packing bench.
 import * as THREE from 'three';
 import { dress } from '../render/surfaces.js';
-import { ROOM } from './apartment.js';
 import { model, plantMesh, lightParts, potParts, packingParts, baggieParts, bagParts, budCluster, POT_TOP } from './growmodels.js';
-import { LIGHT, POT, STRAIN_IDS } from '../config.js';
+import { STRAIN_IDS } from '../config.js';
+import { ITEMS, realSize } from '../core/grid.js';
 
 const DRY = new THREE.Color('#9c7550');
 const WET = new THREE.Color('#4d3223');
@@ -28,8 +28,8 @@ function badge(draw, bg) {
 }
 
 export class Greenhouse {
-  constructor(scene, colliders, state, benchPos) {
-    Object.assign(this, { scene, colliders, state, views: new Map(), time: 0 });
+  constructor(scene, colliders, state, shapes) {
+    Object.assign(this, { scene, colliders, state, shapes, views: new Map(), time: 0 });
     this.badges = {
       water: badge((g) => { g.beginPath(); g.moveTo(64, 26); g.bezierCurveTo(100, 70, 92, 98, 64, 98); g.bezierCurveTo(36, 98, 28, 70, 64, 26); g.fill(); }, '#2f7fd0'),
       light: badge((g) => { g.beginPath(); g.arc(64, 56, 21, 0, 7); g.fill(); g.fillRect(54, 74, 20, 18); g.lineWidth = 8; g.beginPath(); g.moveTo(34, 94); g.lineTo(94, 34); g.stroke(); }, '#5c5f78'),
@@ -41,9 +41,8 @@ export class Greenhouse {
     scene.add(this.lamp);
 
     this.bench = new THREE.Group();
-    this.bench.position.copy(benchPos);
+    this.bench.position.set(0.02, 0.9, 0);
     this.bench.rotation.y = -Math.PI / 2;
-    scene.add(this.bench);
     this.benchKey = '';
     this.sync();
   }
@@ -55,14 +54,15 @@ export class Greenhouse {
       if (v.collider) this.colliders.remove(v.collider);
     }
     this.views.clear();
-    for (const it of this.state.data.placed) {
+    const { floor } = this.state.plan;
+    for (const it of this.state.placed) {
       const group = new THREE.Group();
       const v = { it, group, collider: null, plant: null, key: '' };
       const lit = it.type === 'pot' && this.state.lightFor(it);
-      group.position.set(it.x, ROOM.floor + (lit ? TRAY : 0), it.z);
+      group.position.set(it.x, floor + (lit ? TRAY : 0), it.z);
       group.rotation.y = (it.rot * Math.PI) / 2;
       if (it.type === 'light') {
-        group.add(model(lightParts));
+        group.add((v.solid = model(lightParts)));
         const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.86, 1.36, 4, 1, true), this.beamMat);
         beam.rotation.y = Math.PI / 4;
         const wrap = new THREE.Group();
@@ -70,8 +70,11 @@ export class Greenhouse {
         wrap.scale.set(1.45, 1, 0.55);
         wrap.position.y = 0.77;
         group.add(wrap);
-        const turned = it.rot % 2;
-        v.collider = this.colliders.addAt(it.x, it.z, turned ? LIGHT.depth : LIGHT.width, turned ? LIGHT.width : LIGHT.depth);
+        v.collider = this.colliders.addAt(it.x, it.z, ...realSize('light', it.rot));
+      } else if (it.type !== 'pot') {
+        group.add(this.shapes[it.type](it.rot % 2 === 1));
+        if (it.type === 'bench') group.add(this.bench);
+        if (!ITEMS[it.type].flat) v.collider = this.colliders.addAt(it.x, it.z, ...realSize(it.type, it.rot));
       } else {
         group.add(model(potParts, null));
         v.soil = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.035, 12), dress(new THREE.MeshStandardMaterial({ roughness: 1 })));
@@ -84,12 +87,13 @@ export class Greenhouse {
         v.badge.scale.setScalar(0.2);
         v.badge.renderOrder = 9;
         group.add(v.soil, v.holder, v.badge);
-        if (!lit) v.collider = this.colliders.addAt(it.x, it.z, POT.size, POT.size);
+        if (!lit) v.collider = this.colliders.addAt(it.x, it.z, ...realSize('pot'));
       }
       v.collider && (v.collider.itemId = it.id);
       this.scene.add(group);
       this.views.set(it.id, v);
     }
+    this.onSync?.();
     const first = this.state.lights[0];
     this.lamp.intensity = first ? 2 : 0;
     if (first) this.lamp.position.set(first.x, 1.45, first.z);

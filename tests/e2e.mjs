@@ -5,7 +5,7 @@ import { makeBot } from './bot.mjs';
 
 const bot = await makeBot(5192);
 const { page, kb, G, data, log, walk, creep, use, choose, frames, until, idle, go, putDown, tend, packAll, sellTo, errors, close } = bot;
-const SPOT = [-22.4, -12]; // stand here to work on the first light
+const SPOT = [-22.5, -11.8]; // stand here to work on the first light
 
 try {
   await page.click('text=New game');

@@ -1,4 +1,5 @@
-import { newData } from './state.js';
+import { newData, startingItems, toWorld, GameState } from './state.js';
+import { FURNITURE, isItem, planOf, footprint, centre, snap, problem, nearest } from './grid.js';
 import { STRAINS, STRAIN_IDS, CANS, PACKING, LIGHT, POT, DEMAND } from '../config.js';
 
 const KEY = '2nd-shift/save';
@@ -29,11 +30,117 @@ function migrateV1(raw) {
   return d;
 }
 
+const plantIn = (p) => (p && Object.hasOwn(STRAINS, p.strain ?? '')
+  ? { strain: p.strain, grown: Math.min(STRAINS[p.strain].seconds, Math.max(0, num(p.grown, 0))), water: unit(p.water), watered: !!p.watered, dried: !!p.dried }
+  : null);
+
+/**
+ * Put a saved layout back on the grid. Version 3 stores squares; version 2 stored metres and had fixed furniture.
+ * Anything that no longer fits goes to the closest spot that works, or back into storage, so nothing is ever lost.
+ */
+function layOut(home, list, version, room, d) {
+  const plan = planOf(home);
+  list = Array.isArray(list) ? list : [];
+  const placed = [];
+  const grid = [];
+  const put = (type, rot, spot, plant) => {
+    const item = { id: d.nextId++, type, ...spot, rot, ...(type === 'pot' && { plant }) };
+    placed.push(item);
+    return item;
+  };
+  const store = (type, plant) => {
+    if (type === 'light') d.lights++;
+    else if (type === 'pot') d.pots++;
+    else d.stored[type]++;
+    if (plant) d.seeds[plant.strain]++;
+    d.moved = true;
+  };
+  const stand = (type, rot, col, row, x, z, plant) => {
+    const [w, dd] = footprint(type, rot);
+    let spot = { type, rot, col, row };
+    const sane = col > -w && row > -dd && col < plan.cols && row < plan.rows;
+    if (!sane || problem(plan, grid, spot)) spot = nearest(plan, grid, type, x, z, rot);
+    if (!spot) { store(type, plant); return null; }
+    grid.push(spot);
+    return put(type, spot.rot, centre(plan, spot), plant);
+  };
+
+  if (version < 3) for (const s of startingItems(home)) { const c = snap(plan, s.type, s.x, s.z, s.rot); stand(s.type, s.rot, c.col, c.row, s.x, s.z, null); }
+  const lights = new Map(); // where each saved light was, and where it is now
+  const free = [];
+  const allowed = version < 3 ? ['light', 'pot'] : null;
+  const seen = {};
+  for (const [i, it] of list.entries()) {
+    if (!it || !isItem(it.type) || (allowed && !allowed.includes(it.type))) continue;
+    if (it.type in room) { if (room[it.type] < 1) continue; } else if ((seen[it.type] = (seen[it.type] ?? 0) + 1) > 1) continue;
+    if (it.type === 'pot') { free.push(it); continue; }
+    const rot = count(it.rot) % 4;
+    let { x, z, col, row } = it;
+    if (version < 3) { if (![x, z].every(Number.isFinite)) continue; ({ col, row } = snap(plan, it.type, x, z, rot)); } else {
+      if (![col, row].every(Number.isInteger)) continue;
+      ({ x, z } = centre(plan, { type: it.type, col, row, rot }));
+    }
+    if (it.type in room) room[it.type]--;
+    const now = stand(it.type, rot, col, row, x, z, null);
+    if (it.type === 'light') lights.set(i, { was: { x, z, rot }, now });
+  }
+  if (version >= 3 && ![...placed].some((p) => p.type === 'bench') && !d.stored.bench) {
+    const s = startingItems(home).find((p) => p.type === 'bench');
+    if (s) { const c = snap(plan, 'bench', s.x, s.z, s.rot); stand('bench', s.rot, c.col, c.row, s.x, s.z, null); }
+  }
+  const taken = new Set();
+  const look = new GameState({ home, properties: { [home]: { placed } } });
+  for (const it of free) {
+    if (room.pot < 1) break;
+    const plant = plantIn(it.plant);
+    let on = null; // [light, slot]
+    let { x, z } = it;
+    if (version >= 3 && Array.isArray(it.on)) {
+      on = [lights.get(it.on[0])?.now, count(it.on[1]) % LIGHT.slots.length];
+      if (!on[0]) on = null;
+      if (!on && !Number.isInteger(it.col)) { ({ x, z } = centre(plan, { type: 'pot', col: plan.cols >> 1, row: plan.rows >> 1 })); }
+    } else if (version < 3) {
+      if (![x, z].every(Number.isFinite)) continue;
+      const under = look.lightFor(it, [...lights.values()].map((l) => ({ type: 'light', ...l.was, l })));
+      if (under?.l.now) on = [under.l.now, LIGHT.slots.reduce((best, lx, i) => { const p = toWorld(under, lx, 0); const far = Math.hypot(p.x - x, p.z - z); return far < best[0] ? [far, i] : best; }, [9, 0])[1]];
+    } else if (![it.col, it.row].every(Number.isInteger)) continue;
+    room.pot--;
+    if (on) {
+      const key = ([l, s]) => `${l.id}:${s}`;
+      const slot = [on[1], 0, 1, 2].find((s) => !taken.has(key([on[0], s])));
+      if (slot !== undefined) { taken.add(key([on[0], slot])); put('pot', 0, toWorld(on[0], LIGHT.slots[slot], 0), plant); continue; }
+    }
+    let { col, row } = it;
+    if (version < 3 || !Number.isInteger(col)) ({ col, row } = snap(plan, 'pot', x, z)); else ({ x, z } = centre(plan, { type: 'pot', col, row }));
+    stand('pot', 0, col, row, x, z, plant);
+  }
+  return placed;
+}
+
+/** The saved form: grid squares instead of metres, so a building can move or be remodelled without breaking saves. */
+export function pack(data) {
+  const state = new GameState(data);
+  const properties = {};
+  for (const [home, { placed }] of Object.entries(data.properties)) {
+    const plan = planOf(home);
+    const order = [...placed].sort((a, b) => (a.type === 'pot') - (b.type === 'pot'));
+    properties[home] = { placed: order.map((p) => {
+      const base = { type: p.type, rot: p.rot, ...(p.type === 'pot' && { plant: p.plant }) };
+      const light = p.type === 'pot' && state.lightFor(p, placed);
+      if (!light) return { ...base, ...snap(plan, p.type, p.x, p.z, p.rot) };
+      const far = LIGHT.slots.map((lx) => { const s = toWorld(light, lx, 0); return Math.hypot(s.x - p.x, s.z - p.z); });
+      return { ...base, on: [order.indexOf(light), far.indexOf(Math.min(...far))] };
+    }) };
+  }
+  const { nextId, moved, migrated, ...rest } = data;
+  return { ...rest, properties };
+}
+
 /** Turn whatever was in storage into a valid game, or null if it is hopeless. */
 export function sanitize(raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (raw.version === 1) return migrateV1(raw);
-  if (raw.version !== 2) return null;
+  if (raw.version !== 2 && raw.version !== 3) return null;
   const d = newData();
   common(raw, d);
   for (const k of ['money', 'baggies']) d[k] = count(raw[k]);
@@ -49,20 +156,14 @@ export function sanitize(raw) {
   d.packing = Math.min(count(raw.packing), PACKING.length - 1);
 
   const room = { light: LIGHT.max, pot: POT.max };
-  for (const it of Array.isArray(raw.placed) ? raw.placed : []) {
-    if (!it || !Object.hasOwn(room, it.type ?? '') || ![it.x, it.z].every(Number.isFinite) || room[it.type] < 1) continue;
-    room[it.type]--;
-    const item = { id: d.nextId++, type: it.type, x: it.x, z: it.z, rot: count(it.rot) % 4 };
-    if (it.type === 'pot') {
-      const p = it.plant;
-      item.plant = p && Object.hasOwn(STRAINS, p.strain ?? '')
-        ? { strain: p.strain, grown: Math.min(STRAINS[p.strain].seconds, Math.max(0, num(p.grown, 0))), water: unit(p.water), watered: !!p.watered, dried: !!p.dried }
-        : null;
-    }
-    d.placed.push(item);
-  }
-  d.pots = Math.min(count(raw.pots), room.pot);
-  d.lights = Math.min(count(raw.lights), room.light);
+  d.stored = Object.fromEntries(FURNITURE.map((t) => [t, count(raw.stored?.[t])]));
+  d.pots = 0; d.lights = 0; d.nextId = 1;
+  const homes = raw.version === 3 && raw.properties && typeof raw.properties === 'object' ? raw.properties : { apartment: { placed: raw.placed } };
+  d.properties = {};
+  for (const id of Object.keys(homes)) if (planOf(id)?.def.built) d.properties[id] = { placed: layOut(id, homes[id]?.placed, raw.version, room, d) };
+  if (!d.properties.apartment) d.properties.apartment = { placed: layOut('apartment', null, 3, room, d) };
+  d.home = Object.hasOwn(d.properties, raw.home ?? '') ? raw.home : 'apartment';
+  for (const [key, type] of [['pots', 'pot'], ['lights', 'light']]) d[key] = Math.min(d[key] + count(raw[key]), room[type] + d[key]);
   // Never hand back a game with nothing to grow in.
   if (room.light === LIGHT.max && !d.lights) d.lights = 1;
   if (room.pot === POT.max && !d.pots) d.pots = 1;
@@ -84,6 +185,6 @@ function write(key, value) {
 }
 
 export const loadGame = () => sanitize(read(KEY));
-export const saveGame = (data) => write(KEY, data);
+export const saveGame = (data) => write(KEY, pack(data));
 export const loadSettings = () => ({ ...SETTINGS, ...read(SETTINGS_KEY) });
 export const saveSettings = (s) => write(SETTINGS_KEY, s);

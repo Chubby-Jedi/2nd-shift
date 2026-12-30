@@ -2,6 +2,7 @@
 import { resolve, SHADOWS } from '../render/quality.js';
 import { el } from './dom.js';
 import { STRAINS, STRAIN_IDS, NIGHT, CRISP_BONUS, DEMAND, CUSTOMERS } from '../config.js';
+import { ITEMS, FURNITURE } from '../core/grid.js';
 import { GRADES, formatClock } from '../core/state.js';
 import { Filler } from '../systems/filler.js';
 
@@ -211,9 +212,11 @@ export class Panels {
           slot('pot', d.pots, 'Pot', `${state.pots.length} in use`, place('pot', d.pots)),
           slot(`can:${d.can.level}`, `${d.can.charges}/${state.can.charges}`, state.can.name, 'Refill at the kitchen sink'),
           slot('baggies', d.baggies, 'Empty baggies', 'One per bud')),
+        group('Furniture in storage', FURNITURE.filter((t) => state.stock(t)).map((t) => slot(t, state.stock(t), ITEMS[t].name, '', place(t, 1)))),
         group('Seeds', STRAIN_IDS.filter((s) => d.seeds[s]).map((s) => slot(`seed:${s}`, d.seeds[s], STRAINS[s].name, `${STRAINS[s].seconds}s to grow`))),
         group('Buds', STRAIN_IDS.filter((s) => d.buds[s]).map((s) => slot(`bud:${s}`, d.buds[s], STRAINS[s].name, 'Pack at the workbench'))),
         group('Ready to sell', STRAIN_IDS.flatMap((s) => GRADES.filter((k) => d.bags[s][k]).map((k) => slot(`bag:${s}:${k}`, d.bags[s][k], STRAINS[s].name, `${GRADE[k]}, $${state.priceOf(s, k)} each`))))),
+      el('button', { onclick: () => { g.closePanel(); g.startBuilding(); } }, 'Rearrange the apartment from above ', el('kbd', {}, 'B')),
       el('p.foot', {}, `Harvested ${d.stats.harvested}, packed ${d.stats.packed}, sold ${d.stats.sold} for $${d.stats.earned}. Bags sell for ${pct(NIGHT.bonus)} more from 8 PM to 5 AM.`)), {});
   }
 
@@ -267,7 +270,7 @@ export class Panels {
   }
 
   controls() {
-    const rows = [['WASD', 'Move'], ['Mouse', 'Look'], ['Shift', 'Sprint'], ['E', 'Interact'], ['F', 'Move furniture'], ['Tab', 'Inventory'], ['Esc', 'Pause']];
+    const rows = [['WASD', 'Move'], ['Mouse', 'Look'], ['Shift', 'Sprint'], ['E', 'Interact'], ['F', 'Move furniture'], ['B', 'Building view'], ['Tab', 'Inventory'], ['Esc', 'Pause']];
     return el('dl.controls', {}, rows.map(([k, v]) => el('div', {}, el('dt', {}, el('kbd', {}, k)), el('dd', {}, v))));
   }
 }

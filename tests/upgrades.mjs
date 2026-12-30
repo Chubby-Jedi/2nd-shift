@@ -29,7 +29,7 @@ try {
   await G(() => {
     const g = window.__game;
     const s = g.state;
-    const l = s.place('light', -22.4, -13.2, 0).item;
+    const l = s.place('light', -22.64, -13, 0).item;
     for (const q of s.freeSlots(l).slice(0, 2)) s.place('pot', q.x, q.z);
     s.data.seeds.porch = 2;
     for (const p of s.pots) s.plant(p.id, 'porch');
@@ -43,7 +43,7 @@ try {
   // Move the whole station with F: the plants ride along
   const light = (await data()).placed[0];
   await use(`item:${light.id}`, null, 'KeyF');
-  await creep(-22.4, -11.3); // close enough to still reach both pots afterwards
+  await creep(-22.4, -11.1); // close enough to still reach both pots afterwards
   await face(-23.4, -12.6, 0.15);
   await frames();
   await kb.press('KeyE');

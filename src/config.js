@@ -33,7 +33,7 @@ export const STAGES = [
   { at: 0.52, name: 'Bushy' }, { at: 0.76, name: 'Budding' }, { at: 1, name: 'Mature' },
 ];
 
-export const LIGHT = { price: 60, max: 4, slots: [-0.6, 0, 0.6], width: 1.95, depth: 0.8 };
+export const LIGHT = { price: 60, max: 4, slots: [-0.6, 0, 0.6], width: 1.8, depth: 0.8 };
 export const POT = { price: 15, max: 12, size: 0.42 };
 export const BAGGIES = { price: 5, count: 5 };
 

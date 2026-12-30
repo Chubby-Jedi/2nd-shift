@@ -5,7 +5,8 @@ export async function makeBot(port) {
 const { page, errors, close } = await launch(port);
 const kb = page.keyboard;
 const G = (fn, arg) => page.evaluate(fn, arg);
-const data = () => G(() => structuredClone(window.__game.state.data));
+/** The save data, plus the pots and lights standing in the room (without the furniture). */
+const data = () => G(() => { const s = window.__game.state; return structuredClone({ ...s.data, placed: s.placed.filter((p) => p.type === 'pot' || p.type === 'light') }); });
 const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(5), ...a);
 const t0 = Date.now();
 let cursor = [320, 180];
