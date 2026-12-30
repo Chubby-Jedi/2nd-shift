@@ -65,12 +65,14 @@ assert.equal(await kind(), null);
 console.log('buying: single, bulk, too poor, too many, double-click, cancel');
 
 // Selling: hammer the button and the key together
+const things = await G(() => window.__game.scene.children.length);
 let money = await giveBags(3);
 const price = await page.locator('.card.talk button.primary').innerText().then((t) => Number(/\$(\d+)/.exec(t)[1]));
 await G(() => { const b = [...document.querySelectorAll('.card.talk button.primary')].at(-1); for (let i = 0; i < 10; i++) { b.click(); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyE' })); } });
 await receipt();
 d = await data();
 assert.deepEqual([d.money - money, d.bags.porch.plain, d.stats.sold], [price, 0, 3], 'sold once');
+assert.equal(await G(() => window.__game.scene.children.length), things, 'the bag and the cash are put away');
 await page.waitForTimeout(1500);
 assert.equal((await data()).money, d.money, 'and not again afterwards');
 assert.equal((await saved()).money, d.money, 'saved straight away');

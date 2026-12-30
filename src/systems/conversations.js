@@ -1,10 +1,10 @@
 // What each person says and what you can do about it.
-import { STRAINS, STRAIN_IDS } from '../config.js';
+import { STRAINS, STRAIN_IDS, CLIENTS } from '../config.js';
 
 const pick = (list, n) => list[n % list.length];
 
 export class Conversations {
-  constructor(game) { this.game = game; this.count = { dez: 0, pilar: 0, vern: 0 }; }
+  constructor(game) { this.game = game; this.count = { dez: 0, pilar: 0, vern: 0, door: 0 }; }
 
   talk(id) { this.count[id]++; this[id](); }
 
@@ -49,6 +49,43 @@ export class Conversations {
       selling: ['Ah. My medicine cabinet has legs.', 'Sit down. Or stand. I only have the one bench.', 'I pay cash. I also pay in stories, but nobody takes those.'],
       full: "Plenty for now. Come back in a bit, I'm not going anywhere. Obviously.",
     });
+  }
+
+  // ---- Front doors ----
+  /** The order you promised this door, if any. */
+  promised(id) { return this.game.state.orders.active.find((o) => o.who === id); }
+
+  doorLabel(id) {
+    const c = CLIENTS[id];
+    const o = this.promised(id);
+    if (o && this.game.state.orders.ready(o)) return `Deliver to ${c.name}`;
+    return this.game.state.orders.knows(id) ? `Buzz ${c.name}` : `Buzz the ${c.building}`;
+  }
+
+  door(id) {
+    const g = this.game;
+    const { orders } = g.state;
+    const c = CLIENTS[id];
+    const n = this.count.door++;
+    const o = this.promised(id);
+    if (!orders.knows(id)) { g.panels.dialog(`The ${c.building}`, pick(['It buzzes. Nobody here knows you.', 'A curtain moves. That is all you get.', 'The intercom says "wrong building" before you say anything.'], n), [this.bye()]); return; }
+    if (!o) {
+      const waiting = orders.offers.some((x) => x.who === id);
+      g.panels.dialog(c.name, waiting ? '"I texted you. Answer the text. That is how texting works."' : pick(c.idle, n), [this.bye()]);
+      return;
+    }
+    const what = `${o.qty} ${o.crisp ? 'Crisp ' : ''}${STRAINS[o.strain].name}`;
+    if (!orders.ready(o)) { g.panels.dialog(c.name, `"${what}, we said. You have ${orders.carrying(o)}. I can count through a door."`, [this.bye('Be right back')]); return; }
+    const icon = `bag:${o.strain}:${o.crisp ? 'crisp' : 'plain'}`;
+    const bill = orders.bill(o);
+    const extra = o.more && orders.bill(o, true);
+    const pays = (b) => (b.quick + b.regular ? `$${b.total}, tip included` : `$${b.total}`);
+    const line = extra?.ok ? '"There you are. Actually, could you spare one more?"' : bill.quick ? '"That was fast. Use the mail slot."' : '"There you are. Mail slot, please."';
+    g.panels.dialog(c.name, line, [
+      { label: `Hand over ${what}`, icon, note: pays(bill), act: () => g.deliver(o, false) },
+      extra?.ok && { label: `Make it ${o.qty + 1}`, icon, note: pays(extra), act: () => g.deliver(o, true) },
+      this.bye('Not yet'),
+    ].filter(Boolean));
   }
 
   seeds(pot) {

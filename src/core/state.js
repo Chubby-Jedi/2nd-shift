@@ -2,9 +2,10 @@
 import { History } from './history.js';
 import {
   START, MINUTES_PER_SECOND, SHIFT_START, NIGHT, STRAINS, STRAIN_IDS, PLANT, STAGES, LIGHT, POT,
-  BAGGIES, CANS, PACKING, CRISP_BONUS, CUSTOMERS, DEMAND, GEAR,
+  BAGGIES, CANS, PACKING, CRISP_BONUS, CUSTOMERS, DEMAND, GEAR, CLIENTS,
 } from '../config.js';
 import { ITEMS, FURNITURE, isItem, planOf, snap, centre } from './grid.js';
+import { OrderBook, newOrders, newClients } from './orders.js';
 import { toWorld, toLocal, boosts, growSpeed, drySpeed, shelfAtBench, advice, tally } from './layout.js';
 
 export { toWorld, toLocal };
@@ -40,7 +41,10 @@ export function newData() {
     customers: Object.fromEntries(Object.entries(CUSTOMERS).map(([id, c]) => [id, { appetite: DEMAND.appetite, regen: 0, craving: { ...c.firstCraving } }])),
     clock: { day: 1, minutes: START.minutes },
     player: null,
-    stats: { sold: 0, earned: 0, harvested: 0, packed: 0 },
+    rep: 0,
+    orders: newOrders(),
+    clients: newClients(),
+    stats: { sold: 0, earned: 0, harvested: 0, packed: 0, delivered: 0 },
   };
 }
 
@@ -50,6 +54,8 @@ export class GameState extends EventTarget {
     this.data = data;
     this.rng = rng;
     this.history = new History(this);
+    this.orders = new OrderBook(this);
+    this.news = null; // the order the last 'text' or 'missed' event was about
   }
 
   changed(type = 'change') { this.dispatchEvent(new Event(type)); }
@@ -163,6 +169,7 @@ export class GameState extends EventTarget {
       c.regen -= n * DEMAND.regenSeconds;
       c.appetite = Math.min(DEMAND.appetite, c.appetite + n);
     }
+    if (!this.asleep) this.orders.tick(dt); // nobody's deadline runs while you sleep
     if (ripe) { this.changed('ripe'); this.changed(); }
   }
 
@@ -170,7 +177,9 @@ export class GameState extends EventTarget {
   sleep() {
     const { clock } = this.data;
     const skipped = ((SHIFT_START - clock.minutes + DAY - 0.001) % DAY) + 0.001;
+    this.asleep = true;
     this.tick(skipped / MINUTES_PER_SECOND);
+    this.asleep = false;
     clock.minutes = SHIFT_START;
     this.changed();
   }
@@ -349,11 +358,18 @@ export class GameState extends EventTarget {
     return Math.round(STRAINS[strain].price * (grade === 'crisp' ? CRISP_BONUS : 1) * (craved ? DEMAND.cravingBonus : 1) * (this.isNight ? NIGHT.bonus : 1));
   }
 
-  /** Fill an order with the most valuable bags this customer will take. */
+  /** Bags nobody has been promised. */
+  get spare() {
+    const kept = this.orders.promised;
+    return Object.fromEntries(STRAIN_IDS.map((s) => [s, Object.fromEntries(GRADES.map((g) => [g, this.data.bags[s][g] - kept[s][g]]))]));
+  }
+
+  /** Fill an order with the most valuable bags this customer will take, leaving out what you promised someone else. */
   bestCart(customerId) {
     const { craving, appetite } = this.data.customers[customerId];
     const units = [];
-    for (const s of STRAIN_IDS) for (const g of GRADES) for (let i = 0; i < this.data.bags[s][g]; i++) units.push([s, g]);
+    const { spare } = this;
+    for (const s of STRAIN_IDS) for (const g of GRADES) for (let i = 0; i < spare[s][g]; i++) units.push([s, g]);
     units.sort((a, b) => (b[0] === craving.strain) - (a[0] === craving.strain) || this.priceOf(...b) - this.priceOf(...a));
     const cart = perStrain(() => ({ crisp: 0, plain: 0 }));
     for (const [s, g] of units.slice(0, appetite)) cart[s][g]++;
@@ -397,6 +413,7 @@ export class GameState extends EventTarget {
       d.bags[l.strain][l.grade] -= l.qty;
       if (l.craved) c.craving.left -= l.qty;
     }
+    this.orders.gain(q.count);
     c.appetite -= q.count;
     d.money += q.total;
     d.stats.sold += q.count;
@@ -425,10 +442,15 @@ export class GameState extends EventTarget {
     const needs = (n) => pots.find(({ info }) => !info.empty && info.need === n);
     const light = this.lights.find((l) => this.freeSlots(l).length);
 
+    const { orders } = this;
+    const [due] = orders.deliverable;
+    const deliver = due && go(`Deliver ${due.qty} ${STRAINS[due.strain].name} to ${CLIENTS[due.who].name} at the ${CLIENTS[due.who].building}.`, `door:${due.who}`);
+    if (away && deliver) return deliver;
+    const { spare } = this;
+    const has = (s) => spare[s].crisp + spare[s].plain > 0;
     const sell = () => {
-      if (!this.bagTotal) return null;
+      if (!STRAIN_IDS.some(has)) return null;
       const ids = Object.keys(CUSTOMERS).filter((id) => d.customers[id].appetite > 0);
-      const has = (s) => d.bags[s].crisp + d.bags[s].plain > 0;
       const id = ids.find((i) => has(d.customers[i].craving.strain)) ?? ids[0];
       return id ? go(`Sell your bags to ${CUSTOMERS[id].name} ${id === 'dez' ? 'at the basketball court' : 'in the park'}.`, id) : null;
     };
@@ -447,6 +469,8 @@ export class GameState extends EventTarget {
     const empty = pots.find(({ info }) => info.empty && info.lit);
     if (empty && this.seedTotal) return go('Plant a seed in the empty pot.', at(empty.pot));
     if (this.budTotal && d.baggies) return go('Pack your buds at the workbench.', 'bench');
+    if (deliver) return deliver;
+    if (!d.stats.delivered && orders.offers.length && !orders.active.length) return go('Someone texted you. Press P to look at your phone.', 'room');
     if (selling) return selling;
     if (this.budTotal) return go('You need baggies. Pilar sells them at Mostly Open.', 'pilar');
     if (empty) return go('Buy seeds from Pilar at Mostly Open.', 'pilar');
@@ -455,6 +479,7 @@ export class GameState extends EventTarget {
     if (gear) return go(`Press B and find a good spot for your ${ITEMS[gear].name.toLowerCase()}.`, gear === 'shelf' ? 'bench' : 'room');
     const growing = pots.filter(({ info }) => !info.empty);
     if (growing.length) {
+      if (orders.offers.length && orders.active.length < orders.calls) return go('Someone wants a delivery. Press P to look at your phone.', 'room');
       const soon = Math.min(...growing.map(({ info }) => info.left));
       const want = this.catalog().find((i) => (['pot', 'light', 'can', 'packing'].includes(i.id) || i.id.startsWith('gear:')) && i.left > 0 && d.money >= i.price);
       if (want && soon > 25) return go(`Growing. ${soon}s to go. You can afford a ${want.name} at Mostly Open.`, 'pilar');

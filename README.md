@@ -33,6 +33,12 @@ Then open the address Vite prints, usually http://localhost:5173.
 5. Sell to Dez at the court or Vern in the park. Each wants a particular strain and pays extra for it, and each only takes so many bags at a time. Prices go up from 8 PM to 5 AM.
 6. Spend it at Mostly Open on seeds, pots, lights, better cans and better packing gear.
 
+## Phone orders
+
+Press P. After your first harvest people start texting orders: say yes, bring the bags to their building, and press E at the door. The map in the phone shows where everyone is, and the marker leads you there once you have enough bags. Turn up with half the time left for a tip. Missing a promise costs reputation; ignoring a text costs nothing. Reputation brings more customers and more orders at once.
+
+People, ranks and prices are in `src/config.js` (`CLIENTS`, `RANKS`, `ORDERS`), the rules in `src/core/orders.js`, the phone in `src/ui/phone.js`, and the doors in `src/world/doors.js`. To add a customer, add an entry to `CLIENTS` with the id of a building in `src/world/layout.json`.
+
 ## Arranging a place
 
 Press B at home. The roof comes off and a grid appears: thick lines are tiles (1.2 m), thin lines are half tiles, which is what things snap to. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the label by the mouse says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants.
@@ -88,7 +94,7 @@ The build also writes `blender/out/city.blend`, with every object separate and n
 npm test
 ```
 
-These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, and `npm run test:playtest` plays for ten minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
+These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, `npm run test:orders` delivers to every front door, and `npm run test:playtest` plays for ten minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Publishing
 

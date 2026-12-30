@@ -253,3 +253,51 @@ input[type='range'] { width: 100%; accent-color: var(--brick); }
   .building .viewtools { grid-auto-flow: column; top: 10px; right: 10px; gap: 5px; }
   .round { width: 34px; height: 34px; font-size: 1.1rem; }
 }
+
+/* Phone */
+.layer.phone { place-items: center end; padding-right: 5vw; background: rgb(22 30 50 / .35); }
+.card.phone { width: min(600px, 100%); border: 7px solid var(--ink); border-radius: 26px; }
+.phone .tab { align-items: center; }
+.phone .tab em { opacity: 1; color: var(--brick); font-weight: 700; }
+.phone .tab[aria-pressed='true'] em { color: var(--sun); }
+.phone .tab[aria-pressed='true'] kbd { background: var(--card); color: var(--ink); }
+.phone .scroll { max-height: min(58vh, 520px); }
+.texts { display: grid; gap: 10px; }
+.text { display: grid; gap: 9px; padding: 12px 14px; border-radius: 14px; background: #fff; border: 2px solid var(--line); }
+.text.taken { border-color: var(--teal); }
+.from { display: flex; gap: .7rem; align-items: baseline; }
+.from > b:first-child { font-size: 1.12rem; }
+.from span { color: var(--muted); font-size: .95rem; }
+.from .timer, .from .hearts { margin-left: auto; font-variant-numeric: tabular-nums; }
+.timer.late { color: var(--brick); }
+.bubble { justify-self: start; padding: 8px 13px; border-radius: 4px 14px 14px 14px; background: #ffe7ae; }
+.want { display: grid; grid-template-columns: 46px 1fr auto; gap: 12px; align-items: center; }
+.want .icon { width: 46px; height: 46px; }
+.want b, .want span { display: block; }
+.want span { color: var(--muted); font-size: .95rem; }
+.want strong { font: 400 1.35rem/1 Bungee, sans-serif; color: var(--teal); }
+.reply { display: flex; gap: 8px; }
+.map { display: block; width: 100%; border-radius: 12px; }
+.map .ground { fill: #e9d9b8; } .map .road { fill: #8f97a8; } .map .park { fill: #a9cf8c; } .map .court { fill: #dd9d6c; }
+.map .house { fill: #fff6e3; stroke: var(--ink); stroke-width: .35; } .map .home { fill: #ffd98a; } .map .shop { fill: #bfe0dc; }
+.map text { font: 700 2.7px 'Barlow Semi Condensed', sans-serif; text-anchor: middle; fill: var(--ink); }
+.map .who circle { fill: var(--ink); }
+.map .pin circle { stroke: var(--ink); stroke-width: .45; fill: #fff; }
+.map .pin text { font-size: 3.1px; paint-order: stroke; stroke: #fff6e3; stroke-width: .9px; }
+.map .taken circle { fill: var(--sun); } .map .ready circle { fill: #3cb878; }
+.map .me { fill: var(--brick); stroke: #fff; stroke-width: .4; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px .5rem; align-items: center; font-size: .92rem; }
+.legend i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink); background: #fff; margin-left: .7rem; }
+.legend i:first-child { margin-left: 0; }
+.legend .me { background: var(--brick); } .legend .ready { background: #3cb878; } .legend .taken { background: var(--sun); }
+.folk { display: grid; gap: 10px; }
+.folk article { padding: 11px 14px; border-radius: 12px; background: #fff; border: 2px solid var(--line); }
+.folk .unknown { background: transparent; border-style: dashed; color: var(--muted); }
+.hearts i { font-style: normal; color: var(--line); } .hearts .full { color: var(--brick); }
+.phone-chip { position: absolute; left: 20px; top: 158px; display: none; align-items: center; gap: .55rem; padding: 6px 13px 6px 7px; border-radius: 9px; background: rgb(31 42 64 / .88); color: var(--card); font-weight: 700; font-variant-numeric: tabular-nums; }
+.phone-chip.on { display: flex; }
+.phone-chip kbd { background: var(--card); color: var(--ink); }
+.phone-chip.new { background: var(--sun); color: var(--ink); }
+.phone-chip.new kbd { background: var(--ink); color: var(--card); }
+.phone-chip.late { background: var(--brick); }
+.building .phone-chip { display: none; }

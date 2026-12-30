@@ -1,4 +1,5 @@
 import { newData, startingItems, toWorld, GameState } from './state.js';
+import { readOrders } from './orders.js';
 import { FURNITURE, isItem, planOf, footprint, centre, snap, problem, nearest } from './grid.js';
 import { STRAINS, STRAIN_IDS, CANS, PACKING, LIGHT, POT, DEMAND, GEAR } from '../config.js';
 
@@ -151,6 +152,7 @@ export function sanitize(raw) {
     d.tried[s] = !!raw.tried?.[s] || d.seeds[s] > 0;
   }
   for (const s of Object.keys(d.stats)) d.stats[s] = count(raw.stats?.[s]);
+  readOrders(raw, d);
   d.can.level = Math.min(count(raw.can?.level), CANS.length - 1);
   d.can.charges = Math.min(count(raw.can?.charges), CANS[d.can.level].charges);
   d.packing = Math.min(count(raw.packing), PACKING.length - 1);

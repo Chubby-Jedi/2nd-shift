@@ -1,7 +1,8 @@
 import { el } from './dom.js';
 import { formatClock } from '../core/state.js';
 import { ITEMS } from '../core/grid.js';
-import { GEAR } from '../config.js';
+import { GEAR, CLIENTS } from '../config.js';
+import { clock } from './phone.js';
 
 export class Hud {
   constructor(root) {
@@ -27,11 +28,13 @@ export class Hud {
     this.cross = el('div.cross');
     this.toasts = el('div.toasts', { role: 'status' });
     this.machine = el('div.machine');
+    this.phoneText = el('span');
+    this.phone = el('div.phone-chip', {}, el('kbd', {}, 'P'), this.phoneText);
     this.lookHint = el('div.look-hint', {}, 'Click to capture the mouse, or hold and drag to look around');
     this.root = el('div.hud', {},
       el('div.timecard', {}, el('div.row', {}, this.day, this.clock), this.money, this.machine),
       el('div.goal', {}, el('h2', {}, 'Next up'), this.goal, this.dist),
-      this.cross, this.prompt, this.lookHint, this.carry);
+      this.phone, this.cross, this.prompt, this.lookHint, this.carry);
     this.fps = el('div.fps');
     root.append(this.root, this.toasts, this.fps);
     this.shown = null;
@@ -58,8 +61,23 @@ export class Hud {
     const parts = [tally.harvest && `${tally.harvest} ready`, tally.water && `${tally.water} thirsty`, tally.light && `${tally.light} in the dark`, tally.ok && `${tally.ok} growing`].filter(Boolean);
     this.set(this.machine, parts.length ? `Plants: ${parts.join(', ')}` : 'Nothing planted');
     this.machine.dataset.status = tally.harvest ? 'ready' : tally.water || tally.light ? 'warn' : '';
+    this.phoneChip(state.orders);
     this.set(this.goal, goal.text);
     this.set(this.dist, distance < 3 ? 'Right here' : `${Math.round(distance)} m away`);
+  }
+
+  /** The most pressing thing on the phone, or nothing at all. */
+  phoneChip(orders) {
+    const next = [...orders.active].sort((a, b) => a.left - b.left)[0];
+    const news = orders.offers.length;
+    const roomy = news > 0 && orders.active.length < orders.calls;
+    this.phone.classList.toggle('on', !!next || news > 0);
+    this.phone.classList.toggle('new', !next && roomy);
+    this.phone.classList.toggle('late', !!next && next.left < 45);
+    if (next) {
+      const have = orders.carrying(next);
+      this.set(this.phoneText, `${CLIENTS[next.who].name}: ${have >= next.qty ? 'ready' : `${have}/${next.qty} bags`}, ${clock(next.left)}${roomy ? `, ${news} new` : ''}`);
+    } else if (news) this.set(this.phoneText, `${news} new message${news > 1 ? 's' : ''}`);
   }
 
   resetMoney() { this.shown = null; }

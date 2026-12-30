@@ -168,6 +168,7 @@ export class Panels {
     const c = state.data.customers[id];
     const name = CUSTOMERS[id].name;
     const cart = state.bestCart(id);
+    const kept = Object.values(state.orders.promised).reduce((n, b) => n + b.crisp + b.plain, 0);
     const want = STRAINS[c.craving.strain];
     const rows = el('div.order');
     const go = el('button.primary');
@@ -191,19 +192,22 @@ export class Panels {
     this.show('sell', el('section.card.talk', { role: 'dialog', ariaLabel: name },
       this.head(name), el('p.line', {}, line),
       el('div.wants', {}, this.icon(`bud:${c.craving.strain}`), el('p', {}, el('b', {}, `Wants ${c.craving.left} × ${want.name}`), el('span', {}, `Pays ${pct(DEMAND.cravingBonus)} extra for those. Will take ${c.appetite} bag${c.appetite === 1 ? '' : 's'} in total right now.`))),
+      kept > 0 && el('p.sub', {}, `Left out ${kept} bag${kept === 1 ? '' : 's'} you promised to phone customers.`),
       rows, go), { KeyE: sell });
     refresh();
   }
 
-  receipt(name, sale) {
+  receipt(name, sale, thanks = 'No refunds. No survey.') {
     const { clock } = this.game.state.data;
     const row = (a, b, cls = '') => el(`div.r${cls}`, {}, el('span', {}, a), el('span', {}, b));
     this.show('receipt', el('section.paper', { role: 'dialog', ariaLabel: 'Receipt' },
       el('h2', {}, '2nd Shift'), el('p', {}, `Sold to ${name}`), el('p', {}, `Day ${clock.day}, ${formatClock(clock.minutes)}`), el('hr'),
       sale.lines.map((l) => [row(`${l.qty} × ${STRAINS[l.strain].name}`, `$${l.total}`), el('small', {}, `${GRADE[l.grade]}, $${l.unit} each${l.craved ? ', wanted' : ''}`)]),
+      sale.quick > 0 && row('Quick delivery tip', `$${sale.quick}`), sale.regular > 0 && row('Regular tip', `$${sale.regular}`),
       sale.night && el('small.night', {}, `Night rate included (+${pct(NIGHT.bonus)})`), el('hr'),
       row('Earned', `+$${sale.total}`, '.total'), row('Cash now', `$${sale.balance}`),
-      el('p.thanks', {}, 'No refunds. No survey.'),
+      sale.rep > 0 && row('Reputation', `+${sale.rep}`),
+      el('p.thanks', {}, thanks),
       el('button.primary', { onclick: () => this.game.closePanel() }, 'Done', el('kbd', {}, 'E'))),
     { KeyE: () => this.game.closePanel(), Space: () => this.game.closePanel() });
   }
@@ -294,7 +298,7 @@ export class Panels {
   }
 
   controls() {
-    const rows = [['WASD', 'Move'], ['Mouse', 'Look'], ['Shift', 'Sprint'], ['E', 'Interact'], ['F', 'Move furniture'], ['B', 'Building view'], ['Tab', 'Inventory'], ['Esc', 'Pause']];
+    const rows = [['WASD', 'Move'], ['Mouse', 'Look'], ['Shift', 'Sprint'], ['E', 'Interact'], ['F', 'Move furniture'], ['B', 'Building view'], ['P', 'Phone'], ['Tab', 'Inventory'], ['Esc', 'Pause']];
     return el('dl.controls', {}, rows.map(([k, v]) => el('div', {}, el('dt', {}, el('kbd', {}, k)), el('dd', {}, v))));
   }
 }

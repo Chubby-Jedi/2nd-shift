@@ -13,7 +13,7 @@ const { page, kb, G, data, log, walk, creep, use, choose, frames, until, idle, g
 const began = Date.now();
 const left = () => minutes * 60000 - (Date.now() - began);
 const SPOT = [-22.5, -11.9];
-const tally = { sales: 0, purchases: 0, harvests: 0, moves: 0, undos: 0, reloads: 0, pauses: 0 };
+const tally = { sales: 0, purchases: 0, harvests: 0, moves: 0, undos: 0, reloads: 0, pauses: 0, promised: 0, deliveries: 0 };
 let cash = 30; // what the player should have, going only by what the screen said
 const books = async (when) => assert.equal((await data()).money, cash, `the books don't balance after ${when}`);
 const picture = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
@@ -57,7 +57,7 @@ const reload = async () => {
   await page.waitForSelector('body[data-ready]');
   await page.click('button:has-text("Continue")');
   const is = await data();
-  for (const k of ['money', 'seeds', 'baggies', 'buds', 'bags', 'can', 'stats', 'stored', 'pots', 'lights']) assert.deepEqual(is[k], was[k], `${k} changed across a reload`);
+  for (const k of ['money', 'seeds', 'baggies', 'buds', 'bags', 'can', 'stats', 'rep', 'clients', 'stored', 'pots', 'lights']) assert.deepEqual(is[k], was[k], `${k} changed across a reload`);
   assert.equal(is.placed.length, was.placed.length);
   tally.reloads++;
 };
@@ -102,6 +102,43 @@ const outside = async () => {
   await walk([-20.5, -9.6]);
   if (await G(() => !window.__game.city.apartment.door.open)) await use('door');
   await walk([-20.5, -6.2]);
+};
+const NAMES = { nadine: 'Nadine', boyd: 'Boyd', odette: 'Odette', twins: 'Kip and Skip', fivec: 'Unit 5C' };
+// From the pavement outside home to each door
+const DOORS = { nadine: [[-36.5, -6.3]], boyd: [[-32.8, -6.2], [-32.8, 6], [-39.5, 6.3]], odette: [[-11, 0], [11.2, 0], [11.2, -5.9], [14.5, -6.3]], twins: [[-11, 0], [35, 0], [35, 6.2], [37.5, 6.3]], fivec: [[-11, 0], [35, 0], [35, -6.1], [40.5, -6.1]] };
+/** Say yes to whoever texted by themselves, if we're carrying what they want. */
+const answerTexts = async () => {
+  const wanted = await G(() => { const { orders } = window.__game.state; return orders.offers.filter((o) => orders.ready(o)).map((o) => o.who); });
+  if (!wanted.length) return;
+  await kb.press('KeyP');
+  await frames();
+  for (const who of wanted) {
+    const yes = page.locator('.phone .text:not(.taken)', { hasText: NAMES[who] }).getByRole('button', { name: 'On my way' });
+    if (!(await yes.count()) || await yes.isDisabled()) continue;
+    await yes.click();
+    await frames();
+    tally.promised++;
+  }
+  await kb.press('KeyP');
+  await frames();
+};
+const deliverAll = async () => {
+  const ready = () => G(() => window.__game.state.orders.deliverable.map((o) => o.who));
+  for (const who of await ready()) {
+    await walk(...DOORS[who]);
+    if (!(await ready()).includes(who)) continue; // time ran out on the way
+    await use(`door:${who}`, 'dialog');
+    const pays = Number(/\$(\d+)/.exec(await page.locator('.choice').first().innerText())[1]);
+    await kb.press('Digit1');
+    await until(() => window.__game.panels.kind === 'receipt');
+    cash += pays;
+    tally.deliveries++;
+    await books(`delivering to ${NAMES[who]}`);
+    log(`delivered to ${NAMES[who]} for $${pays}`);
+    await kb.press('KeyE');
+    await frames();
+    await walk(...[...DOORS[who]].reverse().slice(1), [-20.5, -6.2]);
+  }
 };
 /** A lap of the block on one preset, picked through the menus like a person would. */
 const lap = async (preset) => {
@@ -153,8 +190,10 @@ try {
     await walk([-20.3, -12.4]);
     await packAll();
     await outside(); // a reload shuts the door again
+    await answerTexts();
+    await during('street, auto', deliverAll);
     await during('street, auto', () => go.dez(false));
-    if (await G(() => { const s = window.__game.state; return s.bagTotal > 0 && s.data.customers.dez.appetite > 0; })) { cash += await sellTo('dez'); tally.sales++; await books('selling to Dez'); }
+    if (await G(() => { const s = window.__game.state; return Object.values(s.bestCart('dez')).some((b) => b.crisp + b.plain > 0); })) { cash += await sellTo('dez'); tally.sales++; await books('selling to Dez'); }
     await go.pilarFromCourt();
     await use('pilar', 'shop');
     await during('shop open', async () => {
@@ -170,6 +209,7 @@ try {
     await placePots();
     log(`round ${round}: $${cash} in hand, ${JSON.stringify(tally)}`);
   }
+  assert.ok(tally.deliveries > 0, 'nobody ever ordered anything we could deliver');
   await reload();
   await books('the last reload');
   await picture('end');

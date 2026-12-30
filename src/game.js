@@ -22,7 +22,9 @@ import { Conversations } from './systems/conversations.js';
 import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
 import { el } from './ui/dom.js';
-import { STRAINS, GEAR } from './config.js';
+import { STRAINS, GEAR, CLIENTS, RANKS } from './config.js';
+import { Doors } from './world/doors.js';
+import { Phone } from './ui/phone.js';
 import { Zones } from './world/zones.js';
 import { resolve, below, Governor, NAMES, SHADOWS } from './render/quality.js';
 import { loadSurfaces, wear, shared } from './render/surfaces.js';
@@ -90,6 +92,8 @@ export class Game {
     this.bar = new BuildBar(ui, this);
     this.panels = new Panels(ui, this);
     this.talks = new Conversations(this);
+    this.phone = new Phone(this);
+    this.doors = new Doors(this.scene);
     this.marker = this.makeMarker();
     this.weather = new Weather();
     this.effects = new Effects(this.scene, this.city);
@@ -128,6 +132,9 @@ export class Game {
 
   bindState() {
     this.state.addEventListener('ripe', () => { this.hud.toast('A plant is ready to harvest', 'gain'); this.sound.play('ready'); });
+    this.state.addEventListener('text', () => { const { who } = this.state.news; this.hud.toast(`${CLIENTS[who].name} texted you. Press P.`); this.sound.play('text'); });
+    this.state.addEventListener('missed', () => { const { who } = this.state.news; this.hud.toast(`You left ${CLIENTS[who].name} waiting too long. Word gets around.`, '', 5000); this.sound.play('miss'); });
+    this.state.addEventListener('rank', () => { this.promoted = true; });
     this.state.addEventListener('layout', () => { this.greenhouse.sync(); this.syncInteractions(); });
     this.state.addEventListener('change', () => { if (this.mode === 'play') this.save(); });
   }
@@ -157,8 +164,11 @@ export class Game {
         act: () => { npc.greet(); this.openPanel(() => this.talks.talk(npc.id)); },
       });
     }
+    for (const [id, door] of Object.entries(this.doors.list)) {
+      it.add({ id: `door:${id}`, pos: door.pos, reach: 2.6, cone: 0.86, label: () => this.talks.doorLabel(id), act: () => { this.sound.play('buzz'); this.openPanel(() => this.talks.door(id)); } });
+    }
     const focus = (id) => this.npcs[id].focus;
-    this.targets = { sink: new THREE.Vector3(SINK.x, SINK.y, SINK.z), room: new THREE.Vector3(-22.4, 1, -12), dez: focus('dez'), vern: focus('vern'), pilar: focus('pilar') };
+    this.targets = { ...Object.fromEntries(Object.entries(this.doors.list).map(([id, d]) => [`door:${id}`, d.pos])), sink: new THREE.Vector3(SINK.x, SINK.y, SINK.z), room: new THREE.Vector3(-22.4, 1, -12), dez: focus('dez'), vern: focus('vern'), pilar: focus('pilar') };
     this.syncInteractions();
   }
 
@@ -220,6 +230,12 @@ export class Game {
         return;
       }
       if (this.panels.open) { this.panels.key(code); return; }
+      if (code === 'KeyP' && !this.actions.busy && !this.asleep) {
+        this.placement.stop();
+        this.sound.play('click');
+        this.openPanel(() => this.phone.open(this.state.orders.offers.length ? 'orders' : this.phone.tab));
+        return;
+      }
       if (this.actions.busy || this.asleep) return;
       if (this.placement.active) { this.placingKey(code); return; }
       if (code === 'KeyB') { this.startBuilding(); return; }
@@ -414,6 +430,7 @@ export class Game {
   }
 
   sell(id, cart) {
+    if (this.actions.busy) return; // a second click on the same button
     const q = this.state.quote(id, cart);
     const npc = this.npcs[id];
     this.panels.clear(); // stay unlocked: the receipt opens in a moment
@@ -422,7 +439,36 @@ export class Game {
       const r = this.state.sell(id, cart, q);
       if (!r.ok) { this.refuse(r); this.closePanel(); return; }
       this.panels.receipt(npc.name, r);
+      this.celebrate();
     });
+  }
+
+  /** Through the mail slot it goes. */
+  deliver(order, more) {
+    if (this.actions.busy) return; // a second click on the same button
+    const { orders } = this.state;
+    const bill = orders.bill(order, more);
+    if (!bill.ok) { this.refuse(bill); return; }
+    const { name, thanks } = CLIENTS[order.who];
+    this.panels.clear();
+    this.actions.trade(this.doors.list[order.who].slot, bill.lines[0], () => {
+      const r = orders.deliver(order.id, more, bill);
+      if (!r.ok) { this.refuse(r); this.closePanel(); return; }
+      this.panels.receipt(name, r, thanks[(this.state.data.clients[order.who].done - 1) % thanks.length]);
+      this.celebrate();
+    });
+  }
+
+  /** A new rank, with who can text you now. */
+  celebrate() {
+    if (!this.promoted) return;
+    this.promoted = false;
+    const { orders } = this.state;
+    const rank = RANKS[orders.rank];
+    const met = Object.values(CLIENTS).filter((c) => c.rank === orders.rank).map((c) => c.name);
+    const juggle = rank.calls > RANKS[orders.rank - 1].calls ? ` You can take ${rank.calls} orders at once.` : '';
+    this.sound.play('upgrade');
+    this.hud.toast(`New reputation: ${rank.name}.${met.length ? ` ${met.join(' and ')} got your number.` : ''}${juggle}`, 'gain', 7000);
   }
 
   sleep() {
@@ -534,6 +580,7 @@ export class Game {
     this.sky.update(minutes, this.camera.position, dt, this.weather);
     if (this.mode !== 'pause') for (const n of Object.values(this.npcs)) n.update(dt, this.mode === 'play' ? this.player : { x: 99, z: 99 });
     if (this.mode === 'play') this.actions.update(dt);
+    this.doors.update(this.state.orders, now / 1000);
     this.zones.update(this.mode === 'pause' ? 0 : dt, this.placement.active, this.builder.on);
     this.city.apartment.door.update(dt);
     this.greenhouse.update(this.mode === 'pause' ? 0 : dt, this.placement.active?.id ?? null, this.actions.current?.shake ?? null);
