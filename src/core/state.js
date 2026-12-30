@@ -1,4 +1,5 @@
 // Game rules. No rendering and no DOM, so the whole economy can be unit tested.
+import { History } from './history.js';
 import {
   START, MINUTES_PER_SECOND, SHIFT_START, NIGHT, STRAINS, STRAIN_IDS, PLANT, STAGES, LIGHT, POT,
   BAGGIES, CANS, PACKING, CRISP_BONUS, CUSTOMERS, DEMAND, GEAR,
@@ -48,6 +49,7 @@ export class GameState extends EventTarget {
     super();
     this.data = data;
     this.rng = rng;
+    this.history = new History(this);
   }
 
   changed(type = 'change') { this.dispatchEvent(new Event(type)); }
@@ -236,7 +238,7 @@ export class GameState extends EventTarget {
     if (!isItem(type) || this.stock(type) < 1) return no('You have none to place.');
     this.addStock(type, -1);
     const item = { id: d.nextId++, type, x, z, rot, ...(type === 'pot' && { plant: null }) };
-    this.placed.push(item);
+    this.history.record(() => this.placed.push(item));
     this.changed('layout'); this.changed();
     return ok({ item });
   }
@@ -246,8 +248,10 @@ export class GameState extends EventTarget {
     const item = this.item(id);
     if (!item) return no('Gone.');
     const riders = item.type === 'light' ? this.potsUnder(item).map((p) => [p, toLocal(item, p.x, p.z)]) : [];
-    Object.assign(item, { x, z, rot });
-    for (const [p, l] of riders) Object.assign(p, toWorld(item, l.x, l.z));
+    this.history.record(() => {
+      Object.assign(item, { x, z, rot });
+      for (const [p, l] of riders) Object.assign(p, toWorld(item, l.x, l.z));
+    });
     this.changed('layout'); this.changed();
     return ok();
   }
@@ -258,11 +262,14 @@ export class GameState extends EventTarget {
     if (item.plant) return no('Something is growing in it.');
     if (item.type === 'light' && this.potsUnder(item).length) return no('Move the pots out first.');
     if (ITEMS[item.type].keep) return no(`You need the ${ITEMS[item.type].name.toLowerCase()}. Move it instead.`);
-    this.placed = this.placed.filter((p) => p !== item);
+    this.history.record(() => { this.placed = this.placed.filter((p) => p !== item); });
     this.addStock(item.type, 1);
     this.changed('layout'); this.changed();
     return ok();
   }
+
+  undo() { return this.history.step('undo'); }
+  redo() { return this.history.step('redo'); }
 
   // ---- Growing ----
   plant(potId, strain) {
@@ -378,9 +385,11 @@ export class GameState extends EventTarget {
     return ok({ lines, count, total: lines.reduce((n, l) => n + l.total, 0), night: this.isNight });
   }
 
-  sell(customerId, cart) {
-    const q = this.quote(customerId, cart);
+  /** agreed: the quote the customer already said yes to. It holds even if the night rate starts while the money changes hands. */
+  sell(customerId, cart, agreed = null) {
+    let q = this.quote(customerId, cart);
     if (!q.ok) return q;
+    if (agreed?.ok && agreed.count === q.count) q = agreed;
     if (!q.count) return no('Nothing to sell.');
     const d = this.data;
     const c = d.customers[customerId];

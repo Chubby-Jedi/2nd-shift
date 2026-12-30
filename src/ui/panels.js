@@ -2,7 +2,8 @@
 import { resolve, NAMES, SHADOWS } from '../render/quality.js';
 import { el } from './dom.js';
 import { STRAINS, STRAIN_IDS, NIGHT, CRISP_BONUS, DEMAND, CUSTOMERS, GEAR } from '../config.js';
-import { ITEMS, FURNITURE } from '../core/grid.js';
+import { ITEMS, FURNITURE, isItem, nearest, sizeText } from '../core/grid.js';
+import { footprintIcon } from './buildbar.js';
 import { GRADES, formatClock } from '../core/state.js';
 import { Filler } from '../systems/filler.js';
 
@@ -69,16 +70,27 @@ export class Panels {
     const groups = Map.groupBy ? Map.groupBy(state.catalog(), (i) => i.group) : state.catalog().reduce((m, i) => m.set(i.group, [...(m.get(i.group) ?? []), i]), new Map());
     const money = state.data.money;
     const buyButton = (it, n) => el('button.buy', { disabled: money < it.price * n || (it.left !== undefined && it.left < n), onclick: () => this.game.buy(it, n), ariaLabel: `Buy ${n > 1 ? `${n} × ` : ''}${it.name}` }, n > 1 ? `${n} for $${it.price * n}` : `$${it.price}`);
+    // Things that stand on the floor say how much of it they take, before you pay
+    const size = (id) => {
+      const type = id.replace('gear:', '');
+      if (!isItem(type)) return null;
+      const slot = type === 'pot' && state.lights.some((l) => state.freeSlots(l).length);
+      const fits = slot || nearest(state.plan, state.onGrid(), type, state.plan.x, state.plan.z);
+      return el('p.size', {}, footprintIcon(type), sizeText(type), slot ? ', or a free spot under a light' : '', !fits && el('b.bad', {}, 'No room for it right now'));
+    };
+    const spent = this.spent;
+    this.spent = 0;
     const row = (it) => {
       const done = it.left !== undefined && it.left < 1;
       return el('div.ware', {},
         this.icon(it.icon),
-        el('div', {}, el('h3', {}, it.name), el('p', {}, it.note)),
+        el('div', {}, el('h3', {}, it.name), el('p', {}, it.note), !done && size(it.id)),
         el('span.owned', {}, it.owned === undefined ? '' : `Have ${it.owned}`),
-        el('div.buys', {}, done ? el('b.done', {}, 'Owned') : [buyButton(it, 1), it.many && buyButton(it, it.many)]));
+        el('div.buys', {}, done ? el('b.done', {}, 'Owned') : [buyButton(it, 1), it.many && buyButton(it, it.many)]),
+        !done && money < it.price && el('div.short', {}, `$${it.price - money} short`));
     };
     this.show('shop', el('section.card.wide', { role: 'dialog', ariaLabel: 'Shop' },
-      el('header', {}, el('div', {}, el('h2', {}, 'Mostly Open'), el('p.sub', {}, line)), el('b.cash', {}, `$${money}`), this.closeButton()),
+      el('header', {}, el('div', {}, el('h2', {}, 'Mostly Open'), el('p.sub', {}, line)), el('b.cash', {}, `$${money}`, spent > 0 && el('i', {}, `-$${spent}`)), this.closeButton()),
       el('div.scroll', {}, [...groups].map(([g, items]) => el('div.wares', {}, el('h4', {}, g), items.map(row))))),
     { KeyE: () => this.game.closePanel() });
   }
@@ -127,7 +139,7 @@ export class Panels {
       if (grade === 'tap') { say.textContent = 'Hold it down a bit longer.'; f.level = 0; fill.style.height = '0'; return; }
       const off = f.level - f.center;
       const r = state.pack(strain, grade);
-      if (!r.ok) return;
+      if (!r.ok) { say.textContent = r.reason; sound.play('deny'); f.reset(); refresh(); return; }
       sound.play(grade === 'crisp' ? 'perfect' : 'good');
       bag.className = `bag ${grade} sealed`;
       say.textContent = grade === 'crisp' ? `+${r.count} Crisp. Sells for ${pct(CRISP_BONUS)} more.` : `+${r.count} Plain. ${off > 0 ? 'Overstuffed.' : 'A bit thin.'}`;

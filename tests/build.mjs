@@ -94,6 +94,36 @@ try {
   const lamp = await one('lamp');
   assert.deepEqual([lamp.col, lamp.row], [6, 4]);
 
+  // Undo all of that a step at a time, then redo it
+  const ends = await room();
+  await kb.press('Control+KeyZ'); await frames();
+  assert.equal(await one('lamp'), undefined, 'undo takes the lamp back out');
+  await kb.press('Control+KeyZ'); await kb.press('Control+KeyZ'); await frames();
+  const start = await one('couch');
+  assert.deepEqual([start.rot, await G(() => window.__game.state.history.canUndo)], [0, false], 'the couch is back where the game started');
+  assert.ok(await page.locator('.tool', { hasText: 'Undo' }).isDisabled());
+  await page.locator('.tool', { hasText: 'Redo' }).click(); await frames();
+  await kb.press('Control+KeyY'); await kb.press('Control+Shift+KeyZ'); await frames();
+  assert.deepEqual(await room(), ends, 'redo puts everything back');
+  // While carrying, undo only lets go
+  await pick('table', 5, 7.5, 0.3);
+  await kb.press('Control+KeyZ'); await frames();
+  assert.deepEqual([await active(), await room()], [null, ends]);
+  console.log('undo and redo');
+
+  // The floor meter counts what you hold, and the label by the mouse says what's wrong
+  const free = () => page.locator('.space b').innerText().then(Number);
+  const empty = await free();
+  await page.locator('.stock-item', { hasText: 'Grow light' }).click();
+  await point(10.5, 4); await frames();
+  if (!(await active()).ok) { await kb.press('KeyR'); await frames(); }
+  assert.equal(await free(), empty - 6, 'a light covers 3 by 2 squares');
+  await point(16, 11.4);
+  assert.match(await page.locator('.build-tag').innerText(), /on your floor/);
+  assert.ok(await G(() => { const p = window.__game.placement; return p.edge.count === 4 && p.active.bad.size > 0 && p.active.bad.size < p.spots.count; }), 'only the squares off the floor are marked bad');
+  await kb.press('Escape'); await frames();
+  assert.equal(await free(), empty);
+
   // The workbench moves but can't be put away
   await point(15, 6, 0.9);
   await kb.press('KeyX');
@@ -132,13 +162,19 @@ try {
   await page.mouse.wheel(0, -300); await frames();
   (await cam()).forEach((v, i) => assert.ok(Math.abs(v - c0[i]) > 0.01, `camera control ${i} did nothing`));
   assert.equal(await active(), null, 'the camera drag picked something up');
+  // The buttons: a quarter turn squares it up again, and the last one brings the whole room back
+  await page.click('[aria-label^="Turn right"]'); await page.waitForTimeout(900);
+  const square = (await cam())[1] / (Math.PI / 2);
+  assert.ok(Math.abs(square - Math.round(square)) < 0.02, `turned to ${square} quarters`);
+  await page.click('[aria-label^="Whole room"]'); await page.waitForTimeout(900);
+  (await cam()).forEach((v, i) => assert.ok(Math.abs(v - c0[i]) < 0.05, `camera control ${i} did not come home: ${v}, was ${c0[i]}`));
   await snapShot('5-turned-view');
 
   // Back to normal: grid gone, camera restored, and you're not stuck inside the couch
   await G(() => { const g = window.__game; const c = g.state.placed.find((p) => p.type === 'couch'); g.player.x = c.x; g.player.z = c.z; });
   await kb.press('KeyB');
   await frames();
-  const back = await G(() => { const g = window.__game; return { grid: g.builder.group.visible, spots: g.placement.spots.count, fov: g.camera.fov, clip: g.renderer.clippingPlanes.length, stuck: g.city.colliders.boxes.some((b) => b.enabled && g.city.colliders.overlaps(g.player.x, g.player.z, 0.3, b)) }; });
+  const back = await G(() => { const g = window.__game; return { grid: g.builder.group.visible, spots: g.placement.spots.count + g.placement.edge.count, fov: g.camera.fov, clip: g.renderer.clippingPlanes.length, stuck: g.city.colliders.boxes.some((b) => b.enabled && g.city.colliders.overlaps(g.player.x, g.player.z, 0.3, b)) }; });
   assert.deepEqual(back, { grid: false, spots: 0, fov: 70, clip: 0, stuck: false });
 
   // Walk into the couch: it's solid where it stands now

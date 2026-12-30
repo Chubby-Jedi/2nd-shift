@@ -91,6 +91,35 @@ export function reachable(plan, blocked) {
   return reached;
 }
 
+/** Squares of `item` that can't be used, as "col,row": off the floor, built in, in the doorway, or under something else. */
+export function clashes(plan, others, item) {
+  const flat = !!items[item.type].flat;
+  const taken = new Set();
+  for (const o of others) if (!!items[o.type].flat === flat) for (const [c, r] of squares(o)) taken.add(`${c},${r}`);
+  const bad = new Set();
+  for (const [c, r] of squares(item)) {
+    const k = plan.at(c, r);
+    if (k === OUTSIDE || k === FIXED || (!flat && k === LANDING) || taken.has(`${c},${r}`)) bad.add(`${c},${r}`);
+  }
+  return bad;
+}
+
+/** Squares you could furnish, and how many are taken. Rugs don't count: things stand on them. */
+export function floorSpace(plan, things) {
+  let total = 0;
+  for (const k of plan.cells) if (k === FLOOR) total++;
+  const used = new Set();
+  for (const o of things) if (!items[o.type].flat) for (const [c, r] of squares(o)) if (plan.at(c, r) === FLOOR) used.add(`${c},${r}`);
+  return { total, used: used.size, free: total - used.size };
+}
+
+/** Size in words: real measurements, then what it covers on the grid. */
+export function sizeText(type, rot = 0) {
+  const [w, d] = realSize(type, rot);
+  const [c, r] = footprint(type, rot);
+  return `${w.toFixed(1)} × ${d.toFixed(1)} m, ${c} × ${r} square${c * r > 1 ? 's' : ''}`;
+}
+
 /**
  * Why `item` can't go there, or '' if it can.
  * others: what is already on the grid, as { type, col, row, rot }. you: where the player stands, if that matters.

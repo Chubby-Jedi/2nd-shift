@@ -115,6 +115,12 @@ h4 { margin: 0; font-size: .95rem; color: var(--muted); }
 .owned { color: var(--muted); font-size: .92rem; white-space: nowrap; }
 .buys { display: flex; gap: 6px; justify-content: flex-end; }
 .buy { padding: .4rem .7rem; white-space: nowrap; }
+.short { grid-column: 4; text-align: right; font-size: .9rem; color: var(--brick); font-weight: 700; }
+.ware .size { display: flex; align-items: center; gap: .5rem; color: var(--ink); font-size: .9rem; }
+.cash { position: relative; }
+.cash i { position: absolute; right: 0; top: 100%; font: 700 1rem/1 'Barlow Semi Condensed', sans-serif; color: var(--brick); animation: spent 1.4s ease-out forwards; white-space: nowrap; }
+@keyframes spent { 0% { opacity: 0; transform: translateY(-6px); } 15%, 60% { opacity: 1; transform: translateY(3px); } 100% { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .cash i { animation: none; } }
 .done { color: var(--teal); }
 
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -198,17 +204,36 @@ input[type='range'] { width: 100%; accent-color: var(--brick); }
 .buildbar { display: none; position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(860px, calc(100% - 36px)); padding: 14px 18px; border-radius: 14px; background: var(--card); box-shadow: 0 14px 40px rgb(16 22 42 / .4); gap: 10px; pointer-events: auto; }
 .building .buildbar { display: grid; }
 .building .goal, .building .cross, .building .prompt, .building .look-hint, .building .carry { display: none; }
-.build-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.build-head { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.build-what { margin-right: auto; min-width: 0; overflow: hidden; }
 .build-head h2 { font-size: 1.15rem; }
-.build-head p { font-weight: 700; color: var(--muted); }
-.build-head .good { color: var(--teal); }
-.build-head .bad { color: var(--brick); }
-.build-head button { display: flex; gap: .6rem; align-items: center; }
+.build-head p { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tool { display: flex; gap: .55rem; align-items: center; }
+.tool:disabled kbd { opacity: .35; }
+.space { display: grid; gap: 5px; margin-right: 8px; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.space b { color: var(--teal); }
+.gauge { display: flex; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.gauge i { background: var(--teal); }
+.gauge .next { background: var(--sun); }
 .stock-list { display: flex; gap: 8px; overflow-x: auto; min-height: 60px; align-items: center; }
-.stock-item { display: flex; align-items: center; gap: .5rem; padding: .25rem .7rem .25rem .35rem; flex: none; }
+.stock-item { display: flex; align-items: center; gap: .5rem; padding: .25rem .7rem .25rem .35rem; flex: none; text-align: left; line-height: 1.2; }
 .stock-item[aria-pressed='true'] { background: var(--sun); }
-.stock-item b { font: 400 1.1rem/1 Bungee, sans-serif; color: var(--teal); }
-.build-keys { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .95rem; }
+.stock-item small { display: flex; align-items: center; gap: .4rem; font-weight: 500; font-size: .85rem; }
+.stock-item b { display: block; }
+.stock-item em { font: 400 1.05rem/1 Bungee, sans-serif; color: var(--teal); }
+.stock-item[aria-pressed='true'] em { color: var(--ink); }
+.foot-plan { display: inline-grid; grid-template-columns: repeat(var(--c), 6px); gap: 1px; vertical-align: middle; }
+.foot-plan i { height: 6px; background: var(--teal); border-radius: 1px; }
+.viewtools { display: none; position: absolute; right: 20px; top: 20px; gap: 8px; pointer-events: auto; }
+.building .viewtools { display: grid; }
+.round { width: 42px; height: 42px; padding: 0; font-size: 1.35rem; line-height: 1; background: var(--card); }
+.build-tag { display: none; position: absolute; left: 0; top: 0; padding: 4px 11px; border-radius: 8px; background: var(--ink); color: var(--card); font-weight: 700; white-space: nowrap; }
+.building .build-tag { display: block; }
+.build-tag.good { background: var(--teal); color: #fff; }
+.build-tag.bad { background: var(--brick); color: #fff; }
+/* One line, always: if this strip changed height the camera would shift under the mouse */
+.build-keys { display: flex; gap: 6px 16px; font-size: .95rem; overflow: hidden; white-space: nowrap; }
 .build-keys span { display: flex; align-items: center; gap: .4rem; }
 
 .plant .help { color: #9fe8d6; font-size: .95rem; }
+.ware .bad { color: var(--brick); }

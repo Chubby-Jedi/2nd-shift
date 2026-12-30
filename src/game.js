@@ -41,7 +41,8 @@ function openWebGL(canvas, settings) {
   if (!probe) throw new Error('No WebGL 2');
   const { name } = resolve(settings, gpuName(probe));
   probe.getExtension('WEBGL_lose_context')?.loseContext();
-  const gl = canvas.getContext('webgl2', { alpha: false, depth: true, stencil: false, antialias: name === 'low', powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { alpha: true, // the item pictures are drawn on this canvas too, and need a see-through background
+     depth: true, stencil: false, antialias: name === 'low', powerPreference: 'high-performance' });
   if (!gl) throw new Error('No WebGL 2');
   return gl;
 }
@@ -199,7 +200,7 @@ export class Game {
 
   setupInput(canvas) {
     this.input.onLockLost = () => this.pause(); // the browser eats Esc while the mouse is captured
-    this.input.onKey = (code) => {
+    this.input.onKey = (code, e) => {
       this.sound.wake();
       if (this.mode === 'title') return;
       if (code === 'Escape') {
@@ -212,7 +213,7 @@ export class Game {
         return;
       }
       if (this.mode !== 'play') return;
-      if (this.builder.on) { this.buildingKey(code); return; }
+      if (this.builder.on) { this.buildingKey(code, e); return; }
       if (code === 'Tab') {
         if (this.panels.kind === 'inventory') this.closePanel();
         else if (!this.panels.open) this.openPanel(() => this.panels.inventory());
@@ -265,6 +266,7 @@ export class Game {
   newGame() {
     this.stopHands();
     this.state.data = new GameState().data;
+    this.state.history.clear();
     this.state.changed('layout');
     this.hud.resetMoney();
     const { door } = this.city.apartment;
@@ -299,13 +301,27 @@ export class Game {
     this.save();
   }
 
-  buildingKey(code) {
+  buildingKey(code, e = {}) {
     const { active } = this.placement;
+    if (e.ctrlKey || e.metaKey) {
+      if (code === 'KeyZ' || code === 'KeyY') e.preventDefault?.();
+      if (code === 'KeyZ') this.stepBack(e.shiftKey ? 'redo' : 'undo');
+      if (code === 'KeyY') this.stepBack('redo');
+      return;
+    }
+    if (code === 'KeyC') this.builder.recentre();
     if (code === 'KeyB') { this.stopBuilding(); return; }
-    if (code === 'KeyR' && active) { this.placement.turn(); this.sound.play('click'); }
+    if (code === 'KeyR' && active) { this.placement.turn(e.shiftKey ? -1 : 1); this.sound.play('click'); }
     const id = active?.id ?? this.builder.hover;
     if (code === 'KeyX' && id) this.putAway(id);
     else if (code === 'KeyX' && active) this.placement.stop();
+  }
+
+  /** Undo or redo a change to the layout. If you're holding something, undo just lets go of it. */
+  stepBack(way) {
+    if (this.placement.active) { this.placement.stop(); if (way === 'undo') return; }
+    const r = this.state[way]();
+    if (r.ok) this.sound.play('place'); else this.refuse(r);
   }
 
   putAway(id) {
@@ -326,8 +342,13 @@ export class Game {
   refuse(result) { this.sound.play('deny'); this.hud.toast(result.reason); }
 
   buy(item, count) {
+    // Buying an upgrade puts the next, dearer one under the mouse. The second half of a double-click shouldn't buy that too.
+    const oneOff = item.left === 1;
+    if (oneOff && this.bought?.id === item.id && performance.now() - this.bought.at < 700) return;
     const r = this.state.buy(item.id, count);
     if (!r.ok) { this.refuse(r); return; }
+    this.bought = { id: item.id, at: performance.now() };
+    this.panels.spent = r.cost;
     const gear = item.id.startsWith('gear:');
     const big = gear || ['can', 'packing', 'light'].includes(item.id);
     this.sound.play(big ? 'upgrade' : 'cash');
@@ -398,7 +419,7 @@ export class Game {
     this.panels.clear(); // stay unlocked: the receipt opens in a moment
     npc.greet();
     this.actions.trade(npc.focus, q.lines[0], () => {
-      const r = this.state.sell(id, cart);
+      const r = this.state.sell(id, cart, q);
       if (!r.ok) { this.refuse(r); this.closePanel(); return; }
       this.panels.receipt(npc.name, r);
     });
@@ -420,7 +441,10 @@ export class Game {
   save() {
     this.state.data.player = this.player.snapshot();
     this.sinceSave = 0;
-    return saveGame(this.state.data);
+    const kept = saveGame(this.state.data);
+    if (!kept && !this.unsaved) this.hud.toast("This browser isn't letting the game save. Progress will be lost when you close the tab.", '', 9000);
+    this.unsaved = !kept;
+    return kept;
   }
 
   setSetting(key, value) {
