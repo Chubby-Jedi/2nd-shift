@@ -114,8 +114,11 @@ const lap = async (preset) => {
   await page.click('button:has-text("Resume")');
   await G(() => window.__game.dressed);
   await page.waitForTimeout(1500);
+  // Without a graphics card Medium and High are slow enough for the safety net to step in. Hold it back here, or this would time Low.
+  await G((off) => { const { governor } = window.__game; if (off) governor.feed = () => null; else delete governor.feed; }, preset !== 'auto');
   await during(`street, ${preset}`, () => walk([-13, -6.2], [-20.5, -6.2]));
   await picture(`street-${preset}`);
+  if (preset !== 'auto') assert.equal(await G(() => window.__game.gfx.name), preset);
 };
 
 try {

@@ -35,11 +35,13 @@ Then open the address Vite prints, usually http://localhost:5173.
 
 ## Arranging a place
 
-Press B at home. The roof comes off and a grid appears: thick lines are tiles (1.2 m), thin lines are half tiles, which is what things snap to. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the bar says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants.
+Press B at home. The roof comes off and a grid appears: thick lines are tiles (1.2 m), thin lines are half tiles, which is what things snap to. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the label by the mouse says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants.
+
+Ctrl Z and Ctrl Y undo and redo. The strip along the bottom shows how much floor is left, and the label by the mouse says why something won't fit. History lasts until you close the page (`src/core/history.js`).
 
 ### Where you put it matters
 
-Pilar sells three things that only help from the right spot. While you arrange, the floor shows what each one reaches and the bar says what you'd get.
+Pilar sells three things that only help from the right spot. While you arrange, the floor shows what each one reaches and the label says what you'd get.
 
 - **Water barrel:** pots within 1.5 m stay wet twice as long. You can fill the can there too.
 - **Fan:** blows in a straight lane, 4.2 m long. Plants in it grow 35% faster and dry out 40% faster. Furniture and walls stop the breeze; lights and pots don't.
@@ -86,7 +88,7 @@ The build also writes `blender/out/city.blend`, with every object separate and n
 npm test
 ```
 
-These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
+These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, and `npm run test:playtest` plays for ten minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Publishing
 
@@ -98,6 +100,8 @@ These drive the real game in a browser: `npm run test:world` checks for holes in
 `npm run build:single` makes `dist-single/2nd-shift.html`, the whole game in one file that opens without a server.
 
 ## Graphics
+
+New players get a preset picked from the name of their graphics card: Bare minimum without one, Low for older built-in graphics, Medium for the rest. If it runs under 28 FPS for a while the game steps down by itself and remembers. A preset you pick yourself is only overruled below 8 FPS, and only for that visit. The title is a still picture (`src/assets/title.webp`) unless "Moving title" is on, and nothing is drawn while paused. Graphics, Show FPS has frame times and draw counts.
 
 `src/render/` draws the frame: `quality.js` (presets), `surfaces.js` (textured materials), `pipeline.js` (contact shading, bloom, fog, light shafts, motion blur, colour), `mirror.js` (puddle and shop window reflections), `effects.js` (rain, dust, leaves, moths, steam, lamp beams), `weather.js` (scenery only, never affects prices).
 

@@ -237,3 +237,19 @@ input[type='range'] { width: 100%; accent-color: var(--brick); }
 
 .plant .help { color: #9fe8d6; font-size: .95rem; }
 .ware .bad { color: var(--brick); }
+
+/* Small windows: the building strip drops the extras so Done always stays in reach */
+@media (max-width: 900px) {
+  .tool kbd, .build-keys span:nth-child(n+5) { display: none; }
+  .build-head { gap: 7px; }
+  .tool { padding: .4rem .6rem; }
+}
+@media (max-width: 700px) { .space { font-size: 0; min-width: 70px; } .space b { font-size: .95rem; } }
+@media (max-height: 560px) {
+  .buildbar { bottom: 8px; padding: 8px 12px; gap: 6px; }
+  .build-keys { display: none; }
+  .stock-list { min-height: 0; }
+  .stock-item .icon { width: 34px; height: 34px; }
+  .building .viewtools { grid-auto-flow: column; top: 10px; right: 10px; gap: 5px; }
+  .round { width: 34px; height: 34px; font-size: 1.1rem; }
+}
