@@ -11,6 +11,13 @@ export class Colliders {
 
   remove(box) { this.boxes = this.boxes.filter((b) => b !== box); }
 
+  /** Slide a box to a new center. */
+  move(b, x, z) {
+    const w = (b.maxX - b.minX) / 2;
+    const d = (b.maxZ - b.minZ) / 2;
+    Object.assign(b, { minX: x - w, maxX: x + w, minZ: z - d, maxZ: z + d });
+  }
+
   addAt(x, z, w, d, tall = false) { return this.add(x - w / 2, x + w / 2, z - d / 2, z + d / 2, tall); }
 
   /** Push a circle out of every box. Mutates and returns pos {x,z}. */

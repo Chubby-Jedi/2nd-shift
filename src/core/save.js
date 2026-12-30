@@ -3,7 +3,7 @@ import { STRAINS, STRAIN_IDS, CANS, PACKING, LIGHT, POT, DEMAND } from '../confi
 
 const KEY = '2nd-shift/save';
 const SETTINGS_KEY = '2nd-shift/settings';
-const SETTINGS = { sensitivity: 1, volume: 0.6, quality: 'high' };
+const SETTINGS = { sensitivity: 1, volume: 0.6, quality: 'high', gfx: {}, weather: 'auto', fps: false };
 
 const count = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : fallback);
 const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);

@@ -25,6 +25,7 @@ function prepare(geo, color, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx =
 
 export const materials = {
   solid: new THREE.MeshLambertMaterial({ vertexColors: true }),
+  foliage: new THREE.MeshLambertMaterial({ vertexColors: true }), // sways, see model.js
   // Window groups. Their glow is driven by the day/night cycle.
   glassLit: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffc873', emissiveIntensity: 0 }),
   glassDark: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#5a78b8', emissiveIntensity: 0.05 }),
@@ -99,7 +100,7 @@ export function makeSign(w, h, draw, { glow = 0, px = 128 } = {}) {
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  const mat = new THREE.MeshLambertMaterial({ map, transparent: true, alphaTest: 0.05 });
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.7, map, transparent: true, alphaTest: 0.05 });
   if (glow) Object.assign(mat, { emissive: new THREE.Color('#ffffff'), emissiveMap: map, emissiveIntensity: glow });
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
 }

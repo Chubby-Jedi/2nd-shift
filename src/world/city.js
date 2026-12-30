@@ -56,6 +56,7 @@ export function buildCity(scene, model) {
     const pool = new THREE.Mesh(new THREE.CircleGeometry(4.2, 24), poolMat);
     pool.rotation.x = -Math.PI / 2;
     pool.position.set(p.x, 0.19, p.z);
+    pool.userData.unseen = true;
     scene.add(l, pool);
     return l;
   });
@@ -120,6 +121,6 @@ function chainLink() {
     t.repeat.set(w * 3, 9);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
-    return new THREE.MeshLambertMaterial({ map: t, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+    return new THREE.MeshStandardMaterial({ roughness: 0.6, map: t, transparent: true, side: THREE.DoubleSide, depthWrite: false });
   };
 }

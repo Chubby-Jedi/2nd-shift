@@ -1,6 +1,6 @@
 // Shows the player's placed lights, pots and plants, plus what's on the packing bench.
 import * as THREE from 'three';
-import { materials } from './kit.js';
+import { dress } from '../render/surfaces.js';
 import { ROOM } from './apartment.js';
 import { model, plantMesh, lightParts, potParts, packingParts, baggieParts, bagParts, budCluster, POT_TOP } from './growmodels.js';
 import { LIGHT, POT, STRAIN_IDS } from '../config.js';
@@ -74,10 +74,10 @@ export class Greenhouse {
         v.collider = this.colliders.addAt(it.x, it.z, turned ? LIGHT.depth : LIGHT.width, turned ? LIGHT.width : LIGHT.depth);
       } else {
         group.add(model(potParts, null));
-        v.soil = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.035, 12), new THREE.MeshLambertMaterial());
+        v.soil = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.035, 12), dress(new THREE.MeshStandardMaterial({ roughness: 1 })));
         v.soil.position.y = POT_TOP + 0.005;
         v.soil.receiveShadow = true;
-        v.mat = materials.solid.clone();
+        v.mat = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), { thin: 0.5 });
         v.holder = new THREE.Group();
         v.holder.position.y = POT_TOP + 0.015;
         v.badge = new THREE.Sprite(this.badges.water);

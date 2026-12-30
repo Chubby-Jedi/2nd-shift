@@ -1,4 +1,5 @@
 // Modal panels. One at a time; the game asks `panels.open` whether the mouse belongs to the UI.
+import { resolve, SHADOWS } from '../render/quality.js';
 import { el } from './dom.js';
 import { STRAINS, STRAIN_IDS, NIGHT, CRISP_BONUS, DEMAND, CUSTOMERS } from '../config.js';
 import { GRADES, formatClock } from '../core/state.js';
@@ -236,12 +237,33 @@ export class Panels {
     const g = this.game;
     const s = g.settings;
     const slider = (label, key, min, max, step) => el('label.set', {}, el('span', {}, label), el('input', { type: 'range', min, max, step, value: s[key], oninput: (e) => g.setSetting(key, Number(e.target.value)) }));
-    const gfx = el('button', { onclick: () => { g.setSetting('quality', s.quality === 'high' ? 'low' : 'high'); gfx.textContent = `Graphics: ${s.quality}`; } }, `Graphics: ${s.quality}`);
     const save = el('button', { onclick: () => { save.textContent = g.save() ? 'Saved' : 'This browser blocked saving'; } }, 'Save game');
     this.show('pause', el('section.card', { role: 'dialog', ariaLabel: 'Paused' },
       el('header', {}, el('h2', {}, 'On break')),
-      el('div.stack', {}, el('button.primary', { onclick: () => g.play() }, 'Resume'), save, gfx, el('button', { onclick: () => g.toTitle() }, 'Save and quit to title')),
+      el('div.stack', {}, el('button.primary', { onclick: () => g.play() }, 'Resume'), save, el('button', { onclick: () => this.graphics() }, 'Graphics'), el('button', { onclick: () => g.toTitle() }, 'Save and quit to title')),
       slider('Mouse speed', 'sensitivity', 0.2, 3, 0.1), slider('Volume', 'volume', 0, 1, 0.05), this.controls()), {});
+  }
+
+  graphics() {
+    const g = this.game;
+    const s = g.settings;
+    const q = resolve(s);
+    const row = (label, input) => el('label.set', {}, el('span', {}, label), input);
+    const pick = (label, value, options, change) => row(label, el('select', { onchange: (e) => change(e.target.value) }, options.map(([v, text]) => el('option', { value: v, selected: String(v) === String(value) }, text))));
+    const tune = (key, value) => { g.setSetting('gfx', { ...s.gfx, [key]: value }); note.textContent = said(); };
+    const said = () => (Object.keys(s.gfx ?? {}).length ? 'Preset with your own changes. Picking a preset again resets them.' : ' ');
+    const note = el('small', {}, said());
+    const slider = (label, key, min, max, step) => row(label, el('input', { type: 'range', min, max, step, value: q[key], onchange: (e) => tune(key, Number(e.target.value)) }));
+    const full = q.post;
+    this.show('pause', el('section.card', { role: 'dialog', ariaLabel: 'Graphics' },
+      el('header', {}, el('h2', {}, 'Graphics')),
+      pick('Preset', q.name, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], (v) => { g.setSetting('quality', v); this.graphics(); }),
+      pick('Shadows', q.shadows, SHADOWS.map((x, i) => [i, x.name]), (v) => tune('shadows', Number(v))),
+      full && pick('Reflections', q.reflections, [[0, 'Sky only'], [1, 'Mirrors, half detail'], [2, 'Mirrors, full detail']], (v) => tune('reflections', Number(v))),
+      slider('Particles', 'particles', 0, 1.6, 0.1), slider('Resolution', 'resolution', 0.5, 1.5, 0.05), full && slider('Motion blur', 'motionBlur', 0, 1, 0.05),
+      pick('Weather', s.weather, [['auto', 'Let it decide'], ['clear', 'Clear'], ['overcast', 'Overcast'], ['rain', 'Rain']], (v) => g.setSetting('weather', v)),
+      row('Show FPS', el('input', { type: 'checkbox', checked: s.fps, onchange: (e) => g.setSetting('fps', e.target.checked) })),
+      note, el('div.stack', {}, el('button.primary', { onclick: () => this.pause() }, 'Back'))), {});
   }
 
   controls() {

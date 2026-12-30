@@ -157,6 +157,61 @@ AO = dict(zip(order, pool.map(bake, order, chunksize=1)))
 pool.close(); pool.join()
 log('ambient occlusion baked,', sum(len(f) - 2 for k, o in enumerate(OBJECTS) for f, a in zip(o.faces, AO[k]) if a), 'visible triangles')
 
+# ---- Surfaces: which texture each face wears. Only the approved test area is tagged so far. ----
+SURF = {d['name']: i for i, d in enumerate(json.load(open(os.path.join(HERE, '..', 'src', 'world', 'surfaces.json')))['list'])}
+EVERYWHERE = '--everywhere' in sys.argv
+PALETTE = {
+    'wood': '#8a5a3c #7a4d33 #b97b4b #a9704a #c08558 #9c6840 #6f4730 #b98658 #6e4327 #7a5138 #b87a42 #75503a #8f6a4a #a97c55 #c39a6b #ae7f54 #a06238',
+    'plaster': '#f1e0bf #fff6e2 #fffaf0', 'brick': '#c9614c', 'ceramic': '#fbf0dc #e9ecee #f3ead8 #eadabc', 'satin': '#62ada8 #478f8c #6dbab4 #2e4d4e',
+    'chrome': '#aab3b9 #f2c14b #e8b04a #b9835a #dfe7ea', 'fabric': '#bd5360 #d8707d #c95f3c #e8a23f #f6d28a #4f73bb #6f91d0 #e2a13c #f2b632 #35607a #fff8ea', 'sheer': '#3f8f8d'}
+STREET = {'concrete': '#fff4e2 #fff0d8 #8d8578 #bdb5a6 #c6beaf #ddd5c6 #a79f90', 'brick': '#c9614c', 'metal': '#2f4858 #39424d #3a7465 #466fa8 #dd4a3b #3a69ae #6d7780 #4d5963 #39735f #35607a #8b949b #b7bcc0 #d94f43 #eeb02c',
+          'wood': PALETTE['wood'], 'plaster': '#3a8683 #f3e8cf', 'gravel': '#6f6a68', 'fabric': '#ea7434', 'chrome': '#aab3b9 #f2b632'}
+CAR = {'rubber': '#25262c #1d1f26 #2b2f38', 'chrome': '#c3c8cb #d5d8da #cfd4d7 #dfe3e5 #e6e9ea #e9ecee #777d83'}
+
+
+def chroma(c):
+    m = max(c) + 1e-6
+    return tuple(v / m for v in c)
+
+
+def matcher(table):
+    keys = [(chroma(kit.rgb(h)), max(kit.rgb(h)), name) for name, hs in table.items() for h in hs.split()]
+    memo = {}
+    def find(c, tol=.10):
+        k = tuple(round(v, 3) for v in c)
+        k = (*k, tol)
+        if k not in memo:
+            q, m = chroma(c), max(c)
+            d, name = min((sum(abs(a - b) for a, b in zip(q, h)) + .12 * abs(m - l), n) for h, l, n in keys)
+            memo[k] = name if d < tol else None
+        return memo[k]
+    return find
+
+
+INSIDE, OUTSIDE, ONCAR = matcher(PALETTE), matcher(STREET), matcher(CAR)
+
+
+def in_test(p):
+    return EVERYWHERE or (-32 < p.x < 10 and abs(p.z) < 8.4)
+
+
+def surface(o, i):
+    if o.mats[i] != 'solid' or o.group == 'sky' or o.group.startswith('part_p'): return 0
+    p, c, kind = o.verts[o.faces[i][0]], o.cols[i], o.name.split('.')[0]
+    name = None
+    if o.group == 'apt': name = 'woodZ' if o.name == 'Floorboards' else INSIDE(c)
+    elif o.group == 'part_door': name = 'satin'
+    elif o.name.startswith('Dunmore') or o.name == 'Mostly Open shell': name = OUTSIDE(c)
+    elif not in_test(p): return 0
+    elif o.name == 'Roads': name = 'asphalt'
+    elif o.name == 'Pavement': name = 'concrete'
+    elif o.name == 'Lots': name = 'asphalt'
+    elif kind in ('car', 'van', 'hatch'): name = ONCAR(c, .035) or 'paint'
+    else: name = OUTSIDE(c)
+    if name == 'wood': name = 'wood' + 'XYZ'[o.axis[i]]
+    return SURF[name or 'plain']
+
+
 # ---- Into Blender ----
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -186,10 +241,11 @@ def make(name, parts, mats):
             if len(set(f)) < 3: continue
             fs.append(f); ms.append(mats.index(o.mats[i]))
             strength = {'glassLit': .25, 'glassDark': .45, 'lamp': 0, 'glow': 0, 'foliage': .5}.get(o.mats[i], .68)
+            tag = (surface(o, i) * 8 + 4) / 255  # spaced out so 8-bit rounding cannot change it
             for n, a in zip(NORMALS[k][i], AO[k][i]):
                 ns.append((n.x, -n.z, n.y))
                 s = 1 - strength * (1 - a)
-                cs += [o.cols[i][0] * s, o.cols[i][1] * s ** 1.12, o.cols[i][2] * s ** 1.04, 1]
+                cs += [o.cols[i][0] * s, o.cols[i][1] * s ** 1.12, o.cols[i][2] * s ** 1.04, tag]
     me = bpy.data.meshes.new(name)
     me.from_pydata(vs, [], fs)
     for m in mats: me.materials.append(MATS[m])

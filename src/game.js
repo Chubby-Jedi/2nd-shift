@@ -19,8 +19,15 @@ import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
 import { el } from './ui/dom.js';
 import { STRAINS } from './config.js';
+import { setDetail } from './world/model.js';
+import { resolve, SHADOWS } from './render/quality.js';
+import { loadSurfaces, wear } from './render/surfaces.js';
+import { Pipeline } from './render/pipeline.js';
+import { Effects } from './render/effects.js';
+import { Weather } from './render/weather.js';
 
 const AUTOSAVE = 20;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export class Game {
   constructor(canvas, ui, model) {
@@ -37,10 +44,10 @@ export class Game {
     this.input = new Input(canvas);
     this.sound = new Sound(this.settings.volume);
     this.city = buildCity(this.scene, model);
-    this.sky = new Sky(this.scene, this.city);
+    this.sky = new Sky(this.scene, this.city, this.renderer);
     this.scene.add(this.camera); // so held tools can hang off it
     this.icons = renderIcons(this.renderer);
-    this.npcs = Object.fromEntries(['dez', 'pilar', 'vern'].map((id) => [id, new NPC(id, this.scene, this.city.colliders)]));
+    this.npcs = Object.fromEntries(['dez', 'pilar', 'vern'].map((id) => [id, new NPC(id, this.scene, this.city.colliders, model.dez)]));
     this.player = new Player(this.camera, this.input, this.city.colliders);
     this.player.onStep = () => this.sound.play('step');
 
@@ -54,6 +61,13 @@ export class Game {
     this.panels = new Panels(ui, this);
     this.talks = new Conversations(this);
     this.marker = this.makeMarker();
+    this.model = model.city;
+    this.weather = new Weather();
+    this.effects = new Effects(this.scene, this.city);
+    this.pipeline = new Pipeline(this.renderer, this.scene, this.camera);
+    Pipeline.tagReflected(this.scene);
+    this.marker.layers.set(0);
+    this.ready = loadSurfaces(this.renderer);
     this.setupInteractions();
     this.setupInput(canvas);
     this.bindState();
@@ -62,7 +76,6 @@ export class Game {
     this.sinceSave = 0;
     this.player.place(this.state.data.player ?? APARTMENT.spawn);
     this.applyQuality();
-    this.resize();
     addEventListener('resize', () => this.resize());
     addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'play') this.save(); this.pause(); } });
     addEventListener('pagehide', () => { if (this.mode !== 'title') this.save(); });
@@ -335,21 +348,45 @@ export class Game {
     this.settings[key] = value;
     saveSettings(this.settings);
     if (key === 'volume') this.sound.setVolume(value);
-    if (key === 'quality') { this.applyQuality(); this.resize(); }
+    if (key === 'quality') this.settings.gfx = {}; // a preset replaces hand-made changes
+    if (key === 'quality' || key === 'gfx') this.applyQuality();
+    if (key === 'weather') this.weather.first = true;
+    if (key === 'quality') saveSettings(this.settings);
   }
 
   applyQuality() {
-    const high = this.settings.quality === 'high';
-    this.renderer.shadowMap.enabled = high;
-    this.sky.key.castShadow = high;
+    const gfx = (this.gfx = resolve(this.settings));
+    if (calm.matches) gfx.motionBlur = 0;
+    const sh = SHADOWS[gfx.shadows];
+    this.renderer.shadowMap.enabled = !!sh.size;
+    const { key } = this.sky;
+    key.castShadow = !!sh.size;
+    if (sh.size && key.shadow.mapSize.x !== sh.size) { key.shadow.mapSize.set(sh.size, sh.size); key.shadow.map?.dispose(); key.shadow.map = null; }
+    key.shadow.radius = sh.radius ?? 1;
+    // Lamps that cast: the one at home and the two on the main street. Their shadows are drawn once and kept.
+    this.lampShadows = [this.city.apartment.light, ...this.city.lampLights.filter((l) => l.position.x > -32 && l.position.x < 10 && Math.abs(l.position.z) < 9).slice(0, 2)];
+    for (const l of this.lampShadows) {
+      l.castShadow = !!sh.lamps;
+      l.shadow.mapSize.set(512, 512);
+      Object.assign(l.shadow, { radius: 2.5, bias: -0.004, normalBias: 0.04, autoUpdate: false, needsUpdate: true });
+      Object.assign(l.shadow.camera, { near: l === this.city.apartment.light ? 0.25 : 0.7, far: 18 });
+    }
+    this.sky.rich = gfx.post;
+    this.sky.envKey = '';
+    wear(this.scene, gfx.post);
+    setDetail(this.model, gfx.city).then(() => { for (const l of this.lampShadows) l.shadow.needsUpdate = true; }).catch((e) => console.warn('Kept the current city detail', e));
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+    this.resize();
   }
 
   resize() {
-    this.renderer.setPixelRatio(this.settings.quality === 'high' ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1) * 0.75);
+    const dpr = Math.min(devicePixelRatio, 2);
+    this.renderer.setPixelRatio(Math.min(dpr * this.gfx.resolution, Math.max(2, dpr)));
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
+    this.pipeline.configure(this.gfx);
+    this.effects.configure(this.gfx, this.renderer.domElement.height);
   }
 
   makeMarker() {
@@ -366,7 +403,12 @@ export class Game {
     this.last = now;
     if (this.mode === 'play') this.step(dt);
     else if (this.mode === 'title') this.titleCamera(now / 1000);
-    this.sky.update(this.mode === 'title' ? 18.35 * 60 : this.state.data.clock.minutes, this.camera.position, dt);
+    const title = this.mode === 'title';
+    const minutes = title ? 18.35 * 60 : this.state.data.clock.minutes;
+    if (title !== this.wasTitle || this.asleep) { this.weather.first = true; this.pipeline.cut = true; }
+    this.wasTitle = title;
+    this.weather.update(title ? 'clear' : this.settings.weather, this.state.data.clock.day, minutes, this.mode === 'pause' ? 0 : dt);
+    this.sky.update(minutes, this.camera.position, dt, this.weather);
     if (this.mode !== 'pause') for (const n of Object.values(this.npcs)) n.update(dt, this.mode === 'play' ? this.player : { x: 99, z: 99 });
     if (this.mode === 'play') this.actions.update(dt);
     this.city.apartment.door.update(dt);
@@ -377,7 +419,27 @@ export class Game {
     // Shadows move slowly enough that redrawing them every other frame can't be seen, and it halves their cost.
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = (this.tickTock = !this.tickTock);
-    this.renderer.render(this.scene, this.camera);
+    this.draw(minutes, dt);
+    this.countFrames(now);
+  }
+
+  draw(minutes, dt) {
+    this.sky.capture(minutes);
+    const { x, z } = this.camera.position;
+    const home = x > -28 && x < -18 && z > -15.6 && z < -8;
+    // The lamp at home is redrawn now and then, for doors and furniture
+    if (this.gfx.shadows > 1 && home && (this.lampTick = (this.lampTick ?? 0) + 1) % 20 === 0) this.city.apartment.light.shadow.needsUpdate = true;
+    this.effects.update(dt, this.camera, this.sky, this.weather, home ? 1 : 0);
+    this.sound.setRain(this.mode === 'play' ? this.weather.rain * (home || (x > -8 && x < 6 && z < -8 && z > -18) ? 0.3 : 1) : 0);
+    this.pipeline.render(this.sky, this.weather, dt);
+  }
+
+  countFrames(now) {
+    this.frames = (this.frames ?? 0) + 1;
+    if (now - (this.fpsAt ?? 0) < 500) return;
+    this.fps = Math.round((this.frames * 1000) / (now - (this.fpsAt ?? now - 1000)));
+    this.fpsAt = now; this.frames = 0;
+    this.hud.setFps(this.settings.fps ? this.fps : null);
   }
 
   step(dt) {

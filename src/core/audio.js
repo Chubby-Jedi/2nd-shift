@@ -11,6 +11,15 @@ export class Sound {
     this.master = this.ctx.createGain();
     this.master.gain.value = this.volume;
     this.master.connect(this.ctx.destination);
+    // Rain: filtered noise
+    this.rain = this.ctx.createGain();
+    this.rain.gain.value = 0;
+    const noise = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
+    const wave = noise.getChannelData(0);
+    for (let i = 0; i < wave.length; i++) wave[i] = Math.random() * 2 - 1;
+    const src = new AudioBufferSourceNode(this.ctx, { buffer: noise, loop: true });
+    src.connect(new BiquadFilterNode(this.ctx, { type: 'bandpass', frequency: 1400, Q: 0.4 })).connect(this.rain).connect(this.master);
+    src.start();
     // Grow lights: a soft electric buzz, louder when you're near
     this.hum = this.ctx.createGain();
     this.hum.gain.value = 0;
@@ -25,6 +34,8 @@ export class Sound {
   }
 
   setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v; }
+
+  setRain(level) { if (this.ctx) this.rain.gain.setTargetAtTime(level * 0.12, this.ctx.currentTime, 0.4); }
 
   setHum(level) { if (this.ctx) this.hum.gain.setTargetAtTime(level * 0.05, this.ctx.currentTime, 0.15); }
 

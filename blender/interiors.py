@@ -69,7 +69,7 @@ def apartment():
                 if b - a > .08: span(x, x + .288, Y - .03, Y + .012, a, b - .008, mul('#b98658', rng.uniform(.84, 1.1)))
                 z += L
 
-    with obj('Apartment furniture', 'apt', cast=False, cut=.8):
+    with obj('Apartment furniture', 'apt', cut=.8):
         # Bed with a rumpled quilt
         box(-26.5, Y + .12, -13.75, 1.95, .26, 3.0, '#8a5a3c', r=.03)
         for x in (-27.4, -25.6):

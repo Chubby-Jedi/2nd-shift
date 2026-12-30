@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { materials, Batch } from './kit.js';
 import { wind, skyTint } from './model.js';
+import { rich, shared } from '../render/surfaces.js';
 
 // hour, sky top, horizon, key light, key intensity, ambient sky, ambient intensity
 const KEYS = [
@@ -16,37 +17,67 @@ const KEYS = [
   [24, '#111a3d', '#2c3566', '#8fa8ff', 0.55, '#6272b8', 1.15],
 ].map(([h, top, horizon, key, ki, amb, ai]) => ({ h, top: new THREE.Color(top), horizon: new THREE.Color(horizon), key: new THREE.Color(key), ki, amb: new THREE.Color(amb), ai }));
 
+const CLEAR = { cloud: 0.22, rain: 0, wet: 0 };
+const GREY = new THREE.Color();
+
+const LOOSE = 3; // index of the lamp that flickers
 const smooth = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 
 export class Sky {
-  constructor(scene, city) {
+  constructor(scene, city, renderer) {
     this.scene = scene;
     this.city = city;
     this.night = 0;
     scene.fog = new THREE.Fog('#d3e9ee', 45, 130);
 
-    this.uniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sun: { value: new THREE.Vector3() }, moon: { value: new THREE.Vector3() }, night: { value: 0 } };
+    this.uniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sun: { value: new THREE.Vector3() }, moon: { value: new THREE.Vector3() }, night: { value: 0 }, cloud: { value: 0 }, disc: { value: 1 }, time: { value: 0 } };
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(200, 24, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.uniforms,
       vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `
-        varying vec3 d; uniform vec3 top, horizon, sun, moon; uniform float night;
+        varying vec3 d; uniform vec3 top, horizon, sun, moon; uniform float night, cloud, disc, time;
         float hash(vec3 p){ return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5); }
+        float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+        float fbm(vec2 p){ return vn(p) * 0.5 + vn(p * 2.1 + 3.0) * 0.27 + vn(p * 4.3 + 9.0) * 0.15 + vn(p * 8.7) * 0.08; }
         void main(){
           vec3 n = normalize(d);
           vec3 c = mix(horizon, top, pow(clamp(n.y, 0.0, 1.0), 0.6));
           float s = dot(n, sun);
           c += vec3(1.0, 0.75, 0.45) * pow(max(s, 0.0), 24.0) * 0.3 * (1.0 - night);
-          c = mix(c, vec3(1.0, 0.95, 0.8), smoothstep(0.9975, 0.9982, s));
+          c = mix(c, vec3(1.0, 0.9, 0.7) * disc, smoothstep(0.9975, 0.9982, s) * step(0.01, disc) * (1.0 - night));
           c = mix(c, vec3(0.93, 0.95, 1.0), smoothstep(0.9982, 0.9987, dot(n, moon)) * night);
           vec3 cell = floor(n * 90.0);
           vec3 f = fract(n * 90.0) - 0.5;
           c += step(0.993, hash(cell)) * smoothstep(0.35, 0.05, length(f)) * night * smoothstep(0.05, 0.4, n.y);
+          // High cloud: wisps on a clear day, a lid on a bad one
+          vec2 q = n.xz / (max(n.y, 0.0) + 0.22);
+          float f1 = fbm(q * 1.3 + time * 0.012), f2 = fbm(q * 1.3 + sun.xz * 0.12 + time * 0.012);
+          float cover = smoothstep(mix(0.62, 0.05, cloud), mix(0.95, 0.42, cloud), f1) * smoothstep(-0.02, 0.18, n.y) * mix(0.6, 0.97, cloud);
+          vec3 grey = mix(horizon, top, 0.25); grey = mix(vec3(dot(grey, vec3(0.3, 0.5, 0.2))), grey, 0.45);
+          float edge = clamp(0.5 + (f1 - f2) * 2.5, 0.0, 1.0);
+          vec3 puff = mix(grey * mix(1.25, 0.75, cloud), mix(horizon * 1.25, grey * 1.1, cloud), edge);
+          c = mix(c, puff, cover);
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
     }));
     this.dome.renderOrder = -1;
+    this.dome.frustumCulled = false;
+
+    // What shiny things reflect and what fills the shade: the same sky over a plain street, captured into a light probe
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.probe = new THREE.Scene();
+    this.probe.add(new THREE.Mesh(this.dome.geometry, this.dome.material));
+    this.floor = new THREE.Mesh(new THREE.CircleGeometry(190, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ toneMapped: false, fog: false }));
+    this.floor.position.y = -4;
+    this.probe.add(this.floor);
+    this.env = null;
+    this.envKey = '';
+    this.rich = false;
+    this.air = new THREE.Color();
+    this.gold = 0;
+    this.flicker = city.lampLights.map(() => 1);
     scene.add(this.dome);
 
     this.hemi = new THREE.HemisphereLight('#fff', '#b3a08c', 1.5);
@@ -74,7 +105,7 @@ export class Sky {
     this.c = { top: new THREE.Color(), horizon: new THREE.Color(), key: new THREE.Color(), amb: new THREE.Color() };
   }
 
-  update(minutes, focus, dt) {
+  update(minutes, focus, dt, weather = CLEAR) {
     const h = minutes / 60;
     let i = 1;
     while (KEYS[i].h < h) i++;
@@ -82,11 +113,22 @@ export class Sky {
     const b = KEYS[i];
     const t = (h - a.h) / (b.h - a.h);
     const mix = (k) => this.c[k].copy(a[k]).lerp(b[k], t);
-    this.uniforms.top.value.copy(mix('top'));
-    this.uniforms.horizon.value.copy(mix('horizon'));
+    mix('top'); mix('horizon');
+    // Cloud flattens the colours and hides the sun
+    const murk = Math.max(0, (weather.cloud - 0.22) / 0.78);
+    for (const k of ['top', 'horizon']) {
+      const c = this.c[k];
+      const l = c.r * 0.25 + c.g * 0.55 + c.b * 0.2;
+      c.lerp(GREY.setRGB(l * 0.86, l * 0.92, l), murk * 0.72).multiplyScalar(1 - murk * 0.18);
+    }
+    this.uniforms.top.value.copy(this.c.top);
+    this.uniforms.horizon.value.copy(this.c.horizon);
+    this.uniforms.cloud.value = murk;
+    this.uniforms.time.value += dt;
+    this.air.copy(this.c.horizon);
     this.scene.fog.color.copy(this.c.horizon);
     this.hemi.color.copy(mix('amb'));
-    this.hemi.intensity = THREE.MathUtils.lerp(a.ai, b.ai, t) * 1.4;
+    this.hemi.intensity = THREE.MathUtils.lerp(a.ai, b.ai, t) * 1.4 * (1 - murk * 0.12) * (this.rich ? 0.42 : 1);
     this.key.color.copy(mix('key'));
 
     // Sun is up 6..20; the moon takes the same arc overnight.
@@ -96,7 +138,7 @@ export class Sky {
     const dir = this.dir ??= new THREE.Vector3();
     dir.set(Math.cos(arc), Math.max(0.3, Math.sin(arc)), 0.6).normalize();
     const edge = Math.min(p, 1 - p); // fade the light out where sun and moon swap
-    this.key.intensity = THREE.MathUtils.lerp(a.ki, b.ki, t) * smooth(0, 0.04, edge);
+    this.key.intensity = THREE.MathUtils.lerp(a.ki, b.ki, t) * smooth(0, 0.04, edge) * (1 - murk * 0.86) * (this.rich ? 1.2 : 1);
     this.uniforms.sun.value.copy(day ? dir : dir.clone().negate());
     this.uniforms.moon.value.copy(day ? dir.clone().negate() : dir);
 
@@ -108,17 +150,48 @@ export class Sky {
 
     const n = (this.night = h > 12 ? smooth(18, 19.8, h) : 1 - smooth(5.2, 6.6, h));
     this.uniforms.night.value = n;
+    this.gold = Math.max(smooth(16.8, 18.2, h) * (1 - smooth(19.5, 20.5, h)), smooth(5.6, 6.4, h) * (1 - smooth(7, 8.8, h)));
     materials.glassLit.emissiveIntensity = n * 0.95;
     materials.lamp.emissiveIntensity = n * 1.6;
-    for (const l of this.city.lampLights) l.intensity = n * 26;
-    this.city.poolMat.opacity = n * 0.32;
-    for (const s of this.city.store.signs) s.material.emissiveIntensity = 0.25 + n * 0.75;
+    rich.glassLit.emissiveIntensity = n * 1.5;
+    rich.lamp.emissiveIntensity = n * 4.5;
+    // One lamp has had a loose wire for years
+    const w = this.uniforms.time.value;
+    this.flicker[LOOSE] = Math.sin(w * 0.61) > 0.86 ? (Math.sin(w * 47) * Math.sin(w * 31 + 1) > -0.1 ? 1 : 0.15) : 1;
+    this.city.lampLights.forEach((l, i) => { l.intensity = n * (this.rich ? 46 : 26) * this.flicker[i]; });
+    this.city.poolMat.opacity = n * (this.rich ? 0.14 : 0.32);
+    shared.sunDir.value.copy(dir);
+    shared.sunCol.value.copy(this.key.color).multiplyScalar(this.key.intensity * (1 - n * 0.7));
+    shared.wet.value = weather.wet;
+    shared.rain.value = weather.rain;
+    shared.time.value = w % 3600;
+    this.uniforms.disc.value = this.rich ? 9 * (1 - murk) : 1;
+    for (const s of this.city.store.signs) s.material.emissiveIntensity = (0.25 + n * 0.75) * (this.rich ? 1.25 : 1);
 
     wind.value += dt;
     skyTint.value.copy(this.c.horizon).lerp(this.c.top, 0.4);
 
     this.dome.position.set(focus.x, 0, focus.z);
     this.clouds.rotation.y += dt * 0.003;
-    this.cloudMat.color.set('#ffffff').lerp(this.c.horizon, 0.35 + n * 0.45);
+    this.cloudMat.color.set('#ffffff').lerp(this.c.horizon, 0.35 + n * 0.45 + murk * 0.15);
+    this.cloudMat.opacity = 0.85 * (1 - murk * 0.9);
+  }
+
+  /** Recapture the light probe when the sky has moved on. Call outside of drawing the frame. */
+  capture(minutes) {
+    if (!this.rich) { this.scene.environment = null; return; }
+    const key = `${Math.floor(minutes / 12)}:${Math.round(this.uniforms.cloud.value * 8)}`;
+    if (key === this.envKey) return;
+    this.envKey = key;
+    const { disc } = this.uniforms;
+    const was = disc.value;
+    disc.value = 0; // the sun is already a light; twice would be too much
+    this.floor.material.color.set('#6f6a66').multiply(this.c.horizon).multiplyScalar(0.75);
+    const next = this.pmrem.fromScene(this.probe, 0, 0.1, 260, { size: 128 });
+    disc.value = was;
+    this.env?.dispose();
+    this.env = next;
+    this.scene.environment = next.texture;
+    this.scene.environmentIntensity = 1.0;
   }
 }
