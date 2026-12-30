@@ -69,7 +69,7 @@ The build also writes `blender/out/city.blend`, with every object separate and n
 npm test
 ```
 
-These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
+These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:lights` looks at every streetlight and checks for broken pixels. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Publishing
 

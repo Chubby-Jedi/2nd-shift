@@ -32,7 +32,7 @@ for (const m of [materials.glassLit, materials.glassDark]) {
   m.onBeforeCompile = (s) => {
     s.uniforms.skyTint = skyTint;
     s.fragmentShader = `uniform vec3 skyTint;\n${s.fragmentShader}`.replace('#include <opaque_fragment>', `
-      float rim = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.0);
+      float rim = pow(max(0.0, 1.0 - abs(dot(normalize(vViewPosition), normal))), 2.0);
       outgoingLight = mix(outgoingLight, skyTint, 0.12 + 0.5 * rim);
       #include <opaque_fragment>`);
   };
