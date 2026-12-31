@@ -52,12 +52,13 @@ async function walk(...points) {
     await kb.down('ShiftLeft'); await kb.down('KeyW');
     const from = Date.now();
     for (;;) {
+      const asked = Date.now();
       const [d, p, off] = await G(([tx, tz]) => {
         const q = window.__game.player;
         const a = Math.atan2(-(tx - q.x), -(tz - q.z)) - q.yaw;
         return [Math.hypot(tx - q.x, tz - q.z), [q.x, q.z], Math.abs(Math.atan2(Math.sin(a), Math.cos(a)))];
       }, [x, z]);
-      if (d < 0.7) break;
+      if (d < (Date.now() - asked > 200 ? 1.7 : 0.7)) break; // at 2 FPS a single frame covers two metres
       if (Date.now() - from > 45000) throw new Error(`stuck at ${p} heading for ${x},${z}`);
       if (d < 3) await kb.up('ShiftLeft');
       if (off > 0.12) { // stop and turn, or it runs wide at low frame rates

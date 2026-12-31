@@ -17,6 +17,7 @@ Then open the address Vite prints, usually http://localhost:5173.
 | --- | --- |
 | WASD, mouse | Move, look |
 | Shift | Sprint |
+| Space | Jump |
 | 1 to 0, mouse wheel | Pick a hotbar slot |
 | E | Interact, or put down what you're holding or carrying |
 | F | Pick up a pot, a grow light or furniture to move it |
@@ -29,9 +30,9 @@ Then open the address Vite prints, usually http://localhost:5173.
 ## The loop
 
 1. Pick the grow light in your hotbar (3) and press E to put it down, then a pot under it. Each light fits three pots.
-2. Press E on a pot to plant a seed, then again to water it: hold E or the mouse button and keep the pour on the ring. Plants only grow while lit and watered. Refill the can at the kitchen sink.
+2. Press E on a pot to plant a seed, then again to water it: hold E or the mouse button and follow the ring round the pot. Pouring beside it washes a little back out, so parking in one spot doesn't work. Plants only grow while lit and watered. Refill the can at the kitchen sink.
 3. Harvest when it's mature: click each marked bud, or hold and sweep across them. A plant that never ran dry gives an extra bud.
-4. Pack buds at the workbench: each bag gets a label. Press its symbols on 1 to 4 by the rule on the ticket (as shown, backward, skip a colour, or twice). 70% makes the round Crisp, which sells for more. The pause menu has a no-timing option for all of these.
+4. Pack buds at the workbench: drag a bud into the open end of the bag for a Crisp one, which sells for more. Anywhere else on the bag makes it Plain, and a miss goes back on the tray. No clock. E stuffs one in without dragging, always Plain. The pause menu has an option for easier aiming that also stops the watering ring.
 5. Sell to Dez at the court or Vern in the park. Each wants a particular strain and pays extra for it, and each only takes so many bags at a time. Prices go up from 8 PM to 5 AM.
 6. Spend it at Mostly Open on seeds, pots, lights, better cans and better packing gear.
 
@@ -43,17 +44,17 @@ People, ranks and prices are in `src/config.js` (`CLIENTS`, `RANKS`, `ORDERS`), 
 
 ## Arranging a place
 
-Press B at home. The roof comes off and a grid appears: thin lines are squares (0.6 m), which is what things snap to and what every count means. Thick lines are floor tiles, four squares each. The view always fits the whole room, also while you turn it, until you zoom or drag it yourself. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the label by the mouse says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants.
+Press B at home. The roof comes off and a grid appears: thin lines are squares (0.6 m), which is what things snap to and what every count means. Thick lines are floor tiles, four squares each. The view always fits the whole room, also while you turn it, until you zoom or drag it yourself. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the label by the mouse says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants. A yellow FRONT arrow shows which way furniture faces, here and when you carry it on foot.
 
-Ctrl Z and Ctrl Y undo and redo. The strip along the bottom shows how much floor is left, and the label by the mouse says why something won't fit. History lasts until you close the page (`src/core/history.js`).
+Ctrl Z and Ctrl Y undo and redo. The strip along the bottom shows how many squares are used, as a bar and in numbers, and the label by the mouse says why something won't fit. History lasts until you close the page (`src/core/history.js`).
 
 ### Where you put it matters
 
 Pilar sells three things that only help from the right spot. While you arrange, the floor shows what each one reaches and the label says what you'd get.
 
-- **Water barrel:** pots within 1.5 m stay wet twice as long. You can fill the can there too.
+- **Water barrel:** pots within 2.2 m stay wet twice as long. While you place it, blue rings mark the pots and plant spots it reaches and pale ones those it misses. You can fill the can there too.
 - **Fan:** blows in a straight lane, 4.2 m long. Plants in it grow 35% faster and dry out 40% faster. Furniture and walls stop the breeze; lights and pots don't.
-- **Supply shelf:** flush against the workbench, it adds one bag to every round.
+- **Supply shelf:** flush against the workbench, it adds one bag to every fill.
 
 ## Where things are
 
@@ -99,7 +100,7 @@ The build also writes `blender/out/city.blend`, with every object separate and n
 npm test
 ```
 
-These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, `npm run test:feel` covers the hotbar, the phone and calling off every hands-on job, `npm run test:polish` covers settings changes, the hotbar, steady menus and waypoints, `npm run test:orders` delivers to every front door, and `npm run test:playtest` plays for fifteen minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
+These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, `npm run test:feel` covers the hotbar, the phone and calling off every hands-on job, `npm run test:polish` covers settings changes, the hotbar, steady menus and waypoints, `npm run test:moves` covers jumping, the mouse, the building view's markings, the first shift done from above, quick clicks at a few frames a second and whether anything piles up, `npm run test:orders` delivers to every front door, and `npm run test:playtest` plays for fifteen minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Publishing
 
