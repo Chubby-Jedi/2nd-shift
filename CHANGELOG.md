@@ -20,7 +20,7 @@
 - Changing graphics settings keeps the last picture up until the new one is ready, instead of going solid blue.
 - The preset that turned out to run well is remembered, so a reload doesn't start slow all over again. Graphics has a button to try the higher one again.
 - Walking, timers and hands-on jobs run at the same speed at 5 FPS as at 60.
-- New packing game: match the symbols on the ticket by its rule. Three labels a round, streaks, a results sheet, and a no-timing mode. The beat game is gone. Watering and harvesting are untouched.
+- The packing beat game is gone, with streaks and a results sheet in its place for a while. The drag and drop above has since replaced that too.
 - Hotbar labels can't go stale after a swap or a new game. Splitting with ten full slots says "Inventory full" and changes nothing.
 - Shop: tabs, bigger pictures, and rows that don't move when you buy. The balance is right the moment you pay, and a double click buys once.
 - The phone keeps its place, scroll and focus while it updates.
