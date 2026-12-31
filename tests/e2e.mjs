@@ -2,6 +2,7 @@
 // place gear, plant, water, wait, reload mid-growth, harvest, pack, sell, buy, expand, replant.
 import assert from 'node:assert/strict';
 import { makeBot } from './bot.mjs';
+import { ware } from './browser.mjs';
 
 const bot = await makeBot(5192);
 const { page, kb, G, data, log, walk, creep, use, choose, frames, until, idle, go, putDown, carry, work, tend, packAll, sellTo, errors, close } = bot;
@@ -94,8 +95,9 @@ try {
   await use('pilar', 'shop');
   for (const what of ['Planting pot', '5 empty baggies', 'Couch Tax seed', 'Porch Light seed', 'Porch Light seed']) {
     const was = (await data()).money;
-    const btn = page.getByRole('button', { name: `Buy ${what}`, exact: true });
-    const price = Number((await btn.innerText()).slice(1));
+    await page.waitForTimeout(180);
+    const btn = await ware(page, what);
+    const price = Number(/\$(\d+)/.exec(await btn.innerText())[1]);
     await btn.click();
     assert.equal((await data()).money, was - price, what);
   }

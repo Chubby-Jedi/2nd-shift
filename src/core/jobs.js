@@ -46,52 +46,81 @@ export class HarvestJob {
   }
 }
 
-export const LANES = 3;
-export const RATINGS = { perfect: 1, good: 0.65, miss: 0 };
+export const SYMBOLS = ['Moon', 'Star', 'Bolt', 'Drop'];
+export const RULES = {
+  forward: 'Left to right',
+  backward: 'Right to left',
+  skip: 'Skip the crossed-out one',
+  twice: 'Stamp the marked one twice',
+};
+const TWISTS = ['backward', 'skip', 'twice'];
 const CRISP_AT = 0.7;
 
-/** Tokens roll down three lanes. Hit the matching stamp as each one crosses the line. */
-export class PackJob {
-  /** zone: how forgiving the packing station is, from config. easy: tokens wait for you, and only the match counts. */
-  constructor({ zone = 0.07, beats = 5, rng = Math.random, easy = false } = {}) {
-    const kind = zone / 0.07;
-    Object.assign(this, { easy, perfect: 0.075 * kind, good: 0.17 * kind, lead: 1.5, combo: 0, best: 0 });
-    let last = -1;
-    this.tokens = Array.from({ length: beats }, (_, i) => {
-      // Never three the same in a row, so it always reads as a pattern
-      let lane = Math.floor(rng() * LANES);
-      if (lane === last) lane = (lane + 1 + Math.floor(rng() * (LANES - 1))) % LANES;
-      last = lane;
-      return { lane, at: this.lead + i * 0.62, rating: null };
+/** Three labels a round. Each has a row of symbols and a rule: stamp them in the right order. A wrong stamp costs a bit of the label, never a step. */
+export class LabelJob {
+  /** zone: how much time the packing station gives you, from config. easy: no clock at all. avoid: the rules of the round before, so two rounds running are never the same. */
+  constructor({ zone = 0.07, rng = Math.random, easy = false, avoid = [] } = {}) {
+    const pick = (n) => Math.floor(rng() * n) % n;
+    Object.assign(this, { easy, rng, combo: 0, best: 0, at: 0, since: 0.4 });
+    const twists = [...TWISTS];
+    const first = twists.splice(pick(3), 1)[0], second = twists.splice(pick(2), 1)[0];
+    const rules = ['forward', first, second];
+    if (rules.join() === avoid.join()) rules[2] = twists[0]; // the one left over
+    this.labels = rules.map((rule, i) => {
+      const symbols = [];
+      while (symbols.length < 3 + i) {
+        let s = pick(SYMBOLS.length);
+        if (s === symbols.at(-1)) s = (s + 1 + pick(SYMBOLS.length - 1)) % SYMBOLS.length; // neighbours differ, so a double stamp is always the rule's doing
+        symbols.push(s);
+      }
+      const mark = rule === 'skip' || rule === 'twice' ? pick(symbols.length) : -1;
+      let order = symbols.map((_, k) => k); // places in the row, in the order they want stamping
+      if (rule === 'backward') order.reverse();
+      if (rule === 'skip') order = order.filter((k) => k !== mark);
+      if (rule === 'twice') order.splice(mark, 0, mark);
+      return { rule, symbols, mark, order, step: 0, wrong: 0, result: null, limit: (1.5 + 0.65 * order.length) * (zone / 0.07) };
     });
   }
 
-  get next() { return this.tokens.find((k) => !k.rating) ?? null; }
-  get done() { return !this.next; }
-  get score() { return this.tokens.reduce((n, k) => n + (RATINGS[k.rating] ?? 0), 0) / this.tokens.length; }
+  get label() { return this.labels[this.at] ?? null; }
+  get done() { return this.at >= this.labels.length; }
+  /** Place in the row that comes next, and the symbol there. */
+  get place() { return this.label ? this.label.order[this.label.step] : -1; }
+  get want() { return this.label ? this.label.symbols[this.place] : -1; }
+  get rules() { return this.labels.map((l) => l.rule); }
+  worth(l) { return (l.step / l.order.length) * Math.max(0.25, 1 - 0.2 * l.wrong); }
+  get score() { return this.labels.reduce((n, l) => n + this.worth(l), 0) / this.labels.length; }
   get grade() { return this.score >= CRISP_AT ? 'crisp' : 'plain'; }
+  /** How much of this label's time is left, 1 to 0. */
+  left(t) { return this.easy || !this.label ? 1 : Math.max(0, Math.min(1, 1 - (t - this.since) / this.label.limit)); }
 
-  rate(token, rating) {
-    token.rating = rating;
-    this.combo = rating === 'miss' ? 0 : this.combo + 1;
+  close(t, result) {
+    const { label } = this;
+    label.result = result;
+    this.at++;
+    this.since = t + 0.25; // a moment to read the next one
+    return label;
+  }
+
+  /** t: seconds since the round began, taken when the key went down. Returns null, or what that stamp did. */
+  press(symbol, t) {
+    const { label } = this;
+    if (!label || !(symbol >= 0 && symbol < SYMBOLS.length)) return null;
+    if (symbol !== this.want) { label.wrong++; this.combo = 0; return { ok: false, label }; }
+    const { place } = this;
+    const quick = this.left(t) > 0.35;
+    label.step++;
+    this.combo++;
     this.best = Math.max(this.best, this.combo);
-    return { token, rating, combo: this.combo };
+    const sealed = label.step === label.order.length;
+    if (sealed) this.close(t, label.wrong || !quick ? 'good' : 'perfect');
+    return { ok: true, label, place, sealed, combo: this.combo };
   }
 
-  /** t: seconds since the round began, taken when the key went down. slack: extra seconds either way on machines that draw slowly. */
-  press(lane, t, slack = 0) {
-    const k = this.next;
-    if (!k) return null;
-    if (this.easy) return this.rate(k, lane === k.lane ? 'perfect' : 'miss');
-    const off = Math.abs(t - k.at);
-    if (off > this.good + slack) return null; // nothing near the line: a stray press costs nothing
-    if (lane !== k.lane) return this.rate(k, 'miss');
-    return this.rate(k, off <= this.perfect + slack ? 'perfect' : 'good');
-  }
-
-  /** Tokens that rolled past. */
+  /** Time's up on a label? It gets sealed the way it is. slack: extra seconds on machines that draw slowly. */
   update(t, slack = 0) {
-    if (this.easy) return [];
-    return this.tokens.filter((k) => !k.rating && t > k.at + this.good + slack).map((k) => this.rate(k, 'miss'));
+    if (this.easy || this.done || t <= this.since + this.label.limit + slack) return null;
+    this.combo = 0;
+    return this.close(t, 'late');
   }
 }

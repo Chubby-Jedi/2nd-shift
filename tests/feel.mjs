@@ -158,15 +158,19 @@ try {
   assert.equal(await G(() => window.__game.settings.easy), true);
   await kb.press('KeyE');
   await page.waitForTimeout(3500); // long past any beat: untimed means untimed
-  assert.equal(await G(() => window.__game.packing.job.tokens.filter((t) => t.rating).length), 0);
+  assert.equal(await G(() => window.__game.packing.job.at), 0);
   const packed = (await data()).stats.packed;
   const strain = await G(() => window.__game.packing.strain);
   const crisp = (await data()).bags[strain].crisp;
-  for (let i = 0; i < 5; i++) await kb.press(`Digit${(await G(() => window.__game.packing.job.next.lane)) + 1}`);
-  for (let i = 0; i < 5; i++) await kb.press('Digit1'); // extra presses after the last token
+  for (;;) { const want = await G(() => { const { job } = window.__game.packing; return job && !job.done ? job.want : -1; }); if (want < 0) break; await kb.press(`Digit${want + 1}`); }
+  for (let i = 0; i < 5; i++) { await kb.press('Digit1'); await kb.press('KeyE'); } // still hammering after the last stamp
   await until((n) => window.__game.state.data.stats.packed > n, packed);
   assert.equal((await data()).stats.packed, packed + 1); assert.equal((await data()).bags[strain].crisp, crisp + 1);
+  assert.equal(await G(() => window.__game.packing.job), null, 'hammering E at the end does not start another');
+  // Leaving in the middle of the results changes nothing either: the bag was yours already
+  const after = await owned();
   await kb.press('Escape'); await frames();
+  assert.equal(await owned(), after);
   log('packing: leaving costs nothing, no-timing mode waits for you, one bag per round');
 
   assert.deepEqual(errors, []);

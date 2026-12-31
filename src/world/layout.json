@@ -5,7 +5,7 @@
     "trash": [0.55, 0.55], "hydrant": [0.35, 0.35], "mailbox": [0.6, 0.55], "dumpster": [2.0, 1.2], "cone": [0.3, 0.3], "pole": [0.35, 0.35],
     "trafficlight": [0.3, 0.3], "meter": [0.2, 0.2], "newsbox": [0.55, 0.5], "busstop": [3.2, 1.3], "bikerack": [2.0, 0.9], "planter": [1.1, 0.55],
     "freezer": [1.3, 0.75], "crates": [0.95, 0.65], "pallets": [1.2, 1.0], "bags": [1.0, 0.7], "picnic": [1.9, 1.6], "parksign": [1.8, 0.25],
-    "gumball": [0.45, 0.45], "wetfloor": [0.4, 0.35], "rack": [0.7, 0.45], "rock": [0.8, 0.7], "ballrack": [1.3, 0.5], "bush": null, "pigeonbath": [0.7, 0.7]
+    "gumball": [0.45, 0.45], "aboard": [0.62, 0.45], "wetfloor": [0.4, 0.35], "rack": [0.7, 0.45], "rock": [0.8, 0.7], "ballrack": [1.3, 0.5], "bush": null, "pigeonbath": [0.7, 0.7]
   },
   "props": [
     { "type": "car", "x": -36, "z": -2.9, "color": "yellow" },
@@ -51,7 +51,8 @@
     { "type": "picnic", "x": -22.6, "z": 24.2 }, { "type": "parksign", "x": -20.9, "z": 8.12 }, { "type": "pigeonbath", "x": -14.2, "z": 19.8 },
     { "type": "rock", "x": -27.4, "z": 26.5 }, { "type": "rock", "x": -10.2, "z": 23.6 }, { "type": "ballrack", "x": 10.5, "z": 27.3 },
     { "type": "bush", "x": -28, "z": 14 }, { "type": "bush", "x": -27.8, "z": 24.5 }, { "type": "bush", "x": -20.3, "z": 9.2 }, { "type": "bush", "x": -16.7, "z": 9.2 }, { "type": "bush", "x": 15.4, "z": 9.5 }, { "type": "bush", "x": -9.4, "z": 23.4 }, { "type": "bush", "x": 18, "z": 17.5 }, { "type": "bush", "x": -14.8, "z": 23.5 }, { "type": "bush", "x": 17.8, "z": 25.6 }, { "type": "bush", "x": -9.2, "z": 29.4 },
-    { "type": "gumball", "x": 1.0, "z": -8.75 }, { "type": "wetfloor", "x": -1.3, "z": -15.9 }, { "type": "rack", "x": 4.2, "z": -8.75 }
+    { "type": "gumball", "x": 1.0, "z": -8.75 }, { "type": "aboard", "x": -3.3, "z": -6.6 },
+    { "type": "wetfloor", "x": -1.3, "z": -15.9 }, { "type": "rack", "x": 4.2, "z": -8.75 }
   ],
   "fences": [
     { "x0": -32, "x1": -28, "z": -9 }, { "x0": 6, "x1": 10, "z": -9 }, { "x0": -14, "x1": -8, "z": -17.5 }, { "x0": -32, "x1": -29, "z": 8.5 },

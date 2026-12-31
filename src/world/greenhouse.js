@@ -1,4 +1,5 @@
 // Shows the player's placed lights, pots and plants, plus what's on the packing bench.
+import { paintOf } from '../render/surfaces.js';
 import * as THREE from 'three';
 import { dress } from '../render/surfaces.js';
 import { model, plantMesh, lightParts, potParts, packingParts, baggieParts, bagParts, budCluster, POT_TOP } from './growmodels.js';
@@ -131,6 +132,7 @@ export class Greenhouse {
       if (d.baggies) b.at(0.16, 0.02, -0.02, 0, () => baggieParts(b));
       bags.forEach(([s, g], i) => b.at(0.38 + (i % 2) * 0.17, 0.02, -0.22 + Math.floor(i / 2) * 0.13, 0.15, () => bagParts(b, s, g === 'crisp')));
     }));
+    this.dress?.(this.bench);
   }
 
   /** hidden: id of an item currently being carried. busy: the pot being worked on. */
@@ -154,11 +156,11 @@ export class Greenhouse {
         v.key = key;
         v.holder.clear();
         v.plant = info.empty ? null : plantMesh(info.strain, info.stage, v.mat, picking);
-        if (v.plant) { v.holder.add(v.plant); v.pop = v.fresh && !same ? 1 : 0; }
+        if (v.plant) { v.holder.add(v.plant); this.dress?.(v.plant); v.pop = v.fresh && !same ? 1 : 0; }
       }
       v.fresh = true; // stages reached while watching get a little pop
       const thirst = info.empty || info.mature ? 0 : THREE.MathUtils.clamp(1 - info.water / 0.3, 0, 1);
-      v.soil.material.color.copy(DRY).lerp(WET, info.empty ? 0.25 : Math.min(1, info.water * 1.6));
+      paintOf(v.soil).color.copy(DRY).lerp(WET, info.empty ? 0.25 : Math.min(1, info.water * 1.6));
       if (v.plant) {
         v.mat.color.copy(FRESH).lerp(WILT, thirst * 0.75);
         v.pop = Math.max(0, (v.pop ?? 0) - dt * 2);

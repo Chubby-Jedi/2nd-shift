@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { GameState, newData } from '../src/core/state.js';
 import { sanitize, pack } from '../src/core/save.js';
 import { SLOTS, keyFor, settle, loose, selected, pick, scroll, reach, move, split, swapIn, countOf } from '../src/core/hotbar.js';
-import { WaterJob, HarvestJob, PackJob } from '../src/core/jobs.js';
+import { WaterJob, HarvestJob, LabelJob, SYMBOLS, RULES } from '../src/core/jobs.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const ids = (d) => d.bar.slots.map((s) => s && `${s.id}×${s.n}`);
@@ -141,36 +141,65 @@ test('harvest: every bud counts once', () => {
   assert.ok(j.done); assert.equal(j.progress, 1);
 });
 
-test('packing: timing, wrong stamps, strays and combos', () => {
-  const seq = [0, 0.5, 0.9, 0, 0.5]; let i = 0;
-  const j = new PackJob({ rng: () => seq[i++ % seq.length] });
-  const [a, b, c, d, e] = j.tokens;
-  assert.equal(j.press(a.lane, 0.2), null, 'far too early is ignored');
-  assert.equal(j.press(a.lane, a.at + 0.05).rating, 'perfect');
-  assert.equal(j.press(b.lane, b.at - 0.12).rating, 'good');
-  assert.equal(j.press((c.lane + 1) % 3, c.at).rating, 'miss', 'wrong stamp');
-  assert.equal(j.press(d.lane, d.at).combo, 1);
-  assert.deepEqual(j.update(e.at + 0.1), []);
-  assert.equal(j.update(e.at + 0.3)[0].rating, 'miss');
-  assert.ok(j.done); assert.equal(j.best, 2);
-  assert.equal(j.press(0, 99), null);
-  assert.equal(j.grade, 'plain');
+const seeded = (seed) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+
+test('packing: every rule asks for the right symbols in the right order', () => {
+  const seen = new Set();
+  for (let n = 1; n < 400; n++) {
+    const j = new LabelJob({ rng: seeded(n) });
+    assert.deepEqual(j.labels.map((l) => l.symbols.length), [3, 4, 5]);
+    assert.equal(j.labels[0].rule, 'forward', 'starts simple');
+    assert.equal(new Set(j.rules).size, 3, 'three different rules');
+    for (const l of j.labels) {
+      seen.add(l.rule);
+      const row = l.symbols.map((_, i) => i);
+      const want = { forward: row, backward: [...row].reverse(), skip: row.filter((i) => i !== l.mark), twice: row.flatMap((i) => (i === l.mark ? [i, i] : [i])) }[l.rule];
+      assert.deepEqual(l.order, want, l.rule);
+      assert.ok(l.symbols.every((s, i) => s !== l.symbols[i + 1] && s >= 0 && s < SYMBOLS.length), 'neighbours differ');
+    }
+  }
+  assert.deepEqual([...seen].sort(), Object.keys(RULES).sort());
 });
 
-test('packing: the better the station, the kinder the timing, and a slow machine gets slack', () => {
-  const hit = (zone, off, slack) => { const j = new PackJob({ zone }); return j.press(j.tokens[0].lane, j.tokens[0].at + off, slack)?.rating ?? null; };
-  assert.deepEqual([hit(0.07, 0.09), hit(0.105, 0.09)], ['good', 'perfect']);
-  assert.deepEqual([hit(0.07, 0.2), hit(0.07, 0.2, 0.05)], [null, 'good']);
+test('packing: two rounds running never have the same rules', () => {
+  const rng = seeded(7);
+  let avoid = [];
+  for (let n = 0; n < 200; n++) { const j = new LabelJob({ rng, avoid }); assert.notDeepEqual(j.rules, avoid); avoid = j.rules; }
 });
 
-test('packing without the clock: only the match matters', () => {
-  const j = new PackJob({ easy: true });
-  assert.deepEqual(j.update(500), []);
-  for (const k of j.tokens) assert.equal(j.press(k.lane, 1000).rating, 'perfect');
-  assert.equal(j.grade, 'crisp');
-  const bad = new PackJob({ easy: true });
-  for (const k of bad.tokens) bad.press((k.lane + 1) % 3, 0);
-  assert.equal(bad.grade, 'plain'); assert.equal(bad.score, 0);
+test('packing: streaks, wrong stamps, running out of time', () => {
+  const j = new LabelJob({ rng: seeded(3) });
+  let t = 0.5, n = 0;
+  while (j.at === 0) { const r = j.press(j.want, t += 0.2); assert.equal(r.combo, ++n); }
+  assert.equal(j.labels[0].result, 'perfect');
+  assert.equal(j.press(9, t), null, 'not a stamp'); assert.equal(j.combo, 3);
+  const step = j.label.step;
+  assert.equal(j.press((j.want + 1) % 4, t).ok, false);
+  assert.deepEqual([j.combo, j.label.wrong, j.label.step, j.best], [0, 1, step, 3], 'a slip breaks the streak but takes nothing back');
+  while (j.at === 1) j.press(j.want, t += 0.1);
+  assert.equal(j.labels[1].result, 'good');
+  assert.equal(j.update(t + 1), null);
+  assert.equal(j.update(t + 60).result, 'late');
+  assert.ok(j.done); assert.equal(j.press(0, 99), null); assert.equal(j.update(999), null);
+  assert.ok(Math.abs(j.score - (1 + 0.8 + 0) / 3) < 1e-9); assert.equal(j.grade, 'plain');
+});
+
+test('packing: a round nobody plays ends by itself, and a better station gives more time', () => {
+  const idle = (zone) => { const j = new LabelJob({ zone, rng: seeded(5) }); let t = 0; while (!j.done) j.update(t += 0.05); assert.equal(j.score, 0); assert.equal(j.grade, 'plain'); return t; };
+  const [slow, quick] = [idle(0.07), idle(0.105)];
+  assert.ok(slow < 16 && quick > slow * 1.3, `${slow} ${quick}`);
+});
+
+test('packing without the clock: only the order matters', () => {
+  const j = new LabelJob({ easy: true });
+  assert.equal(j.update(500), null); assert.equal(j.left(500), 1);
+  while (!j.done) j.press(j.want, 1000);
+  assert.deepEqual([j.score, j.grade], [1, 'crisp']); assert.ok(j.labels.every((l) => l.result === 'perfect'));
+  const bad = new LabelJob({ easy: true });
+  for (let i = 0; i < 50; i++) bad.press((bad.want + 1) % 4, 0);
+  assert.equal(bad.at, 0); assert.equal(bad.done, false, 'mashing one wrong stamp never finishes it');
+  while (!bad.done) bad.press(bad.want, 0);
+  assert.ok(bad.score < 0.8 && bad.score > 0.7, 'three clean labels but for one mess');
 });
 
 test('the journal ticks things off as they are true, in any order', async () => {
@@ -215,4 +244,13 @@ test('a pot standing in the dark is pointed out', () => {
   assert.ok(spot);
   g.data.pots = 0; // the other one is gone
   assert.match(g.objective().text, /gets no light/);
+});
+
+test('compass: north is up on the map, and it knows which way to turn', async () => {
+  const { bearing, heading, turnTo } = await import('../src/core/bearing.js');
+  const near = (a, b) => assert.ok(Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 1e-9, `${a} ${b}`);
+  const o = { x: 0, z: 0 }, q = Math.PI / 2;
+  near(bearing(o, { x: 0, z: -5 }), 0); near(bearing(o, { x: 5, z: 0 }), q); near(bearing(o, { x: 0, z: 5 }), 2 * q); near(bearing(o, { x: -5, z: 0 }), -q);
+  near(heading(0), 0); near(heading(-q), q); // turning right lowers yaw
+  near(turnTo(o, 0, { x: 5, z: 0 }), q); near(turnTo(o, -q, { x: 5, z: 0 }), 0); near(turnTo(o, 9 * q, { x: -5, z: 0 }), 0);
 });

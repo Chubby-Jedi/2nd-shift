@@ -121,26 +121,27 @@ def tree(kind=0, s=1.0, pit=False, seed=0):
         for i in range(9): ball(rng.uniform(-.45, .45), .02, rng.uniform(-.45, .45), rng.uniform(.03, .06), '#8d8270', sub=1, flat=True)
     with at(0, 0, 0, rng.uniform(0, 6), s=s):
         lean = rng.uniform(-.1, .1)
-        tube([(0, -.05, 0), (.02, .5, .0), (lean * .5, 1.2, .03), (lean, 2.0, 0), (lean * 1.4, 2.7, .02)], .2, bark, n=9, r_end=.07, jit=.07)
+        up = max(0, 2.2 / s - 1.58)  # a longer trunk where needed, so no leaves hang at eye level
+        tube([(0, -.05, 0), (.02, .5, .0), (lean * .5, 1.2 + up * .5, .03), (lean, 2.0 + up, 0), (lean * 1.4, 2.7 + up, .02)], .2, bark, n=9, r_end=.07, jit=.07)
         for i in range(5):
             a = i / 5 * math.tau + .3
             tube([(math.cos(a) * .12, .16, math.sin(a) * .12), (math.cos(a) * .25, .03, math.sin(a) * .25), (math.cos(a) * .4, -.05, math.sin(a) * .4)], .07, bark, n=5, r_end=.02)
-        blobs = [(0, 2.95, 0, 1.0)]
+        blobs = [(0, 2.95 + up, 0, 1.0)]
         for i in range(5):
             a = i / 5 * math.tau + rng.uniform(-.3, .3)
-            y = 2.35 + (i % 2) * .35 + rng.uniform(-.1, .1)
+            y = up + 2.35 + (i % 2) * .35 + rng.uniform(-.1, .1)
             d = rng.uniform(.75, .95)
             blobs.append((math.cos(a) * d, y, math.sin(a) * d, rng.uniform(.6, .78)))
-            tube([(lean, 1.65 + (i % 3) * .15, 0), (math.cos(a) * d * .5, y - .35, math.sin(a) * d * .5), (math.cos(a) * d * .85, y - .05, math.sin(a) * d * .85)], .06, bark, n=5, r_end=.03)
-        blobs += [(rng.uniform(-.2, .2), 3.65, rng.uniform(-.2, .2), .66), (.45, 3.3, -.3, .6)]
-        col = grad(lo, hi, 1.8, 4.1, .16)
+            tube([(lean, up + 1.65 + (i % 3) * .15, 0), (math.cos(a) * d * .5, y - .35, math.sin(a) * d * .5), (math.cos(a) * d * .85, y - .05, math.sin(a) * d * .85)], .06, bark, n=5, r_end=.03)
+        blobs += [(rng.uniform(-.2, .2), 3.65 + up, rng.uniform(-.2, .2), .66), (.45, 3.3 + up, -.3, .6)]
+        col = grad(lo, hi, 1.8 + up, 4.1 + up, .16)
         for x, y, z, r in blobs:
             ball(x, y, z, r, col, 'foliage', sub=3, scale=(1, .86, 1), noise=.04, flat=True, jit=.09)
         for i in range(46):  # loose leaf tufts break up the outline
             x, y, z, r = rng.choice(blobs)
             v = Vector((rng.gauss(0, 1), rng.gauss(.25, .8), rng.gauss(0, 1))).normalized()
             p = Vector((x, y, z)) + Vector((v.x, v.y * .86, v.z)) * r * 1.0
-            ball(p.x, p.y, p.z, rng.uniform(.09, .17), col, 'foliage', sub=1, scale=(1.25, .5, 1.25), noise=.15, flat=True, rot=(rng.uniform(-.8, .8), rng.uniform(0, 3), rng.uniform(-.8, .8)), jit=.1)
+            ball(p.x, p.y, p.z, rng.uniform(.09, .17), col, 'foliage', sub=1, scale=(1.25, .5, 1.25), noise=.15, flat=True, rot=(rng.uniform(-.8, .8), rng.uniform(0, 3), rng.uniform(-.8, .8)), jit=.1, few=i % 3)
 
 
 def bush(seed=0, flowers=True):
@@ -410,6 +411,21 @@ def gumball():
     box(0, .62, .14, .1, .1, .05, STEEL, r=.01)
 
 
+def aboard():
+    """The shop's pavement board: a chalk drawing of a sprout, and an arrow to the door."""
+    for s in (-1, 1):
+        with at(0, 0, s * .17, 0 if s > 0 else math.pi):
+            with at(0, 0, 0, 0, -.17):
+                box(0, 0, 0, .62, .98, .03, '#a9713f', r=.012); box(0, .1, .018, .52, .8, .012, '#263a3a')
+                chalk = '#fff4d6'
+                box(0, .3, .028, .2, .15, .008, '#ff9d6b', taper=(1.25, 1)); box(0, .45, .028, .02, .2, .008, '#8fe0a0')
+                for q in (-1, 1): box(q * .08, .55 + .03 * q, .028, .16, .07, .008, '#8fe0a0', rot=(0, 0, q * .5))
+                for k in range(3): box(-.1 + k * .1, .74 + (k == 1) * .04, .028, .025, .06, .008, '#ffd45e', rot=(0, 0, (1 - k) * .5))
+                box(0, .19, .028, .3, .025, .008, chalk)
+                for q in (-1, 1): box(s * .12, .187 + q * .028, .028, .1, .022, .008, chalk, rot=(0, 0, -q * s * .75))
+    for x in (-.3, .3): box(x, .3, 0, .012, .012, .3, IRON)
+
+
 def wetfloor():
     for s in (-1, 1): box(0, .0, s * .1, .32, .62, .02, '#f7c832', r=.02, rot=(-s * .2, 0, 0), taper=(.75, 1))
     box(0, .3, .125, .16, .14, .012, '#2a2d36', rot=(-.2, 0, 0))
@@ -432,6 +448,7 @@ def fence(length, seed=0, green=False):
     for i in range(n):
         w = length / n
         h = 1.88 + rng.uniform(-.05, .05)
+        if LITE: rng.uniform(-.008, .008), rng.uniform(-.006, .006); box(w * (i + .5), 0, 0, w * .96, h, .035, mul(base, 1 + rng.uniform(-.13, .1))); continue
         extrude([(-w * .46, 0), (w * .46, 0), (w * .46, h - .07), (w * .2, h), (-w * .2, h), (-w * .46, h - .07)], .035, mul(base, 1 + rng.uniform(-.13, .1)), x=w * (i + .5), rot=(rng.uniform(-.008, .008), 0, rng.uniform(-.006, .006)))
     for y in (.35, 1.4): box(length / 2, y, -.045, length, .1, .05, mul(base, .75))
     m = max(1, round(length / 2.4))
@@ -474,5 +491,5 @@ BUILDERS = dict(
     pole=lambda p, i: pole(), trafficlight=lambda p, i: trafficlight(p['dir']), busstop=lambda p, i: busstop(), bikerack=lambda p, i: bikerack(),
     planter=lambda p, i: planter(i), freezer=lambda p, i: freezer(), crates=lambda p, i: crates(), pallets=lambda p, i: pallets(), picnic=lambda p, i: picnic(),
     parksign=lambda p, i: parksign(), pigeonbath=lambda p, i: pigeonbath(), rock=lambda p, i: rock(i), ballrack=lambda p, i: ballrack(),
-    gumball=lambda p, i: gumball(), wetfloor=lambda p, i: wetfloor(), rack=lambda p, i: rack(),
+    gumball=lambda p, i: gumball(), aboard=lambda p, i: aboard(), wetfloor=lambda p, i: wetfloor(), rack=lambda p, i: rack(),
 )

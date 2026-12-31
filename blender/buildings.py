@@ -33,8 +33,8 @@ def window(w, h, trim, blind, lit, style, extra, shutters):
     if shutters:
         for s in (-1, 1):
             x = s * (w / 2 + (.36 if style == 'siding' else .26))
-            box(x, -.02, .035, .4, h + .04, .05, shutters, r=.012)
-            for i in range(7): box(x, .1 + i * (h - .16) / 7, .065, .3, .06, .03, mul(shutters, 1.18), rot=(.5, 0, 0))
+            box(x, -.02, .035, .4, h + .04, .05, shutters, r=.012, facing=True)
+            for i in range(7): box(x, .1 + i * (h - .16) / 7, .065, .3, .06, .03, mul(shutters, 1.18), rot=(.5, 0, 0), facing=True)
     if extra == 'ac':
         box(0, .02, .16, .72, .44, .5, '#d9d5cb', r=.03)
         for i in range(6): box(0, .08 + i * .055, .415, .58, .022, .012, '#8b8f94')
@@ -62,7 +62,7 @@ def wall_face(w, floors, start, n, o, door_col=None, glass_h=1.55, extras=True):
     for i in range(n + 1):  # piers
         a = 0 if i == 0 else gap * (i - .5) + ww / 2
         b = w if i == n else gap * (i + .5) - ww / 2
-        span(a, b, y0, y_top, -back, 0, color, cut=.9)
+        span(a - .002, b + .002, y0, y_top, -back, 0, color, cut=.9)  # a hair of overlap, so the joins can't show dots
     for i in range(n):
         x = gap * (i + .5)
         y = y0
@@ -88,7 +88,7 @@ def wall_face(w, floors, start, n, o, door_col=None, glass_h=1.55, extras=True):
             bx, by = rng.uniform(.2, w - .2), y0 + .3 + round(rng.uniform(0, y_top - y0 - .9) / .11) * .11
             col = min(n - 1, int(bx / gap)); cx = gap * (col + .5)
             if abs(bx - cx) < ww / 2 + .22: continue
-            box(bx, by, .004, .23, .085, .022, mul(color, rng.choice([.82, .88, 1.1, 1.17])), cut=9)
+            box(bx, by, .004, .23, .085, .022, mul(color, rng.choice([.82, .88, 1.1, 1.17])), cut=9, facing=True)
         for e in (0, w):
             for j in range(int((y_top - y0) / .62)):
                 box(e + (.16 if e == 0 else -.16) * (1 if j % 2 else .75), y0 + j * .62, .012, .36 if j % 2 else .27, .5, .06, mix(trim, color, .25), r=.02)
@@ -98,12 +98,12 @@ def wall_face(w, floors, start, n, o, door_col=None, glass_h=1.55, extras=True):
             for i in range(n + 1):
                 a = 0 if i == 0 else gap * (i - .5) + ww / 2 + .16
                 b = w if i == n else gap * (i + .5) - ww / 2 - .16
-                if b - a > .15: span(a, b, yy, yy + .035, 0, .028, mul(color, .86), cut=9)
+                if b - a > .15: span(a, b, yy, yy + .035, 0, .028, mul(color, .86), cut=9, facing=True)
             f = int((yy - BASE) / F)
             low = yy - BASE - f * F  # boards carry on under and over the windows
             for i in range(n):
                 if (low < .86 or low > 2.86) and f < floors and not (i == door_col and f <= 1 and start == 0):
-                    span(gap * (i + .5) - ww / 2 - .16, gap * (i + .5) + ww / 2 + .16, yy, yy + .035, 0, .028, mul(color, .86), cut=9)
+                    span(gap * (i + .5) - ww / 2 - .16, gap * (i + .5) + ww / 2 + .16, yy, yy + .035, 0, .028, mul(color, .86), cut=9, facing=True)
         for e in (.09, w - .09): span(e - .1, e + .1, y0, y_top, 0, .05, trim)
     else:
         for i in range(1, n):
@@ -211,6 +211,60 @@ def building(o):
     tube([(px, BASE + (3.4 if start else .1), pz), (px, top - .5, pz)], .05, mix(o['color'], '#58616b', .6), n=7)
 
 
+def emblem(kind):
+    """What the building is named after, about .3 across, facing +z from z=0. Few triangles: it's seen from the pavement."""
+    petal = lambda a, r, w, h, c, z=.02: box(math.cos(a) * r, math.sin(a) * r - h / 2, z, w, h, .03, c, r=.012, rot=(0, 0, a - math.pi / 2), taper=(.62, 1))
+    if kind == 'Marigold':
+        for i in range(9): petal(i / 9 * math.tau, .17, .13, .17, '#ff9d2e')
+        for i in range(6): petal(i / 6 * math.tau + .3, .09, .09, .12, '#ffc145', .045)
+        cyl(0, 0, .05, .055, .055, .04, '#8a4b1f', n=8, rot=(math.pi / 2, 0, 0))
+    if kind == 'Fernside':
+        box(0, -.27, .02, .03, .52, .03, '#2f6b4f')
+        for i in range(5):
+            for q in (-1, 1): box(q * (.105 - i * .014), -.19 + i * .095, .025, .2 - i * .03, .06, .03, '#4fae6a' if i % 2 else '#3c9458', r=.012, rot=(0, 0, q * .6))
+    if kind == 'Bluebell':
+        tube([(.02, -.27, .03), (-.03, 0, .03), (.03, .2, .03), (.12, .22, .03)], .016, '#3c8a55', n=5)
+        for x, y, k in ((.13, .02, 1), (-.12, -.08, .85), (-.1, .14, .6)):
+            lathe(x, y, .04, [(.085 * k, -.02), (.06 * k, .05 * k), (.055 * k, .12 * k), (0, .17 * k)], '#4a78d8', n=8)
+    if kind == 'Rosewood':
+        for r, n, c, z in ((.17, 6, '#b52f4f', .02), (.11, 5, '#d8456a', .045), (.05, 3, '#f27a9a', .07)):
+            for i in range(n): petal(i / n * math.tau + r * 9, r * .75, r * .95, r * 1.05, c, z)
+        for q in (-1, 1): box(q * .2, -.2, .015, .16, .08, .03, '#3c8a55', r=.02, rot=(0, 0, q * .5))
+    if kind == 'Tangerine':
+        ball(0, -.03, .03, .19, '#ff8a2b', sub=2, scale=(1, .93, .3))
+        box(.09, .15, .04, .17, .08, .03, '#4fae6a', r=.02, rot=(0, 0, .5)); box(0, .13, .04, .03, .08, .03, '#5c4a3d')
+        box(-.07, .05, .085, .07, .035, .012, '#ffd9a0', rot=(0, 0, .6))
+    if kind == 'Moon':  # the shop: open late, mostly
+        n = 12
+        for i in range(n):
+            a = .75 + i / (n - 1) * (math.tau - 1.5); w = .045 + .095 * math.sin(i / (n - 1) * math.pi)
+            box(math.cos(a) * .17, math.sin(a) * .17 - .055, .02, w, .11, .035, '#ffd45e', rot=(0, 0, a))
+        for x, y, k in ((.12, .06, 1), (.03, -.05, .6)):
+            for q in (0, math.pi / 4): box(x, y - .045 * k, .03, .09 * k, .09 * k, .03, '#fff4d6', rot=(0, 0, q))
+
+
+def blade(kind, x, y, board, edge):
+    """A round sign on an iron arm, square to the wall, so you can read it walking up the street."""
+    tube([(x, y + .56, 0), (x, y + .56, 1.0)], .024, IRON, n=5); tube([(x, y + .2, .0), (x, y + .54, .34)], .016, IRON, n=4)
+    ball(x, y + .56, 1.02, .04, IRON, sub=1)
+    for z in (.4, .84): box(x, y + .33, z, .015, .23, .015, IRON)
+    with at(x, y, .62, math.pi / 2):
+        cyl(0, 0, -.035, .4, .4, .07, edge, n=18, rot=(math.pi / 2, 0, 0))
+        for q in (0, math.pi):
+            with at(0, 0, 0, q):
+                cyl(0, 0, .037, .345, .345, .012, board, n=18, rot=(math.pi / 2, 0, 0))
+                with at(0, 0, .05): emblem(kind)
+
+
+def signs(o):
+    """Each building hangs its own sign beside the front door."""
+    if o['id'] not in ('Marigold', 'Fernside', 'Bluebell', 'Rosewood', 'Tangerine'): return
+    w = o['x1'] - o['x0']; n = max(2, int(w / 2.6)); gap = w / n
+    front = o['front'] > 0
+    with at(o['x0'] if front else o['x1'], 0, o['z1'] if front else o['z0'], 0 if front else math.pi):
+        blade(o['id'], gap * (n // 2 + 1), 3.55, '#fff4d6', o['door'] if 'door' in o else '#35607a')
+
+
 def fire_escape(x, z, floors):
     c = '#39424d'
     for f in range(1, floors):
@@ -238,7 +292,7 @@ def tower(x, z, w, d, i):
     tone = ['#8895bb', '#a18bb2', '#bd939e', '#829fae', '#b09d86'][i % 5]
     h = 9 + (i * 53) % 17
     far = abs(z) > 50 or abs(x) > 60
-    span(x - w / 2, x + w / 2, 0, h, z - d / 2, z + d / 2, tone, cut=5)
+    span(x - w / 2, x + w / 2, 0, h, z - d / 2, z + d / 2, tone, cut=99 if LITE else 5)
     span(x - w / 2 - .15, x + w / 2 + .15, h - .3, h + .15, z - d / 2 - .15, z + d / 2 + .15, mul(tone, 1.15), cut=9)
     kind = i % 4
     if kind == 0: box(x, h, z, w * .55, 2.6, d * .55, mul(tone, 1.06), cut=9); box(x, h + 2.6, z, w * .25, 1.2, d * .25, tone, cut=9)
@@ -258,4 +312,4 @@ def tower(x, z, w, d, i):
                 lit = rng.random() < .36
                 px, py = (c + .5 - cols / 2) * width / cols, 1.4 + r * 1.9
                 box(px, py, 0, width / cols * .5, 1.15, .06, '#86a5bb' if lit else '#5d7690', 'glassLit' if lit else 'glassDark', cut=9)
-                if not far: box(px, py - .1, .04, width / cols * .62, .1, .12, mul(tone, 1.18), cut=9)
+                if not far and not LITE: box(px, py - .1, .04, width / cols * .62, .1, .12, mul(tone, 1.18), cut=9)

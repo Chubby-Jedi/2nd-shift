@@ -6,7 +6,7 @@ import atlasUrl from '../assets/surfaces.webp?url';
 import table from '../world/surfaces.json';
 import { materials, seeThrough } from '../world/kit.js';
 import { wind, foliageSway } from '../world/model.js';
-import { plain } from './simple.js';
+import { plain, plainOf } from './simple.js';
 
 // Three.js runs the full lighting sum for every lamp on every pixel, even lamps that are off or too far away to reach it.
 // Those add exactly nothing, so skipping them changes no pixel and saves a lot.
@@ -222,8 +222,23 @@ export const rich = {
 const LOOKS = { normal: materials, rich, simple: { ...materials, ...plain } };
 const keyOf = new Map(Object.values(LOOKS).flatMap((set) => Object.entries(set).map(([k, m]) => [m, k])));
 
-/** Put every mesh in the scene on 'rich' (textured), 'normal' or 'simple' (no graphics card) materials. */
+const painted = new WeakMap(); // mesh on a stand-in: the material it really has
+/** The material to change when something's colour or glow changes, whatever preset it's drawn on. */
+export const paintOf = (mesh) => painted.get(mesh) ?? mesh.material;
+
+/** Put every mesh in the scene on 'rich' (textured), 'normal' or 'simple' (no graphics card) materials. 'simple' also gets models with fewer triangles, where there are any. */
 export function wear(scene, look) {
   const set = LOOKS[look];
-  scene.traverse((o) => { const k = o.isMesh && keyOf.get(o.material); if (k && set[k]) o.material = set[k]; });
+  const simple = look === 'simple';
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    if (simple && o.geometry.light && !o.isSkinnedMesh) { const full = o.geometry; o.geometry = full.light; o.geometry.full = full; } else if (!simple && o.geometry.full) o.geometry = o.geometry.full;
+    const own = painted.get(o);
+    if (own && !simple) { o.material = own; painted.delete(o); }
+    const k = keyOf.get(o.material);
+    if (k) { if (set[k]) o.material = set[k]; return; }
+    if (!simple || o.isSkinnedMesh) return; // people change clothes in entities/npc.js
+    const light = plainOf(o.material);
+    if (light !== o.material) { painted.set(o, o.material); o.material = light; }
+  });
 }

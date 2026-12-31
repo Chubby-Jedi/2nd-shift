@@ -79,8 +79,9 @@ def apartment():
     def wall(ax, a0, a1, p, inward, y0=0, y1=3.3):
         for c, q, t in ((BRICK, p, p - inward * .12), (PLASTER, p + inward * .12, p)):
             lo, hi = sorted((q, t))
-            if ax == 'x': span(a0, a1, Y + y0, Y + y1, lo, hi, c, cut=.8)
-            else: span(lo, hi, Y + y0, Y + y1, a0, a1, c, cut=.8)
+            e = .002  # neighbours overlap by a hair, so no light shows between them
+            if ax == 'x': span(a0 - e, a1 + e, Y + y0 - e, Y + y1 + e, lo, hi, c, cut=.8)
+            else: span(lo, hi, Y + y0 - e, Y + y1 + e, a0, a1, c, cut=.8)
 
     with obj('Dunmore ground floor', 'mid'):
         span(-17.95, -14, Y, Y + 3.3, -18, -8.02, BRICK); span(-28, -17.95, Y, Y + 3.3, -18, -15.62, BRICK)
@@ -89,7 +90,7 @@ def apartment():
         for k in range(110):
             x, y = rng.uniform(-27.8, -14.2), Y + .5 + round(rng.uniform(0, 2.5) / .11) * .11
             if -26.6 < x < -23.4 and y < 2.9 or -21.4 < x < -19.6 or -16.8 < x < -15 or -23 < x < -21.9 or (x > -19.8 and x < -14.5 and y > 3): continue
-            box(x, y, -7.97, .23, .085, .03, mul(BRICK, rng.choice([.82, .88, 1.1, 1.17])))
+            box(x, y, -7.97, .23, .085, .03, mul(BRICK, rng.choice([.82, .88, 1.1, 1.17])), facing=True)
         o = dict(trim=TRIM, door='#35607a')
         with at(-15.9, Y, -7.99 + .2): 
             box(0, 0, -.18, 1.5, 2.8, .05, BRICK); entrance(o, 1.15)
@@ -295,7 +296,7 @@ def store():
     with obj('Mostly Open shell', 'shop', cut=.8):
         for a in ((-8, -7.88, -18, -8), (5.88, 6, -18, -8), (-8, 6, -18, -17.88)): span(a[0], a[1], Y, TOP, a[2], a[3], W)
         for a in ((-7.88, -7.8, -17.88, -8.1), (5.8, 5.88, -17.88, -8.1), (-7.88, 5.88, -17.88, -17.8)): span(a[0], a[1], Y, TOP, a[2], a[3], IN)
-        def front(x0, x1, y0, y1): span(x0, x1, Y + y0, Y + y1, -8.1, -7.96, W); span(x0, x1, Y + y0, Y + y1, -8.2, -8.1, IN)
+        def front(x0, x1, y0, y1, e=.002): span(x0 - e, x1 + e, Y + y0 - e, Y + y1 + e, -8.101, -7.96, W); span(x0 - e, x1 + e, Y + y0 - e, Y + y1 + e, -8.2, -8.099, IN)  # a hair of overlap, or daylight shows through the joins
         for a in ((-8, -7.4), (-2.4, -1.9), (-.1, .4), (5.4, 6)): front(*a, 0, 3.75)
         front(-7.4, -2.4, 0, .7); front(.4, 5.4, 0, .7); front(-7.4, 5.4, 2.7, 3.75)
         for x0, x1 in ((-7.4, -2.4), (.4, 5.4)):  # panelled bulkhead and mullions

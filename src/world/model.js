@@ -6,6 +6,7 @@ import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.mo
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import cityUrl from '../assets/city.glb?url';
 import liteUrl from '../assets/city-lite.glb?url';
+import roomsUrl from '../assets/rooms-lite.glb?url'; // the light version of the two rooms you can walk into
 import seamsUrl from '../assets/city-seams.glb?url'; // lines between paving slabs, for the light version
 import dezUrl from '../assets/dez.glb?url';
 import pilarUrl from '../assets/pilar.glb?url';
@@ -69,6 +70,7 @@ function crossGrain(geo) {
   }
   const g = geo.clone();
   g.setAttribute('color', new THREE.BufferAttribute(out, 4));
+  if (geo.light) { g.light = g.clone(); g.light.setIndex(geo.light.index); }
   return g;
 }
 
@@ -98,12 +100,12 @@ export function furnitureShapes(parts) {
   }]));
 }
 
-/** The same model with a quarter of the triangles, for people further away. Shares everything but the list of corners. */
-function lighter(geo) {
+/** The same model with fewer triangles, for people further away and for slow machines. Shares everything but the list of corners. */
+function lighter(geo, keep = 0.25, slip = 0.02) {
   const { position } = geo.attributes;
   const flat = new Float32Array(position.count * 3);
   for (let i = 0; i < position.count; i++) flat.set([position.getX(i), position.getY(i), position.getZ(i)], i * 3);
-  const [index] = MeshoptSimplifier.simplify(new Uint32Array(geo.index.array), flat, 3, Math.floor(geo.index.count / 12) * 3, 0.02);
+  const [index] = MeshoptSimplifier.simplify(new Uint32Array(geo.index.array), flat, 3, Math.floor((geo.index.count * keep) / 3) * 3, slip);
   const g = new THREE.BufferGeometry();
   Object.assign(g.attributes, geo.attributes);
   g.setIndex(new THREE.BufferAttribute(index, 1));
@@ -111,14 +113,15 @@ function lighter(geo) {
 }
 
 export async function loadCity(onProgress) {
-  const [gltf, small, seams, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(liteUrl), read(seamsUrl), read(dezUrl), read(pilarUrl), read(vernUrl)]);
+  const [gltf, small, rooms, seams, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(liteUrl), read(roomsUrl), read(seamsUrl), read(dezUrl), read(pilarUrl), read(vernUrl)]);
   const city = new THREE.Group();
   city.userData.blocks = true;
   const parts = {};
-  for (const [o, lite] of [...meshesIn(gltf).map((o) => [o, false]), ...[...meshesIn(small), ...meshesIn(seams)].map((o) => [o, true])]) {
+  const levels = [[gltf, false], [small, true], [seams, true], [rooms, 'room']];
+  for (const [o, lite] of levels.flatMap(([g, level]) => meshesIn(g).map((o) => [o, level]))) {
     const name = nameOf(o);
     const [zone, cast, look] = name.split('|');
-    const bright = look === 'lamp' || look === 'glow'; // tiny and easy to spot: always the full version
+    const bright = look === 'lamp' || look === 'glow' || zone.startsWith('signs'); // small and easy to spot: always the full version
     if (lite && bright) continue;
     if (!looks[look]) throw new Error(`Unexpected mesh in the city model: ${o.name}`);
     const mesh = new THREE.Mesh(o.geometry, looks[look]);
@@ -135,6 +138,7 @@ export async function loadCity(onProgress) {
     city.add(mesh);
   }
   await MeshoptSimplifier.ready;
-  for (const { scene } of [dez, pilar, vern]) scene.traverse((o) => { if (o.isMesh) o.geometry.light = lighter(o.geometry); });
+  for (const [name, list] of Object.entries(parts)) if (name !== 'pigeon') for (const m of list) if (m.geometry.index.count > 900) m.geometry.light = lighter(m.geometry, 0.4, 0.012);
+  for (const { scene } of [dez, pilar, vern]) scene.traverse((o) => { if (o.isMesh) { o.geometry.light = lighter(o.geometry); o.geometry.tiny = lighter(o.geometry, 0.08, 0.05); } });
   return { city, parts, people: { dez, pilar, vern } };
 }

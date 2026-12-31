@@ -18,6 +18,7 @@
     "test:shop": "node tests/shop.mjs",
     "test:orders": "node tests/orders.mjs",
     "test:layout": "node tests/layout.mjs",
+    "test:polish": "node tests/polish.mjs",
     "test:feel": "node tests/feel.mjs",
     "test:upgrades": "node tests/upgrades.mjs",
     "build:city": "sh blender/build.sh",

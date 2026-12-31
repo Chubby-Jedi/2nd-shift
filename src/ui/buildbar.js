@@ -26,7 +26,7 @@ export class BuildBar {
       el('div.build-head', {}, el('div.build-what', {}, this.title, this.say),
         el('div.space', {}, this.room, el('div.gauge', {}, this.fill, this.next)),
         this.undo, this.redo, el('button.tool.primary', { onclick: () => game.stopBuilding() }, 'Done', el('kbd', {}, 'B'))),
-      this.stock, this.keys, el('div.build-legend', {}, el('i.door'), 'Keep clear for the door', el('i.fixed'), 'Built in'));
+      this.stock, this.keys, el('div.build-legend', {}, el('i.door'), 'Keep clear for the door', el('i.fixed'), 'Built in', el('i.grid'), 'Things snap to the small squares. Four make a floor tile.'));
     const b = () => game.builder;
     this.view = el('div.viewtools', { role: 'group', ariaLabel: 'View' },
       round('+', 'Zoom in (wheel)', () => b().zoom(0.8)), round('−', 'Zoom out (wheel)', () => b().zoom(1.25)),
@@ -48,7 +48,7 @@ export class BuildBar {
     const { def } = state.plan;
     const [t, rot] = a ? [a.type, a.rot] : over ? [over.type, over.rot] : [];
     this.title.textContent = t ? ITEMS[t].name : def.name;
-    this.say.textContent = t ? sizeText(t, rot) : `${def.size[0]} by ${def.size[1]} tiles, ${(def.size[0] * CELL * 2).toFixed(1)} × ${(def.size[1] * CELL * 2).toFixed(1)} m`;
+    this.say.textContent = t ? sizeText(t, rot) : `${def.size[0] * 2} × ${def.size[1] * 2} squares, ${(def.size[0] * CELL * 2).toFixed(1)} × ${(def.size[1] * CELL * 2).toFixed(1)} m`;
     this.undo.disabled = !history.canUndo && !a;
     this.redo.disabled = !history.canRedo;
 
@@ -58,7 +58,7 @@ export class BuildBar {
     const pct = (n) => `${(100 * n) / now.total}%`;
     this.fill.style.width = pct(now.used);
     this.next.style.width = pct(then.used - now.used);
-    this.room.replaceChildren(el('b', {}, String(then.free)), ` of ${now.total} floor squares free`);
+    this.room.replaceChildren(el('b', {}, String(then.free)), ` of ${now.total} usable squares free`);
 
     this.stock.replaceChildren(...(stock.length ? stock.map(([s, n]) => el('button.stock-item', { onclick: () => this.game.startPlacing(s), ariaPressed: String(a?.type === s && !a.id), ariaLabel: `Place ${ITEMS[s].name}`, title: sizeText(s) },
       el('img.icon', { src: icons[s], alt: '' }), el('span', {}, el('b', {}, ITEMS[s].name), el('small', {}, footprintIcon(s), `${footprint(s).join(' × ')}`)), n > 1 && el('em', {}, `×${n}`))) : [el('p.sub', {}, 'Storage is empty. Put something away and it shows up here.')]));

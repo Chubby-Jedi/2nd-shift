@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Polish
+- Bare minimum draws 16 to 42% fewer triangles and works out light, colour and fog at corners instead of at every pixel. Measured without a graphics card, a frame takes 24 to 49% less time: 20 FPS outdoors became 30, 30 indoors became 60.
+- Changing graphics settings keeps the last picture up until the new one is ready, instead of going solid blue.
+- The preset that turned out to run well is remembered, so a reload doesn't start slow all over again. Graphics has a button to try the higher one again.
+- Walking, timers and hands-on jobs run at the same speed at 5 FPS as at 60.
+- New packing game: match the symbols on the ticket by its rule. Three labels a round, streaks, a results sheet, and a no-timing mode. The beat game is gone. Watering and harvesting are untouched.
+- Hotbar labels can't go stale after a swap or a new game. Splitting with ten full slots says "Inventory full" and changes nothing.
+- Shop: tabs, bigger pictures, and rows that don't move when you buy. The balance is right the moment you pay, and a double click buys once.
+- The phone keeps its place, scroll and focus while it updates.
+- Building view: the whole room always fits, at any angle and window size. Lines stay visible at every zoom, and squares in the way get a cross as well as red. Sizes are in squares everywhere.
+- Compass, and waypoints for Home, the shop, Dez, Vern and every building. Pick them on the phone's map.
+- Neighbours blink, raise their brows, move their mouths and use their hands when they talk. They wave beside their head now, not through it.
+- Hanging signs for every building and the shop, and a pavement board outside it. Brighter nights and no more dark patches on walls on the lighter presets.
+- Street trees no longer hang leaves at eye level.
+- About 6000 overlapping surfaces in the city were moved apart, so edges no longer flicker.
+
 ### Speed without a graphics card, and sound
 - A preset remembered from an earlier visit no longer overrides "there is no graphics card", which left people crawling at a few FPS. Turning the card on later starts over instead of staying on Low.
 - When it can't be played, the game drops straight to what works in about 5 seconds. Big windows get fewer pixels on Bare minimum. Text and menus stay sharp.

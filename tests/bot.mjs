@@ -84,7 +84,8 @@ async function creep(x, z, near = 0.4) {
 async function use(id, kind, key = 'KeyE') {
   const pos = await G((i) => { const p = window.__game.interactions.items.find((n) => n.id === i).pos; return [p.x, p.z, p.y]; }, id);
   await face(...pos);
-  await page.waitForFunction((i) => window.__game.interactions.current?.id === i, id, { timeout: 5000 });
+  // E does nothing for a third of a second after a job ends, in case you're still holding it
+  await page.waitForFunction((i) => window.__game.interactions.current?.id === i && performance.now() - window.__game.jobs.endedAt > 400, id, { timeout: 5000 });
   await kb.press(key);
   if (kind) await page.waitForFunction((k) => window.__game.panels.kind === k, kind, { timeout: 5000 });
 }
@@ -163,13 +164,13 @@ async function packAll() {
   await use('bench', 'pack');
   while (await G(() => { const d = window.__game.state.data; return d.baggies > 0 && window.__game.state.budTotal > 0; })) {
     const before = (await data()).stats.packed;
-    await frames();
+    await page.waitForTimeout(360); // E right after a round is taken for the end of it
     await kb.press('KeyE');
     await until(() => window.__game.packing.job, null, 5000);
     for (;;) {
-      const lane = await (await page.waitForFunction(() => { const { job, t } = window.__game.packing; if (!job?.next) return { over: true }; return job.easy || t >= job.next.at - 0.04 ? { lane: job.next.lane } : null; }, null, { polling: 'raf', timeout: 8000 })).jsonValue();
-      if (lane.over) break;
-      await kb.press(`Digit${lane.lane + 1}`);
+      const want = await G(() => { const { job } = window.__game.packing; return job && !job.done ? job.want : -1; });
+      if (want < 0) break;
+      await kb.press(`Digit${want + 1}`);
     }
     await until((n) => window.__game.state.data.stats.packed > n, before);
   }

@@ -82,6 +82,8 @@ for s, k in ((1, 'L'), (-1, 'R')):
     J.update({f'upperarm{k}': (s * .20, 1.37, 0), f'forearm{k}': (s * .275, 1.12, -.005), f'hand{k}': (s * .315, .885, .015),
               f'thigh{k}': (s * .095, .88, 0), f'shin{k}': (s * .105, .50, .005), f'foot{k}': (s * .11, .10, -.01)})
 PARENT = dict(spine='hips', chest='spine', neck='chest', head='neck')
+# The face: one bone through both eyes shuts the top lids, one lifts the brows, one opens the mouth. build() moves them to where the features ended up.
+J.update(lids=(0, 1.652, .12), brows=(0, 1.714, .14), mouth=(0, 1.553, .15)); PARENT.update(lids='head', brows='head', mouth='head')
 for k in 'LR': PARENT.update({f'upperarm{k}': 'chest', f'forearm{k}': f'upperarm{k}', f'hand{k}': f'forearm{k}', f'thigh{k}': 'hips', f'shin{k}': f'thigh{k}', f'foot{k}': f'shin{k}'})
 
 
@@ -180,7 +182,8 @@ def build():
         elif PILAR: cap = [(x, y, z, r * .92) for x, y, z, r in cap] + [(*up(.55), .056), (*up(.85), .054), (*a[1], .053), (*lo(.12), .054), (*lo(.24), .056), (*lo(.26), .060), (*lo(.36), .061), (*lo(.375), .057), (*lo(.34), .048)]
         else: cap += [(*up(.55), .060), (*up(.85), .057), (*a[1], .056), (*lo(.15), .056), (*lo(.45), .052), (*lo(.78), .047), (*lo(.80), .050), (*lo(.95), .049), (*lo(.96), .045), (*lo(.90), .038)]
         part(limb(cap, 20, (True, False)), 'sleeve', arm_w)
-        part(limb([(*up(.35), .050), (*up(.7), .048), (*up(.92), .044), (*a[1], .043), (*lo(.12), .044), (*lo(.35), .045), (*lo(.7), .037), (*lo(1), .031), (*lo(1.08), .031)], 16, (False, True)), 'skin', arm_w)
+        bare = [(*up(.35), .050), (*up(.7), .048), (*up(.92), .044), (*a[1], .043), (*lo(.12), .044)] if DEZ else [(*lo(.27), .0445)] if PILAR else [(*lo(.84), .034)]  # no arm inside a long sleeve: it would poke through the light version
+        part(limb(bare + ([(*lo(.35), .045), (*lo(.7), .037)] if DEZ or PILAR else []) + [(*lo(1), .031), (*lo(1.08), .031)], 16, (False, True)), 'skin', arm_w)
         if DEZ: part(limb([(*lo(.72), .036), (*lo(.73), .043), (*lo(.80), .045), (*lo(.87), .043), (*lo(.88), .034)], 16, (False, False)), 'stripe', arm_w)
         d = (a[2] - a[1]).normalized(); h0 = a[2] + d * .02; fw = Vector((0, 0, 1)); H = f'hand{k}'
         side = Vector((s, 0, 0))
@@ -224,9 +227,10 @@ def build():
             lid = blob(0, 0, 0, .0405, .0455, .0320, 18, 14)
             bmesh.ops.delete(lid, geom=[v for v in lid.verts if (v.co.y < .013 - v.co.x * s * .10 if top else v.co.y > -.022) or v.co.z < -.012], context='VERTS')
             bmesh.ops.solidify(lid, geom=lid.faces[:], thickness=-.0035)
-            lid.transform(Matrix.Translation(e)); part(lid, 'skin', 'head')
+            lid.transform(Matrix.Translation(e)); part(lid, 'skin', 'lids' if top else 'head')
+        J['lids'] = (0, e.y, e.z)
         pts = [on_face(s * (.024 + i * .0155), C.y + (.071 if VERN else .082) + math.sin(i / 4 * math.pi) * .012 - i * .0012, .004) for i in range(5)]
-        part(limb([(*p, r) for p, r in zip(pts, [r * (.62 if PILAR else 1.35 if VERN else 1) for r in (.0060, .0095, .0100, .0082, .0040)])], 8), 'hair', 'head')
+        part(limb([(*p, r) for p, r in zip(pts, [r * (.62 if PILAR else 1.35 if VERN else 1) for r in (.0060, .0095, .0100, .0082, .0040)])], 8), 'hair', 'brows')
     nose = on_face(0, C.y - .022, .006)
     k = .80 if PILAR else 1.22 if VERN else 1
     part(blob(*nose, .0265 * k, .0225 * k, .0270 * k, 16, 10), 'skin', 'head')
@@ -234,7 +238,8 @@ def build():
     part(limb([(*on_face(0, C.y + .035, -.002), .009), (*on_face(0, C.y + .005, .003), .013), (*nose, .016)], 10), 'skin', 'head')
     # Half smile, higher on one side
     m = [on_face(-.046 + i * .0165, C.y - .079 + (abs(i - 2.6) / 3) ** 2 * .013 + i * .0016, -.001) for i in range(7)]
-    part(limb([(*p, r) for p, r in zip(m, (.0022, .0038, .0046, .0048, .0046, .0040, .0024))], 8), 'mouth', 'head')
+    part(limb([(*p, r) for p, r in zip(m, (.0022, .0038, .0046, .0048, .0046, .0040, .0024))], 8), 'mouth', 'mouth')
+    J['mouth'] = tuple(m[3])
     lip = [p + Vector((0, -.0095, .0005)) for p in m[1:6]]
     part(limb([(*p, r) for p, r in zip(lip, (.0035, .0068, .0078, .0068, .0035))], 8), 'lip', 'head')
     if DEZ: part(blob(*on_face(0, C.y - .119, .001), .017, .012, .008, 12, 6), 'hair', 'head')  # chin patch
@@ -460,7 +465,7 @@ def main():
         for m in mats.values():
             n = m.node_tree.nodes.get('bake') or m.node_tree.nodes.new('ShaderNodeTexImage'); n.name = 'bake'; n.image = img; m.node_tree.nodes.active = n
         sc.cycles.samples = spp
-        bpy.ops.object.bake(type=kind, margin=6, **({'pass_filter': {'COLOR'}} if kind == 'DIFFUSE' else {}))
+        bpy.ops.object.bake(type=kind, margin=48, margin_type='EXTEND', **({'pass_filter': {'COLOR'}} if kind == 'DIFFUSE' else {}))
         print('baked', name)
     import numpy as np
     def arr(i): a = np.empty(TEX * TEX * 4, np.float32); i.pixels.foreach_get(a); return a.reshape(TEX, TEX, 4)
@@ -517,7 +522,7 @@ def main():
             p[f'upperarm{k}'] = (sw * .50, 0, (-.05 if k == 'L' else .05)); p[f'forearm{k}'] = (-.38 + sw * .22, 0, 0)
         return p
     if DEZ: clip('walk', 30, walk, 2)
-    clip('wave', 45, lambda t: {**(base(0) if VERN else REST), **SIT, 'chest': (0, 0, -.05), 'head': (0, 0, .06), 'upperarmR': (-.25, 0, 2.35), 'forearmR': (-.35, 0, .45 + S(3 * t) * .42), 'handR': (0, 0, S(3 * t - .7) * .25)}, 3)
+    clip('wave', 45, lambda t: {**(base(0) if VERN else REST), **SIT, 'chest': (0, 0, -.05), 'head': (0, 0, .06), 'upperarmR': (-.30, 0, -1.95), 'forearmR': (-.30, 0, -.85 + S(3 * t) * .38), 'handR': (0, 0, S(3 * t - .7) * .25)}, 3)
     bpy.ops.object.mode_set(mode='OBJECT')
     src = os.path.join(HERE, 'out'); os.makedirs(src, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(src, f'{WHO}.blend'), compress=True)

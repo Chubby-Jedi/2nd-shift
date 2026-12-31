@@ -1,4 +1,5 @@
 // Day/night: sun, moon, sky dome, fog, and everything that lights up after dark.
+import { paintOf } from '../render/surfaces.js';
 import * as THREE from 'three';
 import { materials, Batch } from './kit.js';
 import { wind, skyTint } from './model.js';
@@ -156,7 +157,7 @@ export class Sky {
     this.key.position.set(fx, 0, fz).addScaledVector(dir, 60);
 
     const n = (this.night = h > 12 ? smooth(18, 19.8, h) : 1 - smooth(5.2, 6.6, h));
-    if (this.rich) this.hemi.intensity *= 1 + n * 0.7; // moonlight, so you can still see who you're selling to
+    this.hemi.intensity *= 1 + n * (this.rich ? 0.7 : 0.3); // moonlight, so you can still see who you're selling to
     this.uniforms.night.value = n;
     this.gold = Math.max(smooth(16.8, 18.2, h) * (1 - smooth(19.5, 20.5, h)), smooth(5.6, 6.4, h) * (1 - smooth(7, 8.8, h)));
     materials.glassLit.emissiveIntensity = n * 0.95;
@@ -174,7 +175,7 @@ export class Sky {
     shared.rain.value = weather.rain;
     shared.time.value = w % 3600;
     this.uniforms.disc.value = this.rich ? 9 * (1 - murk) : 1;
-    for (const s of this.city.store.signs) s.material.emissiveIntensity = (0.25 + n * 0.75) * (this.rich ? 1.25 : 1);
+    for (const s of this.city.store.signs) paintOf(s).emissiveIntensity = (0.25 + n * 0.75) * (this.rich ? 1.25 : 1);
 
     wind.value += dt;
     skyTint.value.copy(this.c.horizon).lerp(this.c.top, 0.4);

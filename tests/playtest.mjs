@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { makeBot } from './bot.mjs';
+import { ware } from './browser.mjs';
 
 const minutes = Number(process.argv[2] ?? 15);
 const shots = process.argv[3];
@@ -90,7 +91,8 @@ const redecorate = async () => {
   await kb.press('KeyB'); await frames();
 };
 const buy = async (what) => {
-  const btn = page.getByRole('button', { name: `Buy ${what}`, exact: true });
+  await page.waitForTimeout(180); // a second click any sooner counts as the same one
+  const btn = await ware(page, what);
   if (!(await btn.count()) || await btn.isDisabled()) return false;
   const price = Number(/\$(\d+)/.exec(await btn.innerText())[1]);
   await btn.click(); await frames();

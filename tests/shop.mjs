@@ -8,6 +8,7 @@ const data = () => G(() => structuredClone(window.__game.state.data));
 const saved = () => G(() => JSON.parse(localStorage.getItem('2nd-shift/save')));
 const shop = (money) => G((m) => { const g = window.__game; g.state.data.money = m; g.openPanel(() => g.panels.shop('Hi')); }, money);
 const ware = (name) => page.locator('.ware', { has: page.locator('h3', { hasText: name }) });
+const shelf = (name) => page.locator('.tab', { hasText: name }).click();
 const kind = () => G(() => window.__game.panels.kind);
 const giveBags = (n) => G((n) => { const g = window.__game, d = g.state.data; d.bags.porch.plain = n; d.customers.dez.appetite = 6; d.customers.dez.craving = { strain: 'porch', left: 2 }; g.openPanel(() => g.panels.customer('dez', 'Yo')); return d.money; }, n);
 const receipt = () => page.waitForFunction(() => window.__game.panels.kind === 'receipt', null, { timeout: 15000 });
@@ -25,10 +26,14 @@ assert.deepEqual([d.seeds.porch - d0.seeds.porch, d0.money - d.money], [4, seed 
 assert.equal(await page.locator('.cash').innerText().then((t) => /\$(\d+)/.exec(t)[1]), String(d.money));
 assert.match(await page.locator('.cash i').innerText(), new RegExp(`-\\$${seed * 3}`));
 
-// Thirty fast clicks with money for five
+// Thirty clicks in one instant are one click with a broken mouse button
 await shop(seed * 5);
 d0 = await data();
 await ware('Porch').locator('.buy').first().evaluate((b) => { for (let i = 0; i < 30; i++) document.querySelector('.ware .buy').click(); });
+d = await data();
+assert.deepEqual([d.seeds.porch - d0.seeds.porch, d.money], [1, seed * 4]);
+// Clicking quickly on purpose works, right down to the last dollar and no further
+for (let i = 0; i < 6; i++) { await page.waitForTimeout(180); await ware('Porch').locator('.buy').first().evaluate((b) => b.click()); }
 d = await data();
 assert.deepEqual([d.seeds.porch - d0.seeds.porch, d.money], [5, 0]);
 assert.ok(await ware('Porch').locator('.buy').first().isDisabled());
@@ -37,6 +42,7 @@ assert.match(await ware('Porch').innerText(), new RegExp(`\\$${seed} short`), 'i
 // A double-click on an upgrade buys one tier, not two
 for (const [name, field] of [['can', (x) => x.can.level], ['packing', (x) => x.packing]]) {
   await shop(5000);
+  await shelf(name === 'can' ? 'Growing' : 'Packaging');
   d0 = await data();
   const next = await G((id) => window.__game.state.catalog().find((i) => i.id === id), name);
   await ware(next.name).locator('.buy').dblclick();
@@ -46,6 +52,7 @@ for (const [name, field] of [['can', (x) => x.can.level], ['packing', (x) => x.p
 
 // Limits: the last one you can own turns the button into "Owned"
 await shop(5000);
+await shelf('Where you put it');
 d0 = await data();
 await ware('Supply shelf').locator('.buy').dblclick();
 await page.waitForTimeout(100);
@@ -53,6 +60,7 @@ d = await data();
 assert.deepEqual([d.stored.shelf, d0.money - d.money], [1, 60]);
 assert.match(await ware('Supply shelf').innerText(), /Owned/);
 // Size on the floor is shown before paying
+await shelf('Growing');
 assert.match(await ware('Grow light').innerText(), /1\.8 × 0\.8 m, 3 × 2 squares/);
 assert.equal(await ware('Grow light').locator('.foot-plan i').count(), 6);
 
