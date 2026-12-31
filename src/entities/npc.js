@@ -53,7 +53,7 @@ const STRIDE = 1.35; // metres a second the walk clip was made for
 export class NPC {
   constructor(id, scene, cols, gltf) {
     const def = PEOPLE[id];
-    Object.assign(this, { id, def, name: def.name, time: def.x, wave: 0, turn: 0, nod: 0, x: def.x, z: def.z, face: def.face, cols });
+    Object.assign(this, { id, def, name: def.name, time: def.x, wave: 0, turn: 0, look: 0, blink: 1 + Math.random() * 3, said: 0, talk: 0, mood: Math.random() * 9, x: def.x, z: def.z, face: def.face, cols });
     this.model = rigged(gltf);
     this.model.root.position.set(def.x, def.y, def.z);
     this.model.root.rotation.y = def.face;
@@ -74,6 +74,9 @@ export class NPC {
 
   greet() { this.wave = 1.6; }
 
+  /** They have something to say: mouth and hands go for about as long as it takes to read. */
+  say(text) { this.said = THREE.MathUtils.clamp(String(text).length * 0.045, 1, 5); }
+
   /** Fewer triangles past `near` metres, and plainer paint on the lightest preset. */
   dressFor(camera, simple, near) {
     const gap = Math.hypot(camera.x - this.x, camera.z - this.z);
@@ -84,6 +87,8 @@ export class NPC {
   update(dt, player) {
     this.time += dt;
     this.wave = Math.max(0, this.wave - dt);
+    this.said = Math.max(0, this.said - dt);
+    this.talk += ((this.said > 0 ? 1 : 0) - this.talk) * Math.min(1, dt * 6);
     if (this.id === 'dez') this.stroll(dt, player);
     else this.idle(dt, player);
   }
@@ -95,8 +100,12 @@ export class NPC {
     let rel = Math.atan2(dx, dz) - this.face;
     rel = Math.atan2(Math.sin(rel), Math.cos(rel));
     const near = Math.hypot(dx, dz) < 6 && Math.abs(rel) < 2;
-    const goal = near ? THREE.MathUtils.clamp(rel, -1.15, 1.15) : Math.sin(this.time * 0.5) * 0.35;
-    this.turn += (goal - this.turn) * Math.min(1, dt * 5);
+    if ((this.mood -= dt) < 0) { this.mood = 2.5 + Math.random() * 5; this.idly = (Math.random() - 0.5) * 1.3; } // something down the street, then something else
+    const goal = near ? THREE.MathUtils.clamp(rel, -1.15, 1.15) : this.idly ?? 0;
+    // Eases in as well as out, so a head never snaps round
+    this.pace = (this.pace ?? 0) + ((goal - this.turn) * 26 - (this.pace ?? 0) * 9.5) * Math.min(dt, 0.05);
+    this.turn += this.pace * Math.min(dt, 0.05);
+    this.near = near;
   }
 
   /** Dez dribbles at his spot, and paces the court when nobody's close. */
@@ -160,11 +169,38 @@ export class NPC {
     clips.walk?.setEffectiveWeight(gait * (1 - this.hello));
     clips.idle.setEffectiveWeight((1 - gait) * (1 - this.hello));
     // The mixer skips bones that didn't change, so undo last frame's head turn or it piles up
-    const aimed = [bones.chest, bones.neck, bones.head];
+    const aimed = [bones.chest, bones.neck, bones.head, bones.upperarmR, bones.forearmR, bones.handR, bones.upperarmL, bones.forearmL];
     aimed.forEach((b, i) => this.posed && b.quaternion.copy(this.posed[i]));
     mixer.update(dt);
     this.posed = aimed.map((b) => b.quaternion.clone());
     bones.neck.rotateY(this.turn * 0.3);
     bones.head.rotateY(this.turn * 0.45);
+    this.express(dt, gait);
+  }
+
+  /** Blinks, brows, mouth and talking hands, laid over whatever the body is doing. */
+  express(dt, gait) {
+    const { bones } = this.model;
+    const { talk, time } = this;
+    // A blink takes a sixth of a second. Now and then it's a double.
+    if ((this.blink -= dt) < -0.17) this.blink = Math.random() < 0.18 ? 0.12 : 1.8 + Math.random() * 3.4;
+    const shut = this.blink < 0 ? Math.sin(Math.min(1, -this.blink / 0.17) * Math.PI) : 0;
+    const wide = this.hello; // pleased to see you
+    if (!bones.lids) return;
+    this.browAt ??= bones.brows.position.y;
+    bones.lids.rotation.set(THREE.MathUtils.lerp(-0.14 * wide, 0.9, shut), 0, 0);
+    bones.brows.position.y = this.browAt + 0.009 * wide + 0.006 * talk * Math.max(0, Math.sin(time * 2.3));
+    const word = Math.abs(Math.sin(time * 9.5) * Math.sin(time * 4.1 + 1)); // uneven, like syllables
+    bones.mouth.scale.set(1 - 0.12 * talk * word, 1 + 2.4 * talk * word, 1);
+    bones.head.rotateX(talk * Math.sin(time * 4.2) * 0.05);
+    bones.head.rotateZ(talk * Math.sin(time * 1.9) * 0.06);
+    // One open hand, turned up and out. Not while waving, and Dez keeps the other on the ball
+    const k = talk * (1 - this.hello) * (1 - gait);
+    if (k < 0.01) return;
+    const beat = Math.sin(time * 3.6);
+    const sit = this.def.sits ? 0.45 : 1;
+    bones.upperarmR.rotateX(-0.3 * k * sit); bones.upperarmR.rotateZ((-0.16 - 0.07 * beat) * k);
+    bones.forearmR.rotateX((-0.95 - 0.22 * beat) * k * sit); bones.handR.rotateY(-0.7 * k); bones.handR.rotateX(0.18 * beat * k);
+    if (this.id === 'pilar') { bones.upperarmL.rotateX(-0.12 * k); bones.forearmL.rotateX((-0.5 + 0.2 * beat) * k); }
   }
 }

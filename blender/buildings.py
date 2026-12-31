@@ -211,6 +211,60 @@ def building(o):
     tube([(px, BASE + (3.4 if start else .1), pz), (px, top - .5, pz)], .05, mix(o['color'], '#58616b', .6), n=7)
 
 
+def emblem(kind):
+    """What the building is named after, about .3 across, facing +z from z=0. Few triangles: it's seen from the pavement."""
+    petal = lambda a, r, w, h, c, z=.02: box(math.cos(a) * r, math.sin(a) * r - h / 2, z, w, h, .03, c, r=.012, rot=(0, 0, a - math.pi / 2), taper=(.62, 1))
+    if kind == 'Marigold':
+        for i in range(9): petal(i / 9 * math.tau, .17, .13, .17, '#ff9d2e')
+        for i in range(6): petal(i / 6 * math.tau + .3, .09, .09, .12, '#ffc145', .045)
+        cyl(0, 0, .05, .055, .055, .04, '#8a4b1f', n=8, rot=(math.pi / 2, 0, 0))
+    if kind == 'Fernside':
+        box(0, -.27, .02, .03, .52, .03, '#2f6b4f')
+        for i in range(5):
+            for q in (-1, 1): box(q * (.105 - i * .014), -.19 + i * .095, .025, .2 - i * .03, .06, .03, '#4fae6a' if i % 2 else '#3c9458', r=.012, rot=(0, 0, q * .6))
+    if kind == 'Bluebell':
+        tube([(.02, -.27, .03), (-.03, 0, .03), (.03, .2, .03), (.12, .22, .03)], .016, '#3c8a55', n=5)
+        for x, y, k in ((.13, .02, 1), (-.12, -.08, .85), (-.1, .14, .6)):
+            lathe(x, y, .04, [(.085 * k, -.02), (.06 * k, .05 * k), (.055 * k, .12 * k), (0, .17 * k)], '#4a78d8', n=8)
+    if kind == 'Rosewood':
+        for r, n, c, z in ((.17, 6, '#b52f4f', .02), (.11, 5, '#d8456a', .045), (.05, 3, '#f27a9a', .07)):
+            for i in range(n): petal(i / n * math.tau + r * 9, r * .75, r * .95, r * 1.05, c, z)
+        for q in (-1, 1): box(q * .2, -.2, .015, .16, .08, .03, '#3c8a55', r=.02, rot=(0, 0, q * .5))
+    if kind == 'Tangerine':
+        ball(0, -.03, .03, .19, '#ff8a2b', sub=2, scale=(1, .93, .3))
+        box(.09, .15, .04, .17, .08, .03, '#4fae6a', r=.02, rot=(0, 0, .5)); box(0, .13, .04, .03, .08, .03, '#5c4a3d')
+        box(-.07, .05, .085, .07, .035, .012, '#ffd9a0', rot=(0, 0, .6))
+    if kind == 'Moon':  # the shop: open late, mostly
+        n = 12
+        for i in range(n):
+            a = .75 + i / (n - 1) * (math.tau - 1.5); w = .045 + .095 * math.sin(i / (n - 1) * math.pi)
+            box(math.cos(a) * .17, math.sin(a) * .17 - .055, .02, w, .11, .035, '#ffd45e', rot=(0, 0, a))
+        for x, y, k in ((.12, .06, 1), (.03, -.05, .6)):
+            for q in (0, math.pi / 4): box(x, y - .045 * k, .03, .09 * k, .09 * k, .03, '#fff4d6', rot=(0, 0, q))
+
+
+def blade(kind, x, y, board, edge):
+    """A round sign on an iron arm, square to the wall, so you can read it walking up the street."""
+    tube([(x, y + .56, 0), (x, y + .56, 1.0)], .024, IRON, n=5); tube([(x, y + .2, .0), (x, y + .54, .34)], .016, IRON, n=4)
+    ball(x, y + .56, 1.02, .04, IRON, sub=1)
+    for z in (.4, .84): box(x, y + .33, z, .015, .23, .015, IRON)
+    with at(x, y, .62, math.pi / 2):
+        cyl(0, 0, -.035, .4, .4, .07, edge, n=18, rot=(math.pi / 2, 0, 0))
+        for q in (0, math.pi):
+            with at(0, 0, 0, q):
+                cyl(0, 0, .037, .345, .345, .012, board, n=18, rot=(math.pi / 2, 0, 0))
+                with at(0, 0, .05): emblem(kind)
+
+
+def signs(o):
+    """Each building hangs its own sign beside the front door."""
+    if o['id'] not in ('Marigold', 'Fernside', 'Bluebell', 'Rosewood', 'Tangerine'): return
+    w = o['x1'] - o['x0']; n = max(2, int(w / 2.6)); gap = w / n
+    front = o['front'] > 0
+    with at(o['x0'] if front else o['x1'], 0, o['z1'] if front else o['z0'], 0 if front else math.pi):
+        blade(o['id'], gap * (n // 2 + 1), 3.55, '#fff4d6', o['door'] if 'door' in o else '#35607a')
+
+
 def fire_escape(x, z, floors):
     c = '#39424d'
     for f in range(1, floors):

@@ -29,7 +29,7 @@ ground.court_gear()
 indoor = {'gumball', 'wetfloor', 'rack'}
 for i, p in enumerate(L['props']):
     t = p['type']
-    with obj(f"{t}.{i:03d}", 'shop' if t in indoor else 'auto', cast=t not in indoor):
+    with obj(f"{t}.{i:03d}", 'shop' if t in indoor else 'signsShop' if t == 'aboard' else 'auto', cast=t not in indoor):
         with at(p['x'], height(p['x'], p['z']), p['z'], p.get('turn', 0) * math.pi / 2):
             props.BUILDERS[t](p, i)
 for i, f in enumerate(L['fences']):
@@ -46,6 +46,9 @@ for b in L['buildings']:
     with obj(b['id']):
         buildings.building(b)
         if b.get('escape'): buildings.fire_escape(b['escape'], b['z1'], b['floors'])
+    with obj(f"{b['id']} sign", f"signs{b['id']}"): buildings.signs(b)
+with obj('Shop sign', 'signsShop'):
+    with at(0, 0, -7.88): buildings.blade('Moon', -7.75, 3.45, '#22304a', '#f2b632')
 interiors.apartment()
 interiors.gear()
 interiors.store()
@@ -194,6 +197,8 @@ def bake(k):
                     if hit[0] is not None: dark += 1 - hit[3] / reach
                 seen[key] = 1 - dark / RAYS
             row.append(seen[key])
+        if LITE and o.name in FACADES and max((o.verts[f[i]] - o.verts[f[i - 1]]).length for i in range(len(f))) > .8:
+            row = [1 - (1 - a) * .38 for a in row]  # these walls only have shading at their corners, all four of them under a sill or beside trim. Taken as they are, the whole panel goes dark
         out.append(row)
     return out
 
@@ -377,7 +382,7 @@ def zone(k):
 
 bins = {}
 if LITE:  # only the city itself: parts you hold or move are always close by
-    keep = [k for k, o in enumerate(OBJECTS) if not o.group.startswith('part')]
+    keep = [k for k, o in enumerate(OBJECTS) if not o.group.startswith(('part', 'signs'))]  # signs are small, and useless once simplified: the game always shows the full ones
 else: keep = list(range(len(OBJECTS)))
 for k in keep:
     o = OBJECTS[k]

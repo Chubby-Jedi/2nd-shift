@@ -410,6 +410,21 @@ def gumball():
     box(0, .62, .14, .1, .1, .05, STEEL, r=.01)
 
 
+def aboard():
+    """The shop's pavement board: a chalk drawing of a sprout, and an arrow to the door."""
+    for s in (-1, 1):
+        with at(0, 0, s * .17, 0 if s > 0 else math.pi):
+            with at(0, 0, 0, 0, -.17):
+                box(0, 0, 0, .62, .98, .03, '#a9713f', r=.012); box(0, .1, .018, .52, .8, .012, '#263a3a')
+                chalk = '#fff4d6'
+                box(0, .3, .028, .2, .15, .008, '#ff9d6b', taper=(1.25, 1)); box(0, .45, .028, .02, .2, .008, '#8fe0a0')
+                for q in (-1, 1): box(q * .08, .55 + .03 * q, .028, .16, .07, .008, '#8fe0a0', rot=(0, 0, q * .5))
+                for k in range(3): box(-.1 + k * .1, .74 + (k == 1) * .04, .028, .025, .06, .008, '#ffd45e', rot=(0, 0, (1 - k) * .5))
+                box(0, .19, .028, .3, .025, .008, chalk)
+                for q in (-1, 1): box(s * .12, .187 + q * .028, .028, .1, .022, .008, chalk, rot=(0, 0, -q * s * .75))
+    for x in (-.3, .3): box(x, .3, 0, .012, .012, .3, IRON)
+
+
 def wetfloor():
     for s in (-1, 1): box(0, .0, s * .1, .32, .62, .02, '#f7c832', r=.02, rot=(-s * .2, 0, 0), taper=(.75, 1))
     box(0, .3, .125, .16, .14, .012, '#2a2d36', rot=(-.2, 0, 0))
@@ -475,5 +490,5 @@ BUILDERS = dict(
     pole=lambda p, i: pole(), trafficlight=lambda p, i: trafficlight(p['dir']), busstop=lambda p, i: busstop(), bikerack=lambda p, i: bikerack(),
     planter=lambda p, i: planter(i), freezer=lambda p, i: freezer(), crates=lambda p, i: crates(), pallets=lambda p, i: pallets(), picnic=lambda p, i: picnic(),
     parksign=lambda p, i: parksign(), pigeonbath=lambda p, i: pigeonbath(), rock=lambda p, i: rock(i), ballrack=lambda p, i: ballrack(),
-    gumball=lambda p, i: gumball(), wetfloor=lambda p, i: wetfloor(), rack=lambda p, i: rack(),
+    gumball=lambda p, i: gumball(), aboard=lambda p, i: aboard(), wetfloor=lambda p, i: wetfloor(), rack=lambda p, i: rack(),
 )

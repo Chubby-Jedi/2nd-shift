@@ -69,6 +69,7 @@ export class Panels {
   // ---- Conversations and pickers ----
   /** choices: [{ label, note, icon, act, disabled }] */
   dialog(name, text, choices) {
+    Object.values(this.game.npcs).find((n) => n.name === name)?.say(text);
     const keys = {};
     const buttons = choices.map((c, i) => {
       const run = () => { this.game.sound.play(c.disabled ? 'deny' : 'click'); if (!c.disabled) c.act(); };
@@ -83,6 +84,7 @@ export class Panels {
   shop(line = this.said) {
     const g = this.game;
     const { state } = g;
+    if (line !== this.said || this.kind !== 'shop') g.npcs.pilar.say(line);
     this.said = line;
     const items = state.catalog();
     const groups = [...new Set(items.map((i) => i.group))];
@@ -124,6 +126,7 @@ export class Panels {
   // ---- Selling ----
   customer(id, line) {
     const g = this.game;
+    if (this.kind !== 'sell') g.npcs[id].say(line);
     const { state } = g;
     const c = state.data.customers[id];
     const name = CUSTOMERS[id].name;

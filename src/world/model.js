@@ -121,7 +121,7 @@ export async function loadCity(onProgress) {
   for (const [o, lite] of levels.flatMap(([g, level]) => meshesIn(g).map((o) => [o, level]))) {
     const name = nameOf(o);
     const [zone, cast, look] = name.split('|');
-    const bright = look === 'lamp' || look === 'glow'; // tiny and easy to spot: always the full version
+    const bright = look === 'lamp' || look === 'glow' || zone.startsWith('signs'); // small and easy to spot: always the full version
     if (lite && bright) continue;
     if (!looks[look]) throw new Error(`Unexpected mesh in the city model: ${o.name}`);
     const mesh = new THREE.Mesh(o.geometry, looks[look]);
