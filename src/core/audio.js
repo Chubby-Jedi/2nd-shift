@@ -1,88 +1,73 @@
-// Tiny synthesized sounds, so there are no audio files to ship.
+// Plays the sounds from sounds.js.
+import { NAMES, LOOPS, PLUCKS, make, takes, loop } from './sounds.js';
+
+const VOICES = 14; // sounds at once; past that the oldest makes room
+const GAP = 0.03; // seconds before the same sound may start again, so a pile-up isn't one loud bang
+
 export class Sound {
-  constructor(volume) { this.volume = volume; this.ctx = null; }
+  /** slow: the processor is busy drawing, so keep more sound ready ahead of time or it crackles. */
+  constructor(volume, slow = false) { this.volume = volume; this.slow = slow; this.ctx = null; this.takes = {}; this.last = {}; this.live = new Set(); }
 
   /** Browsers only allow audio after a click or key press. */
   wake() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
-    const AC = window.AudioContext;
-    if (!AC) return;
-    this.ctx = new AC();
+    if (this.ctx) { if (this.ctx.state === 'suspended' && !document.hidden) this.ctx.resume(); return; }
+    if (!window.AudioContext) return;
+    this.ctx = new AudioContext({ latencyHint: this.slow ? 'playback' : 'interactive' });
     this.master = this.ctx.createGain();
     this.master.gain.value = this.volume;
-    this.master.connect(this.ctx.destination);
-    // Rain: filtered noise
-    this.rain = this.ctx.createGain();
-    this.rain.gain.value = 0;
-    const noise = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
-    const wave = noise.getChannelData(0);
-    for (let i = 0; i < wave.length; i++) wave[i] = Math.random() * 2 - 1;
-    const src = new AudioBufferSourceNode(this.ctx, { buffer: noise, loop: true });
-    src.connect(new BiquadFilterNode(this.ctx, { type: 'bandpass', frequency: 1400, Q: 0.4 })).connect(this.rain).connect(this.master);
+    // Evens out the moments when a lot happens at once
+    this.master.connect(new DynamicsCompressorNode(this.ctx, { threshold: -12, ratio: 4, attack: 0.004, release: 0.18, knee: 10 })).connect(this.ctx.destination);
+    this.beds = {};
+    // Worked out a few at a time, so starting the game doesn't hitch
+    const todo = [...LOOPS.map((n) => () => this.bed(n)), ...NAMES.map((n) => () => this.load(n))];
+    const next = () => { todo.shift()?.(); if (todo.length) setTimeout(next, 15); };
+    next();
+  }
+
+  /** Nothing plays on while the tab is in the background. */
+  rest(hidden) { if (!this.ctx) return; if (hidden) this.ctx.suspend(); else this.ctx.resume(); }
+
+  buffer(data) { const b = this.ctx.createBuffer(1, data.length, this.ctx.sampleRate); b.copyToChannel(data, 0); return b; }
+
+  load(name) { return (this.takes[name] ??= Array.from({ length: takes(name) }, (_, i) => this.buffer(make(name, i, this.ctx.sampleRate)))); }
+
+  bed(name) {
+    const gain = new GainNode(this.ctx, { gain: 0 });
+    const src = new AudioBufferSourceNode(this.ctx, { buffer: this.buffer(loop(name, this.ctx.sampleRate)), loop: true });
+    src.connect(gain).connect(this.master);
     src.start();
-    // Grow lights: a soft electric buzz, louder when you're near
-    this.hum = this.ctx.createGain();
-    this.hum.gain.value = 0;
-    this.hum.connect(this.master);
-    for (const f of [82, 123.5]) {
-      const o = this.ctx.createOscillator();
-      o.type = 'triangle';
-      o.frequency.value = f;
-      o.connect(this.hum);
-      o.start();
-    }
+    this.beds[name] = gain;
   }
 
-  setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v; }
-
-  setRain(level) { if (this.ctx) this.rain.gain.setTargetAtTime(level * 0.12, this.ctx.currentTime, 0.4); }
-
-  setHum(level) { if (this.ctx) this.hum.gain.setTargetAtTime(level * 0.05, this.ctx.currentTime, 0.15); }
-
-  note(freq, at = 0, length = 0.12, type = 'sine', gain = 0.2, slide = 1) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime + at;
-    const o = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, t);
-    o.frequency.exponentialRampToValueAtTime(freq * slide, t + length);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + length);
-    o.connect(g).connect(this.master);
-    o.start(t);
-    o.stop(t + length + 0.02);
+  level(name, v, ease) {
+    const bed = this.beds?.[name];
+    if (!bed || Math.abs((bed.want ?? 0) - v) < 0.0004) return;
+    bed.want = v;
+    bed.gain.setTargetAtTime(v, this.ctx.currentTime, ease);
   }
+
+  setVolume(v) { this.volume = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02); }
+
+  setRain(level) { this.level('rain', level * 0.12, 0.4); }
+
+  /** Only heard right beside a grow light, and barely. */
+  setHum(level) { this.level('light', Math.max(0, level * 1.5 - 0.5) ** 2 * 0.012, 0.3); }
 
   /** One note up a friendly scale: each bud, or each hit in a row, a step higher. */
-  pluck(step) { const f = 392 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24][Math.min(10, Math.max(0, step))] / 12); this.note(f, 0, 0.16, 'triangle', 0.18); this.note(f * 2, 0.02, 0.1, 'sine', 0.06); }
+  pluck(step) { this.play(`pluck${Math.min(PLUCKS - 1, Math.max(0, Math.round(step)))}`); }
 
   play(name) {
-    const n = (...a) => this.note(...a);
-    ({
-      pour: () => { for (let i = 0; i < 9; i++) n(500 + Math.random() * 700, i * 0.06, 0.07, 'sine', 0.05, 1.5); },
-      snip: () => { n(1900, 0, 0.03, 'square', 0.05); n(1300, 0.04, 0.04, 'square', 0.05); },
-      rustle: () => { for (let i = 0; i < 5; i++) n(900 + Math.random() * 900, i * 0.04, 0.03, 'triangle', 0.05); },
-      open: () => { n(494, 0, 0.07, 'sine', 0.1); n(740, 0.05, 0.12, 'sine', 0.1); },
-      pick: () => n(700, 0, 0.035, 'triangle', 0.07),
-      tap: () => n(440, 0, 0.09, 'triangle', 0.16, 0.9),
-      dig: () => { n(130, 0, 0.09, 'triangle', 0.2, 0.6); n(110, 0.1, 0.1, 'triangle', 0.2, 0.6); },
-      place: () => n(120, 0, 0.14, 'triangle', 0.3, 0.5),
-      flap: () => { for (let i = 0; i < 7; i++) n(170 + Math.random() * 90, i * 0.055, 0.05, 'triangle', 0.06, 0.6); },
-      text: () => { n(1047, 0, 0.09, 'sine', 0.16); n(1397, 0.11, 0.16, 'sine', 0.16); },
-      buzz: () => { n(118, 0, 0.3, 'sawtooth', 0.05); n(121, 0, 0.3, 'square', 0.03); },
-      step: () => n(95 + Math.random() * 25, 0, 0.07, 'triangle', 0.1, 0.5),
-      click: () => n(520, 0, 0.05, 'triangle', 0.1),
-      deny: () => { n(180, 0, 0.1, 'square', 0.05); n(140, 0.09, 0.14, 'square', 0.05); },
-      door: () => n(150, 0, 0.22, 'sawtooth', 0.05, 1.7),
-      cash: () => { n(988, 0, 0.08, 'square', 0.06); n(1319, 0.07, 0.25, 'square', 0.06); },
-      miss: () => n(160, 0, 0.2, 'sawtooth', 0.08, 0.6),
-      good: () => n(660, 0, 0.18, 'sine', 0.2),
-      perfect: () => { n(784, 0, 0.2); n(1175, 0.05, 0.3); },
-      ready: () => { n(659, 0, 0.2); n(880, 0.14, 0.4); },
-      collect: () => { n(523, 0, 0.1); n(659, 0.07, 0.1); n(784, 0.14, 0.2); },
-      upgrade: () => [392, 523, 659, 784, 1047].forEach((f, i) => n(f, i * 0.09, 0.3, 'triangle', 0.2)),
-    })[name]?.();
+    const { ctx } = this;
+    if (!ctx || ctx.state === 'closed' || !this.volume || !takes(name)) return;
+    const now = ctx.currentTime;
+    if (now - (this.last[name] ?? -1) < GAP) return;
+    this.last[name] = now;
+    const all = this.load(name);
+    const src = new AudioBufferSourceNode(ctx, { buffer: all[Math.floor(Math.random() * all.length)], playbackRate: all.length > 1 ? 0.95 + Math.random() * 0.1 : 1 });
+    if (this.live.size >= VOICES) this.live.values().next().value.stop();
+    this.live.add(src);
+    src.onended = () => this.live.delete(src);
+    src.connect(this.master);
+    src.start();
   }
 }

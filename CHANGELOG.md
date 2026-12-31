@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Speed without a graphics card, and sound
+- A preset remembered from an earlier visit no longer overrides "there is no graphics card", which left people crawling at a few FPS. Turning the card on later starts over instead of staying on Low.
+- When it can't be played, the game drops straight to what works in about 5 seconds. Big windows get fewer pixels on Bare minimum. Text and menus stay sharp.
+- Browsers that hide the graphics card's name are asked outright whether drawing will be slow.
+- The title and pause menus say where to turn the graphics card on.
+- All sounds redone: knocks, mallets, water and cloth instead of beeps. The constant grow light drone is gone. Nothing plays while the tab is in the background.
+
 ### Core gameplay, inventory and polish
 - Hotbar: ten slots on 1 to 0, with the wheel and the mouse. What you pick is in your hands. Drag to rearrange, drop on the same thing to combine, right-click to split. Anything without a slot is listed under Tab, Character. Old saves are sorted into slots by themselves.
 - Phone moved from P to Tab: Messages, Journal, Products, Contacts, Map, Deliveries. Dealers says Coming Soon. The Character page has a locked backpack slot that holds nothing.

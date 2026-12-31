@@ -34,7 +34,7 @@ import { STRAINS, GEAR, CLIENTS, RANKS } from './config.js';
 import { Doors } from './world/doors.js';
 import { Phone } from './ui/phone.js';
 import { Zones } from './world/zones.js';
-import { resolve, below, Governor, NAMES, SHADOWS } from './render/quality.js';
+import { resolve, below, rescue, trimmed, noCard, TRIMS, Governor, NAMES, SHADOWS } from './render/quality.js';
 import { loadSurfaces, wear, shared } from './render/surfaces.js';
 import { Pipeline } from './render/pipeline.js';
 import { Effects } from './render/effects.js';
@@ -50,12 +50,18 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 function openWebGL(canvas, settings) {
   const probe = document.createElement('canvas').getContext('webgl2');
   if (!probe) throw new Error('No WebGL 2');
-  const { name } = resolve(settings, gpuName(probe));
+  let gpu = gpuName(probe);
   probe.getExtension('WEBGL_lose_context')?.loseContext();
+  // Some browsers hide or change the name, so also ask outright whether this is going to be slow
+  if (!noCard(gpu)) {
+    const fast = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+    if (fast) fast.getExtension('WEBGL_lose_context')?.loseContext(); else gpu = `Software drawing (${gpu})`;
+  }
+  const { name } = resolve(settings, gpu);
   const gl = canvas.getContext('webgl2', { alpha: true, // the item pictures are drawn on this canvas too, and need a see-through background
      depth: true, stencil: false, antialias: name === 'low', powerPreference: 'high-performance' });
   if (!gl) throw new Error('No WebGL 2');
-  return gl;
+  return { gl, gpu };
 }
 function gpuName(gl) {
   const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -68,8 +74,9 @@ export class Game {
     const saved = loadGame();
     this.state = new GameState(saved ?? undefined);
 
-    const gl = openWebGL(canvas, this.settings);
-    this.gpu = gpuName(gl);
+    const { gl, gpu } = openWebGL(canvas, this.settings);
+    this.gpu = gpu;
+    this.trim = 0; // steps of resolution given up on the lowest preset
     this.governor = new Governor();
     this.renderer = new THREE.WebGLRenderer({ canvas, context: gl });
     this.meter = new Meter(gl);
@@ -79,7 +86,7 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.08, 260);
 
     this.input = new Input(canvas);
-    this.sound = new Sound(this.settings.volume);
+    this.sound = new Sound(this.settings.volume, noCard(this.gpu));
     this.city = buildCity(this.scene, model);
     this.sky = new Sky(this.scene, this.city, this.renderer);
     this.scene.add(this.camera); // so held tools can hang off it
@@ -131,7 +138,7 @@ export class Game {
     addEventListener('resize', () => this.resize());
     canvas.addEventListener('webglcontextlost', () => this.lostGraphics());
     canvas.addEventListener('webglcontextrestored', () => location.reload());
-    addEventListener('visibilitychange', () => { this.stale = true; this.governor.reset(); if (document.hidden) { if (this.mode === 'play') this.save(); this.pause(); } });
+    addEventListener('visibilitychange', () => { this.stale = true; this.governor.reset(); this.sound.rest(document.hidden); if (document.hidden) { if (this.mode === 'play') this.save(); this.pause(); } });
     addEventListener('pagehide', () => { if (this.mode !== 'title') this.save(); });
 
     if (this.atHome) this.builder.free(); // furniture may have shifted since that save
@@ -574,7 +581,7 @@ export class Game {
     saveSettings(this.settings);
     if (key === 'volume') this.sound.setVolume(value);
     if (key === 'quality') this.settings.gfx = {}; // a preset replaces hand-made changes
-    if (key === 'quality') { this.settings.auto = null; this.eased = null; }
+    if (key === 'quality') { this.settings.auto = null; this.eased = null; this.trim = 0; }
     if (key === 'quality' || key === 'gfx') this.applyQuality();
     if (key === 'weather') this.weather.first = true;
     if (key === 'scenery') this.showScenery();
@@ -619,7 +626,7 @@ export class Game {
 
   resize() {
     const dpr = Math.min(devicePixelRatio, this.gfx.cap);
-    this.renderer.setPixelRatio(Math.min(dpr * this.gfx.resolution, 2));
+    this.renderer.setPixelRatio(Math.min(dpr * (Number.isFinite(this.settings.gfx?.resolution) ? this.gfx.resolution : trimmed(this.gfx, innerWidth, innerHeight, this.trim, this.gpu)), 2));
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
@@ -744,16 +751,20 @@ export class Game {
     if (this.mode !== 'play' || covered) return;
     const verdict = this.governor.feed(meter.gap);
     if (!verdict) return;
-    const next = below(this.gfx.name);
-    if (this.gfx.picked && verdict === 'slow') {
-      if (!this.hinted && next) { this.hinted = true; this.hud.toast('Running slow? Press Esc, then Graphics, and try a lower preset.'); }
+    const next = verdict === 'dire' ? rescue(this.gfx.name, this.gpu) : below(this.gfx.name);
+    if (this.gfx.picked && verdict === 'slow' && next) { // on the lowest one there's nothing to pick instead, so it goes on to shed pixels
+      if (!this.hinted) { this.hinted = true; this.hud.toast('Running slow? Press Esc, then Graphics, and try a lower preset.'); }
       this.governor.reset();
       return;
     }
     this.governor.reset();
-    if (!next) return;
+    if (!next) {
+      if (this.trim < TRIMS.length - 1 && !Number.isFinite(this.settings.gfx?.resolution)) { this.trim++; this.resize(); }
+      else if (!this.told && noCard(this.gpu)) { this.told = true; this.hud.toast("Your browser isn't using your graphics card, so this is as fast as it gets. Press Esc to see how to turn it on.", '', 9000); }
+      return;
+    }
     if (this.gfx.picked) this.eased = next; // for this visit only: your setting stays saved
-    else { this.settings.auto = next; saveSettings(this.settings); }
+    else { this.settings.auto = next; this.settings.autoFor = this.gpu; saveSettings(this.settings); }
     this.hud.toast(`Graphics lowered to ${NAMES[next]} to keep things moving. Change it under Esc, Graphics.`, '', 6000);
     this.applyQuality();
   }
@@ -778,7 +789,7 @@ export class Game {
   lostGraphics() {
     if (this.mode === 'play') this.save();
     this.renderer.setAnimationLoop(null);
-    this.settings.auto = below(this.gfx.name) ?? 'basic';
+    this.settings.auto = below(this.gfx.name) ?? 'basic'; this.settings.autoFor = this.gpu;
     saveSettings(this.settings);
     this.panels.lost();
   }
