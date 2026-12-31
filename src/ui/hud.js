@@ -6,7 +6,8 @@ import { clock } from './phone.js';
 
 export class Hud {
   constructor(root) {
-    this.money = el('div.money');
+    this.money = el('span');
+    this.delta = el('i.delta');
     this.day = el('span.day');
     this.clock = el('span.clock');
     this.goal = el('p');
@@ -33,7 +34,7 @@ export class Hud {
     this.phone = el('div.phone-chip', {}, el('kbd', {}, 'Tab'), this.phoneText);
     this.lookHint = el('div.look-hint', {}, 'Click to capture the mouse, or hold and drag to look around');
     this.root = el('div.hud', {},
-      el('div.timecard', {}, el('div.row', {}, this.day, this.clock), this.money, this.machine),
+      el('div.timecard', {}, el('div.row', {}, this.day, this.clock), el('div.money', {}, this.money, this.delta), this.machine),
       el('div.goal', {}, el('h2', {}, 'Next up'), this.goal, this.dist),
       this.phone, this.cross, this.prompt, this.lookHint, this.carry);
     this.fps = el('div.fps');
@@ -50,13 +51,17 @@ export class Hud {
     this.set(this.day, `Day ${d.clock.day}`);
     this.set(this.clock, formatClock(d.clock.minutes));
     this.root.classList.toggle('night', state.isNight);
+    // The number is always the real one. What moves is the note next to it.
     if (this.shown === null) this.shown = d.money;
     if (this.shown !== d.money) {
       const diff = d.money - this.shown;
-      this.shown += Math.sign(diff) * Math.max(1, Math.floor(Math.abs(diff) * 0.15));
-      if (Math.sign(d.money - this.shown) !== Math.sign(diff)) this.shown = d.money;
+      this.shown = d.money;
+      this.delta.textContent = `${diff < 0 ? '-' : '+'}$${Math.abs(diff)}`;
+      this.delta.className = 'delta';
+      void this.delta.offsetWidth; // start the animation again
+      this.delta.className = `delta on ${diff < 0 ? 'out' : 'in'}`;
     }
-    this.set(this.money, `$${this.shown}`);
+    this.set(this.money, `$${d.money}`);
     const tally = { harvest: 0, water: 0, light: 0, ok: 0 };
     for (const p of state.pots) { const i = state.plantInfo(p); if (!i.empty) tally[i.need ?? 'ok']++; }
     const parts = [tally.harvest && `${tally.harvest} ready`, tally.water && `${tally.water} thirsty`, tally.light && `${tally.light} in the dark`, tally.ok && `${tally.ok} growing`].filter(Boolean);
@@ -81,7 +86,8 @@ export class Hud {
     } else if (news) this.set(this.phoneText, `${news} new message${news > 1 ? 's' : ''}`);
   }
 
-  resetMoney() { this.shown = null; }
+  /** A different game: nothing left over from the last one. */
+  reset() { this.shown = null; this.delta.className = 'delta'; this.toasts.replaceChildren(); }
 
   /** no: why E won't do anything here. main/alt: labels for E and F. plant: state.plantInfo() for the pot being looked at. */
   setPrompt({ main, alt, plant, no } = {}) {
@@ -123,6 +129,8 @@ export class Hud {
   }
 
   toast(text, tone = '', ms = 2600) {
+    // Said it already and it's still up: say it again in the same place instead of stacking copies
+    for (const old of this.toasts.children) if (old.textContent === text) old.remove();
     const t = el(`div.toast${tone ? `.${tone}` : ''}`, {}, text);
     this.toasts.append(t);
     while (this.toasts.children.length > 3) this.toasts.firstChild.remove();

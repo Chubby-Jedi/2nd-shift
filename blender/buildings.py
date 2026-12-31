@@ -33,8 +33,8 @@ def window(w, h, trim, blind, lit, style, extra, shutters):
     if shutters:
         for s in (-1, 1):
             x = s * (w / 2 + (.36 if style == 'siding' else .26))
-            box(x, -.02, .035, .4, h + .04, .05, shutters, r=.012)
-            for i in range(7): box(x, .1 + i * (h - .16) / 7, .065, .3, .06, .03, mul(shutters, 1.18), rot=(.5, 0, 0))
+            box(x, -.02, .035, .4, h + .04, .05, shutters, r=.012, facing=True)
+            for i in range(7): box(x, .1 + i * (h - .16) / 7, .065, .3, .06, .03, mul(shutters, 1.18), rot=(.5, 0, 0), facing=True)
     if extra == 'ac':
         box(0, .02, .16, .72, .44, .5, '#d9d5cb', r=.03)
         for i in range(6): box(0, .08 + i * .055, .415, .58, .022, .012, '#8b8f94')
@@ -62,7 +62,7 @@ def wall_face(w, floors, start, n, o, door_col=None, glass_h=1.55, extras=True):
     for i in range(n + 1):  # piers
         a = 0 if i == 0 else gap * (i - .5) + ww / 2
         b = w if i == n else gap * (i + .5) - ww / 2
-        span(a, b, y0, y_top, -back, 0, color, cut=.9)
+        span(a - .002, b + .002, y0, y_top, -back, 0, color, cut=.9)  # a hair of overlap, so the joins can't show dots
     for i in range(n):
         x = gap * (i + .5)
         y = y0
@@ -88,7 +88,7 @@ def wall_face(w, floors, start, n, o, door_col=None, glass_h=1.55, extras=True):
             bx, by = rng.uniform(.2, w - .2), y0 + .3 + round(rng.uniform(0, y_top - y0 - .9) / .11) * .11
             col = min(n - 1, int(bx / gap)); cx = gap * (col + .5)
             if abs(bx - cx) < ww / 2 + .22: continue
-            box(bx, by, .004, .23, .085, .022, mul(color, rng.choice([.82, .88, 1.1, 1.17])), cut=9)
+            box(bx, by, .004, .23, .085, .022, mul(color, rng.choice([.82, .88, 1.1, 1.17])), cut=9, facing=True)
         for e in (0, w):
             for j in range(int((y_top - y0) / .62)):
                 box(e + (.16 if e == 0 else -.16) * (1 if j % 2 else .75), y0 + j * .62, .012, .36 if j % 2 else .27, .5, .06, mix(trim, color, .25), r=.02)
@@ -98,12 +98,12 @@ def wall_face(w, floors, start, n, o, door_col=None, glass_h=1.55, extras=True):
             for i in range(n + 1):
                 a = 0 if i == 0 else gap * (i - .5) + ww / 2 + .16
                 b = w if i == n else gap * (i + .5) - ww / 2 - .16
-                if b - a > .15: span(a, b, yy, yy + .035, 0, .028, mul(color, .86), cut=9)
+                if b - a > .15: span(a, b, yy, yy + .035, 0, .028, mul(color, .86), cut=9, facing=True)
             f = int((yy - BASE) / F)
             low = yy - BASE - f * F  # boards carry on under and over the windows
             for i in range(n):
                 if (low < .86 or low > 2.86) and f < floors and not (i == door_col and f <= 1 and start == 0):
-                    span(gap * (i + .5) - ww / 2 - .16, gap * (i + .5) + ww / 2 + .16, yy, yy + .035, 0, .028, mul(color, .86), cut=9)
+                    span(gap * (i + .5) - ww / 2 - .16, gap * (i + .5) + ww / 2 + .16, yy, yy + .035, 0, .028, mul(color, .86), cut=9, facing=True)
         for e in (.09, w - .09): span(e - .1, e + .1, y0, y_top, 0, .05, trim)
     else:
         for i in range(1, n):
@@ -238,7 +238,7 @@ def tower(x, z, w, d, i):
     tone = ['#8895bb', '#a18bb2', '#bd939e', '#829fae', '#b09d86'][i % 5]
     h = 9 + (i * 53) % 17
     far = abs(z) > 50 or abs(x) > 60
-    span(x - w / 2, x + w / 2, 0, h, z - d / 2, z + d / 2, tone, cut=5)
+    span(x - w / 2, x + w / 2, 0, h, z - d / 2, z + d / 2, tone, cut=99 if LITE else 5)
     span(x - w / 2 - .15, x + w / 2 + .15, h - .3, h + .15, z - d / 2 - .15, z + d / 2 + .15, mul(tone, 1.15), cut=9)
     kind = i % 4
     if kind == 0: box(x, h, z, w * .55, 2.6, d * .55, mul(tone, 1.06), cut=9); box(x, h + 2.6, z, w * .25, 1.2, d * .25, tone, cut=9)
@@ -258,4 +258,4 @@ def tower(x, z, w, d, i):
                 lit = rng.random() < .36
                 px, py = (c + .5 - cols / 2) * width / cols, 1.4 + r * 1.9
                 box(px, py, 0, width / cols * .5, 1.15, .06, '#86a5bb' if lit else '#5d7690', 'glassLit' if lit else 'glassDark', cut=9)
-                if not far: box(px, py - .1, .04, width / cols * .62, .1, .12, mul(tone, 1.18), cut=9)
+                if not far and not LITE: box(px, py - .1, .04, width / cols * .62, .1, .12, mul(tone, 1.18), cut=9)

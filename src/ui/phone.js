@@ -38,16 +38,14 @@ export class Phone {
     const g = this.game;
     const fresh = g.panels.kind !== 'phone';
     const from = this.app;
-    Object.assign(this, { page, app: page === 'phone' ? app : null, timers: [] });
+    Object.assign(this, { page, app: page === 'phone' ? app : null });
     const keys = { KeyE: () => g.closePanel(), Backspace: () => this.back(), KeyQ: () => this.go(page === 'you' ? 'phone' : 'you') };
     if (page === 'phone' && !app) Object.keys(APPS).forEach((id, i) => { keys[`Digit${i + 1}`] = () => this.go('phone', id); });
     const tab = (id, name) => el('button.side', { onclick: () => this.go(id), ariaPressed: String(id === page) }, name);
-    const node = el(`section.phone-wrap${fresh ? '.fresh' : ''}`, { role: 'dialog', ariaLabel: page === 'you' ? 'Character' : 'Phone' },
+    const made = el(`section.phone-wrap${fresh ? '.fresh' : ''}`, { role: 'dialog', ariaLabel: page === 'you' ? 'Character' : 'Phone' },
       el('nav.sides', {}, tab('phone', 'Phone'), tab('you', 'Character'), el('span.shut', {}, el('kbd', {}, 'Tab'), 'Close')),
       page === 'you' ? this.you() : this.device(fresh || from !== this.app));
-    g.panels.show('phone', node, keys);
-    if (this.stay && this.stay.app === app) { const s = node.querySelector('.app-body'); if (s) s.scrollTop = this.stay.at; }
-    this.stay = null;
+    const node = g.panels.show('phone', made, keys);
     const { orders } = g.state;
     const shape = () => orders.book.list.map((o) => `${o.id}${o.taken}${orders.ready(o)}`).join();
     const was = shape();
@@ -55,14 +53,14 @@ export class Phone {
     g.panels.frame = () => {
       const time = formatClock(g.state.data.clock.minutes);
       for (const n of node.querySelectorAll('.now')) if (n.textContent !== time) n.textContent = time;
-      for (const [n, o] of this.timers) { const t = clock(o.left); if (n.textContent !== t) n.textContent = t; n.classList.toggle('late', o.left < 45); }
+      for (const n of node.querySelectorAll('.timer')) { const o = n.order; const t = clock(o.left); if (n.textContent !== t) n.textContent = t; n.classList.toggle('late', o.left < 45); }
       if (shape() !== was) this.again(); // someone texted, or gave up
     };
   }
 
   go(page, app = null) { this.game.sound.play('click'); this.open(page, app); }
-  /** Draw it again without losing your place. */
-  again() { this.stay = { app: this.app, at: this.game.panels.layer.querySelector('.app-body')?.scrollTop ?? 0 }; this.open(this.page, this.app); }
+  /** Draw it again without losing your place: panels.show() only touches what changed. */
+  again() { this.open(this.page, this.app); }
   back() { if (this.app) this.go('phone'); }
 
   device(slide) {
@@ -70,7 +68,7 @@ export class Phone {
     const bar = el('div.status', {}, el('span.now', {}, formatClock(data.clock.minutes)), el('span', {}, `Day ${data.clock.day}`), el('span.bars', { ariaHidden: 'true' }, el('i'), el('i'), el('i'), el('i')), el('span.cell', { ariaHidden: 'true' }, el('i')));
     const inside = this.app ? this.screen(this.app) : this.home();
     if (slide && !calm.matches) inside.classList.add('in');
-    return el('div.device', {}, el('div.glass', {}, bar, el('i.notch', { ariaHidden: 'true' }), inside, el('button.homebar', { onclick: () => (this.app ? this.go('phone') : this.game.closePanel()), ariaLabel: this.app ? 'Home screen' : 'Close phone' })));
+    return el('div.device', { key: 'device' }, el('div.glass', {}, bar, el('i.notch', { ariaHidden: 'true' }), inside, el('button.homebar', { onclick: () => (this.app ? this.go('phone') : this.game.closePanel()), ariaLabel: this.app ? 'Home screen' : 'Close phone' })));
   }
 
   home() {
@@ -84,7 +82,7 @@ export class Phone {
     };
     const rank = RANKS[orders.rank];
     const next = RANKS[orders.rank + 1];
-    return el('div.homescreen', {},
+    return el('div.homescreen', { key: 'home' },
       el('div.widget', {}, el('b.now', {}, formatClock(data.clock.minutes)), el('span', {}, state.isNight ? `Night rate: bags sell for ${Math.round((NIGHT.bonus - 1) * 100)}% more` : 'Night rate starts at 8 PM')),
       el('div.widget.rank', {}, el('span', {}, rank.name), el('div.meter', { ariaHidden: 'true' }, el('i', { style: `width:${next ? ((data.rep - rank.at) / (next.at - rank.at)) * 100 : 100}%` })), el('span', {}, next ? `${data.rep} of ${next.at} to ${next.name}` : `${data.rep} reputation`)),
       el('div.apps', {}, Object.entries(APPS).map(tile)));
@@ -93,7 +91,7 @@ export class Phone {
   screen(id) {
     const [name, a, b, , soon] = APPS[id];
     const body = soon ? this.soon(name) : this[id]();
-    return el('div.appscreen', { style: `--a:${a};--b:${b}` },
+    return el('div.appscreen', { key: id, style: `--a:${a};--b:${b}` },
       el('header.app-head', {}, el('button.back', { onclick: () => this.back(), ariaLabel: 'Back to the home screen' }, '‹'), el('h2', {}, name)),
       el('div.app-body', {}, body));
   }
@@ -131,12 +129,11 @@ export class Phone {
     const act = (fn, sound) => () => { const r = fn(); if (r.ok) g.sound.play(sound); else g.refuse(r); this.again(); };
     const card = (o) => {
       const c = CLIENTS[o.who];
-      const time = el('b.timer', {}, clock(o.left));
-      this.timers.push([time, o]);
+      const time = el('b.timer', { order: o }, clock(o.left));
       const have = Math.min(orders.carrying(o), o.qty);
       let sure = false;
-      const drop = el('button', { onclick: () => { if (o.taken && !sure) { sure = true; drop.textContent = `Really? -${ORDERS.repMissed} reputation`; return; } act(() => orders.drop(o.id), 'click')(); } }, o.taken ? 'Cancel' : 'No thanks');
-      return el(`article.text${o.taken ? '.taken' : ''}`, {},
+      const drop = el('button', { onclick: (e) => { if (o.taken && !sure) { sure = true; e.currentTarget.textContent = `Really? -${ORDERS.repMissed} reputation`; return; } act(() => orders.drop(o.id), 'click')(); } }, o.taken ? 'Cancel' : 'No thanks');
+      return el(`article.text${o.taken ? '.taken' : ''}`, { key: o.id },
         el('div.from', {}, el('b', {}, c.name), el('span', {}, `The ${c.building}, ${c.unit}`), time),
         !o.taken && el('p.bubble', {}, c.asks[o.line]),
         el('div.want', {}, g.panels.icon(`bag:${o.strain}:${o.crisp ? 'crisp' : 'plain'}`),
@@ -223,7 +220,7 @@ export class Phone {
     const extra = loose(d);
     const slot = d.bar.pick;
     const there = d.bar.slots[slot];
-    return el('div.you', {},
+    return el('div.you', { key: 'you' },
       el('div.figure', {}, el('img', { src: youUrl, alt: 'You, in the hoodie you always wear', draggable: false }), el('b', {}, 'You'), el('span', {}, `${RANKS[state.orders.rank].name}, day ${d.clock.day}`)),
       el('div.you-side', {},
         el('div.locked', { ariaLabel: 'Backpack slot, locked' }, el('i.lock', { ariaHidden: 'true' }), el('div', {}, el('b', {}, 'Backpack'), el('span', {}, 'Locked. Coming Soon. It holds nothing yet.'))),

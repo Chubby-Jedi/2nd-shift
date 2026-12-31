@@ -1,6 +1,6 @@
 // Modal panels. One at a time; the game asks `panels.open` whether the mouse belongs to the UI.
 import { resolve, noCard, NAMES, SHADOWS } from '../render/quality.js';
-import { el } from './dom.js';
+import { el, morph } from './dom.js';
 import { STRAINS, STRAIN_IDS, NIGHT, CRISP_BONUS, DEMAND, CUSTOMERS } from '../config.js';
 import { ITEMS, isItem, nearest, sizeText } from '../core/grid.js';
 import { footprintIcon } from './buildbar.js';
@@ -28,15 +28,15 @@ export class Panels {
 
   show(kind, node, keys = {}, ups = {}) {
     this.leave();
-    const scroll = this.kind === kind ? this.layer.querySelector('.scroll')?.scrollTop : 0;
+    const again = this.kind === kind && (kind === 'phone' || kind === 'shop') && this.layer.firstChild;
     this.kind = kind;
     this.keys = keys;
     this.ups = ups;
     this.frame = null;
-    this.layer.replaceChildren(node);
     this.layer.className = `layer on ${kind}`;
-    const s = this.layer.querySelector('.scroll');
-    if (s && scroll) s.scrollTop = scroll;
+    if (again) return morph(again, node); // the same screen with new numbers on it
+    this.layer.replaceChildren(node);
+    return node;
   }
 
   leave() { const { gone } = this; this.gone = this.refresh = null; gone?.(); }
@@ -80,34 +80,45 @@ export class Panels {
   }
 
   // ---- Shop ----
-  shop(line) {
-    const { state } = this.game;
-    const groups = Map.groupBy ? Map.groupBy(state.catalog(), (i) => i.group) : state.catalog().reduce((m, i) => m.set(i.group, [...(m.get(i.group) ?? []), i]), new Map());
-    const money = state.data.money;
-    const buyButton = (it, n) => el('button.buy', { disabled: money < it.price * n || (it.left !== undefined && it.left < n), onclick: () => this.game.buy(it, n), ariaLabel: `Buy ${n > 1 ? `${n} × ` : ''}${it.name}` }, n > 1 ? `${n} for $${it.price * n}` : `$${it.price}`);
+  shop(line = this.said) {
+    const g = this.game;
+    const { state } = g;
+    this.said = line;
+    const items = state.catalog();
+    const groups = [...new Set(items.map((i) => i.group))];
+    if (!groups.includes(this.shelf)) [this.shelf] = groups;
+    const { money } = state.data;
+    const open = (name) => { this.shelf = name; g.sound.play('click'); this.shop(); const s = this.layer.querySelector('.scroll'); if (s) s.scrollTop = 0; };
+    const buyButton = (it, n) => el('button.buy', { disabled: money < it.price * n || (it.left !== undefined && it.left < n), onclick: () => g.buy(it, n), ariaLabel: `Buy ${n > 1 ? `${n} × ` : ''}${it.name} for $${it.price * n}` }, el('span', {}, n > 1 ? `Buy ${n}` : 'Buy'), el('b', {}, `$${it.price * n}`));
     // Things that stand on the floor say how much of it they take, before you pay
     const size = (id) => {
       const type = id.replace('gear:', '');
       if (!isItem(type)) return null;
       const slot = type === 'pot' && state.lights.some((l) => state.freeSlots(l).length);
       const fits = slot || nearest(state.plan, state.onGrid(), type, state.plan.x, state.plan.z);
-      return el('p.size', {}, footprintIcon(type), sizeText(type), slot ? ', or a free spot under a light' : '', !fits && el('b.bad', {}, 'No room for it right now'));
+      return el('p.size', {}, footprintIcon(type), sizeText(type), slot ? ' or under a light' : '', !fits && el('b.bad', {}, 'No room for it right now'));
     };
-    const spent = this.spent;
+    const { spent } = this;
     this.spent = 0;
     const row = (it) => {
       const done = it.left !== undefined && it.left < 1;
-      return el('div.ware', {},
-        this.icon(it.icon),
-        el('div', {}, el('h3', {}, it.name), el('p', {}, it.note), !done && size(it.id)),
-        el('span.owned', {}, it.owned === undefined ? '' : `Have ${it.owned}`),
-        el('div.buys', {}, done ? el('b.done', {}, 'Owned') : [buyButton(it, 1), it.many && buyButton(it, it.many)]),
-        !done && money < it.price && el('div.short', {}, `$${it.price - money} short`));
+      const short = !done && money < it.price;
+      const have = it.owned === undefined ? (done ? 'Yours' : 'Upgrade') : `You have ${it.owned}${it.left === undefined ? '' : ` of ${it.owned + it.left}`}`;
+      return el(`article.ware${done ? '.sold' : short ? '.poor' : ''}`, { key: it.id },
+        el('div.pic', {}, this.icon(it.icon)),
+        el('div.about', {}, el('h3', {}, it.name), el('p', {}, it.note), !done && size(it.id)),
+        el('span.owned', {}, have),
+        // Always there, so a price you can't meet never pushes the other buttons around
+        el('span.short', { ariaHidden: String(!short) }, short ? `$${it.price - money} short` : ''),
+        el('div.buys', {}, done ? el('b.done', {}, 'Owned') : [buyButton(it, 1), it.many && buyButton(it, it.many)]));
     };
+    const keys = { KeyE: () => g.closePanel() };
+    groups.forEach((name, i) => { keys[`Digit${i + 1}`] = () => open(name); });
     this.show('shop', el('section.card.wide', { role: 'dialog', ariaLabel: 'Shop' },
-      el('header', {}, el('div', {}, el('h2', {}, 'Mostly Open'), el('p.sub', {}, line)), el('b.cash', {}, `$${money}`, spent > 0 && el('i', {}, `-$${spent}`)), this.closeButton()),
-      el('div.scroll', {}, [...groups].map(([g, items]) => el('div.wares', {}, el('h4', {}, g), items.map(row))))),
-    { KeyE: () => this.game.closePanel() });
+      el('header', {}, el('div', {}, el('h2', {}, 'Mostly Open'), el('p.sub', {}, line)), el('b.cash', {}, `$${money}`, spent > 0 && el('i', { key: performance.now() }, `-$${spent}`)), this.closeButton()),
+      el('nav.tabs', { ariaLabel: 'Shelves' }, groups.map((name, i) => el('button.tab', { onclick: () => open(name), ariaPressed: String(name === this.shelf) }, el('kbd', {}, String(i + 1)), name))),
+      el('div.scroll', {}, el('div.wares', { key: this.shelf }, items.filter((i) => i.group === this.shelf).map(row)))),
+    keys);
   }
 
   // ---- Selling ----
@@ -125,7 +136,7 @@ export class Panels {
     go.onclick = sell;
     const refresh = () => {
       const q = state.quote(id, cart);
-      rows.replaceChildren(...STRAIN_IDS.flatMap((s) => GRADES.filter((k) => state.data.bags[s][k]).map((k) => {
+      const list = el('div.order', {}, STRAIN_IDS.flatMap((s) => GRADES.filter((k) => state.data.bags[s][k]).map((k) => {
         const have = state.data.bags[s][k];
         const step = (n) => () => { cart[s][k] += n; g.sound.play('click'); refresh(); };
         const lines = q.lines.filter((l) => l.strain === s && l.grade === k);
@@ -135,6 +146,7 @@ export class Panels {
           el('div.step', {}, el('button', { onclick: step(-1), disabled: !cart[s][k], ariaLabel: `One fewer ${GRADE[k]} ${STRAINS[s].name}` }, '−'), el('b', {}, `${cart[s][k]}/${have}`), el('button', { onclick: step(1), disabled: cart[s][k] >= have || q.count >= c.appetite, ariaLabel: `One more ${GRADE[k]} ${STRAINS[s].name}` }, '+')),
           el('strong', {}, `$${worth}`));
       })));
+      morph(rows, list);
       go.replaceChildren(q.count ? `Sell ${q.count} for $${q.total}` : 'Nothing picked', q.count ? el('kbd', {}, 'E') : '');
       go.disabled = !q.count;
     };
@@ -210,7 +222,7 @@ export class Panels {
     const pick = (label, value, options, change) => row(label, el('select', { onchange: (e) => change(e.target.value) }, options.map(([v, text]) => el('option', { value: v, selected: String(v) === String(value) }, text))));
     const tune = (key, value) => { g.setSetting('gfx', { ...s.gfx, [key]: value }); note.textContent = said(); };
     const check = (label, key) => row(label, el('input', { type: 'checkbox', checked: s[key], onchange: (e) => g.setSetting(key, e.target.checked) }));
-    const said = () => (Object.keys(s.gfx ?? {}).length ? 'Preset with your own changes. Picking a preset again resets them.' : g.eased ? `Your ${NAMES[chosen]} setting is saved, but this visit runs on ${NAMES[q.name]} because it was too slow to play.` : chosen === 'auto' ? `Automatic picked ${NAMES[q.name]}, and drops lower if the game runs slowly.` : ' ');
+    const said = () => (Object.keys(s.gfx ?? {}).length ? 'Preset with your own changes. Picking a preset again resets them.' : g.eased ? `Your ${NAMES[chosen]} setting is saved, but it was too slow to play here, so the game starts on ${NAMES[q.name]}.` : chosen === 'auto' ? `Automatic picked ${NAMES[q.name]}, and drops lower if the game runs slowly.` : ' ');
     const note = el('small', {}, said());
     const slider = (label, key, min, max, step) => row(label, el('input', { type: 'range', min, max, step, value: q[key], onchange: (e) => tune(key, Number(e.target.value)) }));
     const full = q.post;
@@ -224,7 +236,7 @@ export class Panels {
       pick('Frame limit', s.limit, [[0, 'None'], [60, '60 FPS'], [30, '30 FPS, steady and cool']], (v) => g.setSetting('limit', Number(v))),
       pick('Show FPS', s.fps === 'full' ? 'full' : s.fps ? 'on' : 'off', [['off', 'Off'], ['on', 'FPS'], ['full', 'FPS, frame times and details']], (v) => g.setSetting('fps', v === 'full' ? v : v === 'on')),
       check('Moving title', 'scenery'),
-      note, el('div.stack', {}, el('button.primary', { onclick: back }, 'Back'))), {});
+      note, el('div.stack', {}, g.eased && el('button', { onclick: () => { g.setSetting('quality', chosen); this.graphics(); } }, `Try ${NAMES[chosen]} again`), el('button.primary', { onclick: back }, 'Back'))), {});
   }
 
   lost() {

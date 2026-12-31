@@ -26,6 +26,12 @@ export class Placement {
     this.spots.count = 0;
     this.spots.userData.unseen = true;
     scene.add(this.spots);
+    // Squares in trouble get a cross as well, for anyone who can't tell the red from the green
+    const bars = [1, -1].flatMap((s) => { const g = new THREE.PlaneGeometry(CELL * 0.72, 0.055).rotateX(-Math.PI / 2).rotateY((s * Math.PI) / 4).toNonIndexed(); return [...g.attributes.position.array]; });
+    this.crosses = new THREE.InstancedMesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(bars, 3)), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthWrite: false, depthTest: false, toneMapped: false, fog: false }), SPOTS);
+    Object.assign(this.crosses, { frustumCulled: false, renderOrder: 9, count: 0 });
+    this.crosses.userData.unseen = true;
+    scene.add(this.crosses);
     // An outline round the footprint, so its size reads at a glance
     this.edge = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ depthWrite: false, depthTest: false, toneMapped: false, transparent: true, fog: false }), 4);
     Object.assign(this.edge, { frustumCulled: false, renderOrder: 8, count: 0 });
@@ -66,8 +72,7 @@ export class Placement {
   stop() {
     if (this.active) this.ghost(this.active.type).visible = false;
     this.active = null;
-    this.spots.count = 0;
-    this.edge.count = 0;
+    this.spots.count = this.edge.count = this.crosses.count = 0;
   }
 
   turn(by = 1) { if (this.active) { this.active.rot = (this.active.rot + by + 4) % 4; this.update(); } }
@@ -111,16 +116,18 @@ export class Placement {
     const colour = a.ok ? GOOD : BAD;
     this.mat.uniforms.color.value.copy(colour);
     this.edge.material.color.copy(colour);
-    this.spots.count = this.edge.count = 0;
+    this.spots.count = this.edge.count = this.crosses.count = 0;
     if (!a.slot) {
       const m = new THREE.Matrix4();
       for (const [c, r] of squares(a)) {
         const q = plan.middle(c, r);
         // Only the squares in trouble go red. If the squares are fine but the spot isn't (it blocks a path, say), they all do.
-        this.spots.setColorAt(this.spots.count, a.ok || (a.bad.size && !a.bad.has(`${c},${r}`)) ? GOOD : BAD);
+        const good = a.ok || (a.bad.size && !a.bad.has(`${c},${r}`));
+        this.spots.setColorAt(this.spots.count, good ? GOOD : BAD);
+        if (!good) this.crosses.setMatrixAt(this.crosses.count++, m.makeTranslation(q.x, plan.floor + 0.06, q.z));
         this.spots.setMatrixAt(this.spots.count++, m.makeTranslation(q.x, plan.floor + 0.05, q.z));
       }
-      this.spots.instanceMatrix.needsUpdate = this.spots.instanceColor.needsUpdate = true;
+      this.crosses.instanceMatrix.needsUpdate = this.spots.instanceMatrix.needsUpdate = this.spots.instanceColor.needsUpdate = true;
       this.outline(a.col, a.row, ...footprint(a.type, a.rot));
     }
   }

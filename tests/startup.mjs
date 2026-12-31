@@ -83,7 +83,7 @@ assert.equal((await settings())?.quality, 'high');
 // Without a card: straight to the bottom, then fewer pixels, then it says why
 await open({ quality: 'medium', volume: 0 });
 await page.evaluate(() => window.__game.renderer.setAnimationLoop(null));
-const wide = () => page.evaluate(() => window.__game.renderer.domElement.width);
+const wide = () => page.evaluate(() => { const g = window.__game; if (!g.sized) g.fitCanvas(); return g.renderer.domElement.width; }); // the size changes with the next picture, and none are drawn here
 assert.equal((await crawl(400, 15))[0], 'basic');
 const w0 = await wide();
 await crawl(60, 160);

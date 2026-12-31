@@ -1,6 +1,7 @@
 // Later-game checks from a prepared save: upgrades, moving furniture, sleeping, and quitting mid-action.
 import assert from 'node:assert/strict';
 import { makeBot } from './bot.mjs';
+import { ware } from './browser.mjs';
 
 const bot = await makeBot(5196);
 const { page, kb, G, data, log, face, walk, creep, use, choose, frames, until, idle, work, packAll, sellTo, errors, close } = bot;
@@ -15,14 +16,14 @@ try {
   log('phase 1 save converted, $1167');
 
   await use('pilar', 'shop');
-  const buy = async (name) => { await page.getByRole('button', { name: `Buy ${name}`, exact: true }).click(); await frames(); };
+  const buy = async (name) => { await (await ware(page, name)).click(); await page.waitForTimeout(180); await frames(); };
   const think = () => page.waitForTimeout(550); // the next tier can't be bought by the same double-click
   await buy('Big Can'); await think(); await buy('Shower Can'); await buy('Foot Sealer'); await think(); await buy('Bag-O-Matic'); await buy('Grow light');
   await buy('3 × 5 empty baggies');
   let d = await data();
   assert.equal(d.money, 1167 - 40 - 130 - 90 - 240 - 60 - 15);
   assert.deepEqual([d.can.level, d.packing, d.lights, d.baggies], [2, 2, 2, 23]);
-  assert.equal(await page.locator('.done').count(), 2);
+  for (const shelf of ['Growing', 'Packaging']) { await page.locator('.tab', { hasText: shelf }).click(); assert.equal(await page.locator('.ware', { has: page.locator('.done') }).locator('.buy').count(), 0); assert.equal(await page.locator('.done').count(), 1, shelf); }
   log('bought every upgrade, books balance');
   await kb.press('Escape');
 

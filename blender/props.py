@@ -140,7 +140,7 @@ def tree(kind=0, s=1.0, pit=False, seed=0):
             x, y, z, r = rng.choice(blobs)
             v = Vector((rng.gauss(0, 1), rng.gauss(.25, .8), rng.gauss(0, 1))).normalized()
             p = Vector((x, y, z)) + Vector((v.x, v.y * .86, v.z)) * r * 1.0
-            ball(p.x, p.y, p.z, rng.uniform(.09, .17), col, 'foliage', sub=1, scale=(1.25, .5, 1.25), noise=.15, flat=True, rot=(rng.uniform(-.8, .8), rng.uniform(0, 3), rng.uniform(-.8, .8)), jit=.1)
+            ball(p.x, p.y, p.z, rng.uniform(.09, .17), col, 'foliage', sub=1, scale=(1.25, .5, 1.25), noise=.15, flat=True, rot=(rng.uniform(-.8, .8), rng.uniform(0, 3), rng.uniform(-.8, .8)), jit=.1, few=i % 3)
 
 
 def bush(seed=0, flowers=True):
@@ -432,6 +432,7 @@ def fence(length, seed=0, green=False):
     for i in range(n):
         w = length / n
         h = 1.88 + rng.uniform(-.05, .05)
+        if LITE: rng.uniform(-.008, .008), rng.uniform(-.006, .006); box(w * (i + .5), 0, 0, w * .96, h, .035, mul(base, 1 + rng.uniform(-.13, .1))); continue
         extrude([(-w * .46, 0), (w * .46, 0), (w * .46, h - .07), (w * .2, h), (-w * .2, h), (-w * .46, h - .07)], .035, mul(base, 1 + rng.uniform(-.13, .1)), x=w * (i + .5), rot=(rng.uniform(-.008, .008), 0, rng.uniform(-.006, .006)))
     for y in (.35, 1.4): box(length / 2, y, -.045, length, .1, .05, mul(base, .75))
     m = max(1, round(length / 2.4))

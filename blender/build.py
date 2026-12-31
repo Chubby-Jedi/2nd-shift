@@ -79,6 +79,43 @@ if '--stats' in sys.argv:
     for o in OBJECTS: c[o.name.split('.')[0]] += sum(len(f) - 2 for f in o.faces)
     print(c.most_common(40)); raise SystemExit
 
+# ---- Two faces in the same place flicker. Push the smaller piece of each pair out by a hair. ----
+def separate():
+    from collections import defaultdict
+    moved = 0
+    planes = defaultdict(list)
+    for k, o in enumerate(OBJECTS):
+        if o.group in ('sky', 'seams') or o.group.startswith('part'): continue
+        for i, f in enumerate(o.faces):
+            vs = [o.verts[v] for v in f]
+            n = (vs[1] - vs[0]).cross(vs[2] - vs[0])
+            if n.length < 1e-9: continue
+            n.normalize()
+            ax = max(range(3), key=lambda a: abs(n[a]))
+            if abs(n[ax]) < .9999: continue
+            u, w = [a for a in range(3) if a != ax]
+            us, ws = [v[u] for v in vs], [v[w] for v in vs]
+            planes[ax, 1 if n[ax] > 0 else -1, round(vs[0][ax] * 500)].append((min(us), max(us), min(ws), max(ws), o.part[i], k, f))
+    for (ax, way, _), fs in planes.items():
+        size, touching, faces = defaultdict(float), defaultdict(set), defaultdict(list)
+        for f in fs: size[f[4]] += (f[1] - f[0]) * (f[3] - f[2]); faces[f[4]].append(f)
+        fs.sort(key=lambda f: f[0])
+        for i, a in enumerate(fs):
+            for b in fs[i + 1:]:
+                if b[0] >= a[1] - .006: break
+                if a[4] != b[4] and min(a[1], b[1]) - b[0] > .006 and min(a[3], b[3]) - max(a[2], b[2]) > .006: touching[a[4]].add(b[4]); touching[b[4]].add(a[4])
+        level = {}
+        for p in sorted(touching, key=lambda p: (-size[p], p)):
+            taken = {level[q] for q in touching[p] if q in level}
+            level[p] = next(n for n in range(99) if n not in taken)
+            if not level[p]: continue
+            moved += 1
+            for k, v in {(f[5], v) for f in faces[p] for v in f[6]}: OBJECTS[k].verts[v][ax] += way * level[p] * .004
+    return moved
+
+
+log(separate(), 'pieces nudged apart')
+
 # ---- Normals: area weighted within smooth areas, so bevels catch light and flats stay flat ----
 def corner_normals(o):
     vs = o.verts
@@ -132,11 +169,14 @@ def bake(k):
     reach = 1.5 if o.group in ('apt', 'shop') or k in LOOSE else 1.0 if o.name in FACADES else 2.6
     seen, out = {}, []
     def look(p, n):
-        t = n.orthogonal().normalized(); b = n.cross(t); start = p + n * .004; dark = 0
+        """Is this spot inside something solid? From in there you'd see the backs of its walls. Being tucked into a corner isn't enough."""
+        t = n.orthogonal().normalized(); b = n.cross(t); start = p + n * .004; backs = 0
         for dx, dy, dz in DIRS[::3]:
-            hit = tree.ray_cast(start, t * dx + b * dy + n * dz, .5)
-            if hit[0] is not None: dark += 1
-        return dark == len(DIRS[::3])
+            way = t * dx + b * dy + n * dz
+            hit = tree.ray_cast(start, way, .5)
+            if hit[0] is None: return False
+            backs += hit[1].dot(way) > 0
+        return backs * 2 > len(DIRS[::3])
     for f, ns in zip(o.faces, NORMALS[k]):
         row = []
         mid = sum((o.verts[v] for v in f), Vector()) / len(f)
@@ -163,6 +203,35 @@ pool = mp.get_context('fork').Pool(min(4, os.cpu_count()))
 AO = dict(zip(order, pool.map(bake, order, chunksize=1)))
 pool.close(); pool.join()
 log('ambient occlusion baked,', sum(len(f) - 2 for k, o in enumerate(OBJECTS) for f, a in zip(o.faces, AO[k]) if a), 'visible triangles')
+
+if '--seams' in sys.argv:  # faces of different colours lying on top of each other flicker. List them, then nudge one.
+    from collections import defaultdict
+    planes = defaultdict(list)
+    for k, o in enumerate(OBJECTS):
+        if o.group == 'sky' or o.group.startswith('part'): continue
+        for i, f in enumerate(o.faces):
+            if AO[k][i] is None: continue
+            vs = [o.verts[v] for v in f]
+            n = (vs[1] - vs[0]).cross(vs[2] - vs[0])
+            if n.length < 1e-9: continue
+            n.normalize()
+            ax = max(range(3), key=lambda a: abs(n[a]))
+            if abs(n[ax]) < .9999: continue
+            u, w = [a for a in range(3) if a != ax]
+            us, ws = [v[u] for v in vs], [v[w] for v in vs]
+            planes[ax, n[ax] > 0, round(vs[0][ax] * 500)].append((min(us), max(us), min(ws), max(ws), o.name, o.cols[i], vs[0][ax]))
+    found = defaultdict(lambda: [0, None])
+    for (ax, up, _), fs in planes.items():
+        fs.sort(key=lambda f: f[0])
+        for i, a in enumerate(fs):
+            for b in fs[i + 1:]:
+                if b[0] >= a[1] - .002: break
+                wide, high = min(a[1], b[1]) - b[0], min(a[3], b[3]) - max(a[2], b[2])
+                if wide < .003 or high < .003 or sum(abs(p - q) for p, q in zip(a[5], b[5])) < .03: continue
+                key = (a[4].split('.')[0], b[4].split('.')[0], 'xyz'[ax] + ('+' if up else '-'), round(a[6], 2))
+                found[key][0] += wide * high; found[key][1] = found[key][1] or tuple(round(v, 2) for v in (b[0], max(a[2], b[2]), wide, high))
+    for k, (area, where) in sorted(found.items(), key=lambda x: -x[1][0]): print(f'{area:7.3f} m2', *k, where)
+    raise SystemExit
 
 # ---- Surfaces: which texture each face wears ----
 # One table per kind of object: surface name -> the colours made of it. A '*' entry catches the rest.
@@ -329,6 +398,8 @@ def export(path, only):
     bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_yup=True, export_normals=True, export_texcoords=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_materials='EXPORT', export_animations=False, export_apply=False)
 
 
+ROOMS = ('apt|', 'shop|')
 export(glb, lambda n: not n.startswith('seams'))
+if LITE: export(os.path.join(OUT, 'rooms-lite-raw.glb'), lambda n: n.startswith(ROOMS))  # packed more gently: you stand right next to all of it
 if LITE: export(os.path.join(OUT, 'city-seams-raw.glb'), lambda n: n.startswith('seams'))
 log(f'{len(bins)} meshes, raw {os.path.getsize(glb) // 1024} kB')

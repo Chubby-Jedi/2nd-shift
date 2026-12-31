@@ -34,6 +34,13 @@ function learned({ auto, autoFor }, gpu) {
   return autoFor === gpu || (!autoFor && auto === 'high') ? auto : null; // High without a name: players from before there were presets
 }
 
+/** What this machine could actually keep up with last time: { for, name, trim, gpu }. Only counts while the same preset is asked for on the same card. */
+export function settled({ quality, stable }, gpu) {
+  const asked = Object.hasOwn(PRESETS, quality) ? quality : 'auto';
+  if (!stable || stable.for !== asked || stable.gpu !== gpu || !Object.hasOwn(PRESETS, stable.name ?? '')) return { eased: null, trim: 0 };
+  return { eased: asked !== 'auto' && stable.name !== asked ? stable.name : null, trim: Math.max(0, Math.min(TRIMS.length - 1, Math.round(stable.trim) || 0)) };
+}
+
 /** The preset in use. `picked` is false when the game chose it, which means the game may also lower it. */
 export function resolve(settings, gpu = '') {
   const picked = Object.hasOwn(PRESETS, settings.quality);
@@ -58,12 +65,13 @@ export const below = (name) => LADDER[LADDER.indexOf(name) - 1] ?? null;
 const WINDOW = 1500; // ms looked at in one go
 const SETTLE = 2500; // ms ignored after a change, while shaders compile
 const SLOW = 36; // average ms a frame, about 28 FPS
+const FAST = 19; // keeping up with a 60 Hz screen, near enough
 const DIRE = 125; // 8 FPS: not playable, whoever picked the preset
 
-/** Watches frame times and says when to drop a preset: 'slow' after four bad windows in a row, 'dire' after two that can't be played. */
+/** Watches frame times and says when to drop a preset: 'slow' after four bad windows in a row, 'dire' after two that can't be played, 'fast' after ten with time to spare. */
 export class Governor {
   constructor() { this.reset(); }
-  reset() { this.wait = SETTLE; this.time = 0; this.count = 0; this.bad = 0; this.dire = 0; }
+  reset() { this.wait = SETTLE; this.time = 0; this.count = 0; this.bad = 0; this.dire = 0; this.good = 0; }
   feed(ms) {
     if (this.wait > 0) { this.wait -= ms; return null; }
     if (ms > 2000) return null; // a stall or a sleeping laptop says nothing about the preset
@@ -73,7 +81,8 @@ export class Governor {
     this.time = this.count = 0;
     this.bad = avg > SLOW ? this.bad + 1 : 0;
     this.dire = avg > DIRE ? this.dire + 1 : 0;
+    this.good = avg < FAST ? this.good + 1 : 0;
     if (this.dire >= 2) return 'dire';
-    return this.bad >= 4 ? 'slow' : null;
+    return this.bad >= 4 ? 'slow' : this.good >= 10 ? 'fast' : null;
   }
 }

@@ -1,4 +1,5 @@
 // Day/night: sun, moon, sky dome, fog, and everything that lights up after dark.
+import { paintOf } from '../render/surfaces.js';
 import * as THREE from 'three';
 import { materials, Batch } from './kit.js';
 import { wind, skyTint } from './model.js';
@@ -174,7 +175,7 @@ export class Sky {
     shared.rain.value = weather.rain;
     shared.time.value = w % 3600;
     this.uniforms.disc.value = this.rich ? 9 * (1 - murk) : 1;
-    for (const s of this.city.store.signs) s.material.emissiveIntensity = (0.25 + n * 0.75) * (this.rich ? 1.25 : 1);
+    for (const s of this.city.store.signs) paintOf(s).emissiveIntensity = (0.25 + n * 0.75) * (this.rich ? 1.25 : 1);
 
     wind.value += dt;
     skyTint.value.copy(this.c.horizon).lerp(this.c.top, 0.4);

@@ -46,7 +46,7 @@ export class Sight {
   }
 
   /** where: 'home', 'shop' or 'out'. box: a Box3, or a function for things that move (three.js doesn't cull those itself, so say `moves`).
-   *  lite: true for a far-off version, false for the full one. ground: swaps all at once, since the tiles of the two don't line up. fine: small stuff the lightest preset does without. */
+   *  lite: true for a far-off version, false for the full one, 'room' for the one in between that slow machines get up close indoors. ground: swaps all at once, since the tiles of the two don't line up. fine: small stuff the lightest preset does without. */
   add(object, where, { box, lite = null, ground = false, fine = false, moves = false }) {
     this.list.push({ object, where, box, lite, ground, fine, moves, off: false });
   }
@@ -61,6 +61,7 @@ export class Sight {
 
   update(camera, gfx, everything = false) {
     const lightGround = gfx.detail < 20;
+    const simple = gfx.look === 'simple';
     this.restore();
     if (this.gate.parent !== this.scene || this.scene.children.at(-1) !== this.gate) this.scene.add(this.gate);
     this.shadows = gfx.shadows > 0;
@@ -80,9 +81,12 @@ export class Sight {
       const box = typeof i.box === 'function' ? i.box() : i.box;
       let show = true;
       const away = box.distanceToPoint(eye);
-      if (i.lite !== null) show = i.lite === (i.ground ? lightGround : away >= (i.where === 'out' ? gfx.detail : Math.max(12, gfx.detail)));
+      if (i.lite !== null) {
+        const want = i.ground ? lightGround : i.where === 'out' ? away >= gfx.detail : simple ? away >= 9 || 'room' : away >= Math.max(12, gfx.detail);
+        show = i.lite === want;
+      }
       i.spare = !show;
-      if (i.fine && gfx.look === 'simple') show = false;
+      if (i.fine && simple) show = false;
       if (show && away > gfx.far) show = false;
       if (show && i.moves && !this.frustum.intersectsBox(box)) show = false;
       if (show && where !== here && here !== 'above') {

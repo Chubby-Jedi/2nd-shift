@@ -1,6 +1,7 @@
 // The neighbours. Modelled, textured, rigged and animated in Blender (see blender/people.py).
 import * as THREE from 'three';
 import { dress } from '../render/surfaces.js';
+import { plainOf } from '../render/simple.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 export const PEOPLE = {
@@ -37,9 +38,9 @@ function rigged(gltf) {
     o.castShadow = o.receiveShadow = true;
     o.frustumCulled = false;
     const { map } = o.material;
-    const looks = { rich: dress(o.material.clone(), { skin: true }), simple: new THREE.MeshLambertMaterial({ map }) };
+    const looks = { rich: dress(o.material.clone(), { skin: true }), simple: plainOf(new THREE.MeshLambertMaterial({ map })) };
     o.material = looks.rich;
-    bodies.push({ mesh: o, looks, full: o.geometry, light: o.geometry.light });
+    bodies.push({ mesh: o, looks, full: o.geometry, light: o.geometry.light, tiny: o.geometry.tiny });
   });
   const mixer = new THREE.AnimationMixer(root);
   const clips = Object.fromEntries(gltf.animations.map((a) => [a.name, mixer.clipAction(a).play()]));
@@ -75,8 +76,9 @@ export class NPC {
 
   /** Fewer triangles past `near` metres, and plainer paint on the lightest preset. */
   dressFor(camera, simple, near) {
-    const light = Math.hypot(camera.x - this.x, camera.z - this.z) > near;
-    for (const b of this.model.bodies) { b.mesh.geometry = light ? b.light : b.full; b.mesh.material = simple ? b.looks.simple : b.looks.rich; }
+    const gap = Math.hypot(camera.x - this.x, camera.z - this.z);
+    const light = gap > near;
+    for (const b of this.model.bodies) { b.mesh.geometry = simple && gap > 9 ? b.tiny : light ? b.light : b.full; b.mesh.material = simple ? b.looks.simple : b.looks.rich; }
   }
 
   update(dt, player) {

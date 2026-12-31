@@ -7,6 +7,32 @@ const FOV = 42;
 const clamp = THREE.MathUtils.clamp;
 const HOME = 1.36; // steep enough to see over the front wall to the first row
 
+/** Lines on the floor that never get thinner than a pixel or so, however far out you zoom. pts: x0, y, z0, x1, y, z1 for each. */
+function lines(pts, y, { wide, least, color, opacity }) {
+  const at = [], way = [];
+  for (let i = 0; i < pts.length; i += 6) {
+    const [x0, , z0, x1, , z1] = pts.slice(i, i + 6);
+    const [dx, dz] = [Math.sign(x1 - x0), Math.sign(z1 - z0)];
+    for (const [end, side] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]) {
+      at.push(end ? x1 : x0, y, end ? z1 : z0);
+      way.push((end ? dx : -dx) + dz * side, (end ? dz : -dz) + dx * side); // out past both ends and to the side
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  g.setAttribute('way', new THREE.Float32BufferAttribute(way, 2));
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { color: { value: new THREE.Color(color).convertLinearToSRGB() }, opacity: { value: opacity }, wide: { value: wide / 2 }, least: { value: least / 2 }, px: { value: 0 } },
+    vertexShader: 'attribute vec2 way; uniform float wide, least, px; void main() { float w = max(wide, least * px * -(viewMatrix * vec4(position, 1.0)).z); gl_Position = projectionMatrix * viewMatrix * vec4(position + vec3(way.x, 0.0, way.y) * w, 1.0); }',
+    fragmentShader: 'uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color, opacity); }',
+  });
+  const mesh = new THREE.Mesh(g, m);
+  const size = new THREE.Vector2();
+  mesh.onBeforeRender = (renderer) => { m.uniforms.px.value = (2 * Math.tan((FOV * Math.PI) / 360)) / renderer.getDrawingBufferSize(size).y; m.uniformsNeedUpdate = true; }; // metres one pixel covers, a metre away
+  return mesh;
+}
+
 function stripes(on, off) {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
@@ -67,6 +93,7 @@ export class Builder {
   point(e) { const r = this.canvas.getBoundingClientRect(); this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2); }
 
   pan(right, down) {
+    this.fitted = false;
     const { plan } = this.game.state;
     const { goal } = this;
     goal.x = clamp(goal.x + right * Math.cos(goal.yaw) + down * Math.sin(goal.yaw), plan.x, plan.x + plan.cols * CELL);
@@ -75,6 +102,7 @@ export class Builder {
 
   /** Closer (below 1) or further. Toward the mouse when it's the wheel, so what you point at stays put. */
   zoom(by, toMouse = false) {
+    this.fitted = false;
     const { goal } = this;
     const was = goal.far;
     goal.far = clamp(was * by, 4, this.farthest);
@@ -85,19 +113,29 @@ export class Builder {
   /** Quarter turns that line the room up with the screen again. */
   swing(way) { this.goal.yaw = (Math.round(this.goal.yaw / (Math.PI / 2)) + way) * (Math.PI / 2); }
 
-  /** Whole room, square on. */
+  /** Whole room, square on. It stays whole while you turn and tilt, until you zoom or move the view yourself. */
   recentre() {
-    const { plan } = this.game.state;
     this.cover = this.covered();
-    Object.assign(this.goal, { x: plan.x + (plan.cols * CELL) / 2, z: plan.z + (plan.rows * CELL) / 2, yaw: Math.round(this.goal.yaw / (Math.PI * 2)) * Math.PI * 2, tilt: HOME, far: this.fit() });
+    Object.assign(this.goal, { yaw: Math.round(this.goal.yaw / (Math.PI * 2)) * Math.PI * 2, tilt: HOME });
+    Object.assign(this.goal, this.fit(this.goal.yaw, this.goal.tilt));
+    this.farthest = Math.max(this.widest, this.goal.far * 1.15);
+    this.fitted = true;
+    this.exact = false;
   }
 
   /** The camera glides to where it was asked to go. */
   glide(dt) {
     const { goal } = this;
     const k = dt === Infinity ? 1 : 1 - Math.exp(-dt * 14);
+    this.yaw += (goal.yaw - this.yaw) * k; this.tilt += (goal.tilt - this.tilt) * k;
+    if (this.fitted) {
+      // Fitted to the angle it's at now, not the one it's heading for, so no corner is cut off halfway through a turn
+      Object.assign(goal, this.fit(this.yaw, this.tilt));
+      this.exact ||= Math.abs(this.far - goal.far) < goal.far * 0.02 && Math.hypot(this.target.x - goal.x, this.target.z - goal.z) < 0.15;
+      if (this.exact) { this.target.x = goal.x; this.target.z = goal.z; this.far = goal.far; return; }
+    }
     this.target.x += (goal.x - this.target.x) * k; this.target.z += (goal.z - this.target.z) * k;
-    this.yaw += (goal.yaw - this.yaw) * k; this.tilt += (goal.tilt - this.tilt) * k; this.far += (goal.far - this.far) * k;
+    this.far += (goal.far - this.far) * k;
   }
 
   enter() {
@@ -110,7 +148,7 @@ export class Builder {
     this.target = new THREE.Vector3(plan.x + (plan.cols * CELL) / 2, plan.floor, plan.z + (plan.rows * CELL) / 2);
     this.yaw = this.tilt = this.far = 0;
     this.goal = { yaw: 0 };
-    this.farthest = Math.max(plan.cols, plan.rows) * CELL * 2.6;
+    this.widest = this.farthest = Math.max(plan.cols, plan.rows) * CELL * 2.6;
     document.body.classList.add('building');
     this.game.bar.update();
     this.recentre();
@@ -145,12 +183,36 @@ export class Builder {
     this.free();
   }
 
-  /** Far enough back to see the whole floor, whatever the window's shape. */
-  fit() {
+  /** Where the camera has to look, and from how far, to get every corner of the room into the free part of the window at this angle. */
+  fit(yaw, tilt) {
     const { plan } = this.game.state;
     const half = Math.tan((FOV * Math.PI) / 360);
-    const clear = 1 - this.cover / innerHeight; // the bar hides the bottom of the window
-    return Math.min(this.farthest, Math.max((plan.rows * CELL * 0.68) / (half * clear), (plan.cols * CELL * 0.62) / (half * this.game.camera.aspect)));
+    const [W, H] = [innerWidth, innerHeight];
+    const small = H <= 520 || W <= 700;
+    const side = small ? 10 : 74; // clear of the view buttons
+    const top = H <= 520 ? 8 : small ? 56 : 14;
+    this.lift = (this.cover - top) / 2; // the bar hides the bottom of the window, so the middle of what's left is higher up
+    const roomy = [(1 - (2 * side) / W) * half * (W / H), (1 - (this.cover + top + 14) / H) * half];
+    const [sy, cy, st, ct] = [Math.sin(yaw), Math.cos(yaw), Math.sin(tilt), Math.cos(tilt)];
+    const mid = { x: plan.x + (plan.cols * CELL) / 2, z: plan.z + (plan.rows * CELL) / 2 };
+    // Corners of the floor and of the cut walls, seen from the middle: right, up and toward the camera
+    const corners = [];
+    for (const dx of [-1, 1]) for (const dz of [-1, 1]) for (const y of [0, CUT]) {
+      const [x, z] = [(dx * plan.cols * CELL) / 2 + dx * 0.15, (dz * plan.rows * CELL) / 2 + dz * 0.15];
+      const back = x * sy + z * cy;
+      corners.push([x * cy - z * sy, y * ct - back * st, back * ct + y * st]);
+    }
+    // Slide the view until the room sits in the middle, then see how far back it needs to be
+    let far = 12, up = 0, right = 0;
+    for (let i = 0; i < 14; i++) {
+      let [l, r, b, t] = [9, -9, 9, -9];
+      for (const [cx, cu, near] of corners) { const d = far - (near + up * (ct / Math.max(st, 0.2))); const [px, py] = [(cx - right) / d, (cu - up) / d]; l = Math.min(l, px); r = Math.max(r, px); b = Math.min(b, py); t = Math.max(t, py); }
+      right += ((l + r) / 2) * far; up += ((b + t) / 2) * far;
+      far = Math.max(4, far * Math.max((r - l) / 2 / roomy[0], (t - b) / 2 / roomy[1]) ** 0.9);
+    }
+    // Up the screen is away from the camera along the floor
+    const away = up / Math.max(st, 0.2);
+    return { x: mid.x + right * cy - away * sy, z: mid.z - right * sy - away * cy, far: far * 1.01 };
   }
 
   /** How much of the window the bar covers, in pixels. Measured once per visit, so a busier bar can't nudge the camera under your mouse. */
@@ -207,16 +269,16 @@ export class Builder {
     const [X0, Z0, X1, Z1] = [plan.x, plan.z, plan.x + plan.cols * CELL, plan.z + plan.rows * CELL];
     kinds.lid.push([X0 - 90, Z0 - 90, X1 + 90, Z0], [X0 - 90, Z1, X1 + 90, Z1 + 90], [X0 - 90, Z0, X0, Z1], [X1, Z0, X1 + 90, Z1]);
     const add = (geo, mat, order) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = order; m.frustumCulled = false; this.group.add(m); };
-    add(quads(kinds.lid, plan.floor + CUT - 0.002), new THREE.MeshBasicMaterial({ color: '#1a2438', side: THREE.DoubleSide, transparent: true, depthFunc: THREE.AlwaysDepth, toneMapped: false, fog: false }), 2);
+    add(quads(kinds.lid, plan.floor + CUT - 0.03), new THREE.MeshBasicMaterial({ color: '#1a2438', side: THREE.DoubleSide, transparent: true, depthFunc: THREE.AlwaysDepth, toneMapped: false, fog: false }), 2);
     add(quads(kinds.check, y - 0.003), this.paint('#ffffff', 0.07), 3);
     // Striped squares are off limits: amber by the door, dark where something is built in
     if (kinds.door.length) add(quads(kinds.door, y), this.paint('#ffffff', 0.85, { map: stripes('#ffc145', 'rgba(255,193,69,.28)') }), 4);
     if (kinds.fixed.length) add(quads(kinds.fixed, y), this.paint('#ffffff', 0.8, { map: stripes('#1f2a40', 'rgba(31,42,64,.45)') }), 4);
-    // Lines have a real width, so they stay even instead of breaking up at an angle
-    for (const [pts, wide, opacity] of [[thin, 0.012, 0.4], [thick, 0.026, 0.85]]) {
-      const strips = [];
-      for (let i = 0; i < pts.length; i += 6) strips.push([pts[i] - wide / 2, pts[i + 2] - wide / 2, pts[i + 3] + wide / 2, pts[i + 5] + wide / 2]);
-      add(quads(strips, y + 0.002), this.paint('#fff6e3', opacity), 5);
+    // Thin lines round every square, thick ones round every floor tile (four squares). A dark edge keeps them readable on pale floors.
+    for (const [pts, look] of [[thick, { wide: 0.055, least: 3.2, color: '#1f2a40', opacity: 0.45 }], [thin, { wide: 0.012, least: 1.1, color: '#fff6e3', opacity: 0.5 }], [thick, { wide: 0.028, least: 1.7, color: '#fff6e3', opacity: 0.95 }]]) {
+      const m = lines(pts, y + 0.002, look);
+      m.renderOrder = 5; m.frustumCulled = false;
+      this.group.add(m);
     }
     this.hoverSpots.count = 0;
     this.group.add(this.hoverSpots, this.slotRings);
@@ -275,7 +337,7 @@ export class Builder {
     camera.position.set(this.target.x + Math.sin(this.yaw) * flat, this.target.y + Math.sin(this.tilt) * this.far, this.target.z + Math.cos(this.yaw) * flat);
     camera.rotation.set(-this.tilt, this.yaw, 0);
     camera.fov = FOV;
-    camera.setViewOffset(innerWidth, innerHeight, 0, this.cover / 2, innerWidth, innerHeight); // middle of the part you can see
+    camera.setViewOffset(innerWidth, innerHeight, 0, this.lift, innerWidth, innerHeight); // middle of the part you can see
     camera.updateMatrixWorld();
   }
 

@@ -11,7 +11,7 @@ export class Hotbar {
       const cell = el('button.hot', { tabIndex: -1 }, el('kbd', {}, keyFor(i)), img, n);
       cell.dataset.slot = i;
       cell.addEventListener('pointerdown', (e) => this.down(e, i));
-      cell.addEventListener('contextmenu', (e) => { e.preventDefault(); this.act(() => split(this.data, i)); });
+      cell.addEventListener('contextmenu', (e) => { e.preventDefault(); this.halve(i); });
       return { cell, img, n, key: null };
     });
     this.name = el('p.hot-name');
@@ -27,6 +27,17 @@ export class Hotbar {
 
   /** Change the arrangement, then save. What you own never changes here. */
   act(fn) { if (!fn()) return false; this.game.sound.play('click'); this.game.state.changed(); this.game.panels.refresh?.(); return true; }
+
+  /** Half the stack into an empty slot. */
+  halve(i) {
+    const s = this.data.bar.slots[i];
+    if (!s || isTool(s.id) || s.n < 2) return;
+    if (!this.data.bar.slots.includes(null)) { this.game.refuse({ reason: 'Inventory full. Empty a slot before splitting.' }); return; }
+    this.act(() => split(this.data, i));
+  }
+
+  /** A different game was loaded: forget anything half-done in the old one. */
+  reset() { this.let(); this.named = undefined; this.name.classList.remove('on'); for (const c of this.cells) c.key = null; }
 
   down(e, i) {
     if (e.button !== 0) return;
@@ -62,7 +73,8 @@ export class Hotbar {
   /** Name what you just picked, for a moment. */
   say() {
     const s = this.data.bar.slots[this.data.bar.pick];
-    this.name.textContent = s ? describe(this.data, s.id).name : 'Empty hands';
+    this.named = s ? describe(this.data, s.id).name : 'Empty hands';
+    this.name.textContent = this.named;
     this.name.classList.remove('on');
     void this.name.offsetWidth; // start the fade again
     this.name.classList.add('on');
@@ -70,11 +82,15 @@ export class Hotbar {
 
   update() {
     const { bar } = this.data;
+    // Swapped, used up or upgraded while selected: the label has to follow what's in your hand
+    const at = bar.slots[bar.pick];
+    const inHand = at ? describe(this.data, at.id).name : 'Empty hands';
+    if (this.named === undefined) this.named = inHand; else if (this.named !== inHand) this.say();
     this.cells.forEach((c, i) => {
       const s = bar.slots[i];
       const d = s && describe(this.data, s.id);
       const count = !s ? '' : s.id === 'can' ? `${this.data.can.charges}` : isTool(s.id) ? '' : `${s.n}`;
-      const key = `${d?.icon}${count}${bar.pick === i}`;
+      const key = `${d?.icon}|${d?.name}|${d?.note}|${count}|${bar.pick === i}`;
       if (c.key === key) return;
       c.key = key;
       c.img.hidden = !s;

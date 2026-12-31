@@ -14,6 +14,7 @@ jit_rng = random.Random(8)  # for per-face and per-corner variation, so models w
 # The light version of the city, for far away and for slow machines: same shapes and colours, no bevels, fewer sides
 LITE = bool(os.environ.get('LITE'))
 OBJECTS = []
+PART = 0  # counts pieces, so build.py can tell which faces belong together
 _cur = None
 _stack = [Matrix.Identity(4)]
 CUT = 3.2 if LITE else 1.3      # big faces are split this fine so baked shading has somewhere to live
@@ -40,7 +41,7 @@ def mix(a, b, t):
 class Obj:
     def __init__(self, name, group, cast, cut):
         self.name, self.group, self.cast, self.cut = name, group, cast, cut
-        self.verts, self.faces, self.cols, self.mats, self.flat, self.axis = [], [], [], [], [], []
+        self.verts, self.faces, self.cols, self.mats, self.flat, self.axis, self.part = [], [], [], [], [], [], []
 
 
 @contextmanager
@@ -80,8 +81,13 @@ def emit(bm, color, mat='solid', flat=False, jit=0.0, cut=None):
     bm.transform(m)
     if m.determinant() < 0:
         bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    spread = sorted(max(v.co[i] for v in bm.verts) - min(v.co[i] for v in bm.verts) for i in range(3)) if bm.verts else [0, 0, 0]
+    if LITE and _cur.group in ('auto', 'mid', 'park', 'ground') and (spread[2] < .13 or spread[2] < .36 and spread[1] < .07):
+        bm.free(); return  # specks: the light version is for far away and for slow machines
+    global PART
+    PART += 1
     size = cut or _cur.cut
-    if LITE and size < CUT: size = max(1.4, size * 2)
+    if LITE and size < CUT: size = max(.9, size * 1.25) if _cur.group in ('apt', 'shop') else max(1.4, size * 2)
     spread = [max(v.co[i] for v in bm.verts) - min(v.co[i] for v in bm.verts) for i in range(3)]
     axis = spread.index(max(spread))  # wood grain runs the long way
     for axis in range(3):
@@ -103,6 +109,7 @@ def emit(bm, color, mat='solid', flat=False, jit=0.0, cut=None):
         _cur.mats.append(mat)
         _cur.flat.append(flat)
         _cur.axis.append(axis)
+        _cur.part.append(PART)
     bm.free()
 
 
@@ -121,14 +128,15 @@ def _pre(bm, x, y, z, rot):
     bm.transform(m)
 
 
-def box(x, y, z, w, h, d, color, mat='solid', r=0.0, seg=1, rot=None, taper=None, top_only=False, **k):
-    """Centre x/z, bottom y. taper: scale of the top face (sx, sz)."""
+def box(x, y, z, w, h, d, color, mat='solid', r=0.0, seg=1, rot=None, taper=None, top_only=False, facing=False, **k):
+    """Centre x/z, bottom y. taper: scale of the top face (sx, sz). facing: a thin thing on a wall, so the light version only keeps the side you look at."""
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1)
     for v in bm.verts:
         v.co = Vector((v.co.x * w, v.co.y * h, v.co.z * d))
         if taper and v.co.y > 0:
             v.co.x *= taper[0]; v.co.z *= taper[1]
+    if facing and LITE: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < d * .49], context='FACES')
     if r and r < .05 and (_stack[-1] @ Vector((x, y, z))).y > 6:
         r = 0  # nobody can see a 2 cm bevel four floors up
     if LITE and r < .12: r = 0
@@ -177,7 +185,9 @@ def cyl(x, y, z, r_top, r_bot, h, color, mat='solid', n=14, r=0.0, rot=None, **k
     lathe(x, y, z, p, color, mat, n, rot, **k)
 
 
-def ball(x, y, z, r, color, mat='solid', sub=2, scale=(1, 1, 1), noise=0.0, flat=False, rot=None, **k):
+def ball(x, y, z, r, color, mat='solid', sub=2, scale=(1, 1, 1), noise=0.0, flat=False, rot=None, few=0, **k):
+    """few: anything but 0 leaves it out of the light version."""
+    if LITE and few: return
     bm = bmesh.new()
     if LITE: sub = max(1, sub - 1)
     bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r)

@@ -20,3 +20,10 @@ export async function launch(port, viewport = { width: 640, height: 360 }, init 
   await page.waitForSelector('body[data-ready]');
   return { page, errors, close: async () => { await browser.close(); await server?.close(); } };
 }
+
+/** The button for something in the open shop, on whichever shelf it is. */
+export async function ware(page, name) {
+  const button = page.locator(`.buy[aria-label^="Buy ${name} for "]`);
+  for (const tab of await page.locator('.tab').all()) { if (await button.count()) break; await tab.click(); }
+  return button;
+}

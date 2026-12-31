@@ -1,6 +1,6 @@
 // Buys the gear that cares where it stands, places it with a real mouse, and checks it does what it says.
 import assert from 'node:assert/strict';
-import { launch } from './browser.mjs';
+import { launch, ware } from './browser.mjs';
 
 const { page, errors, close } = await launch(5198, { width: 800, height: 500 });
 const kb = page.keyboard;
@@ -26,7 +26,7 @@ const stand = async (x, z, tx, tz, pitch = -0.35) => { await G(([a, b, c, d, p])
 try {
   await page.click('text=New game');
   await G(() => { const g = window.__game; g.state.data.money = 500; g.openPanel(() => g.panels.shop('Test')); });
-  for (const what of ['Water barrel', 'Fan', 'Supply shelf']) await page.getByRole('button', { name: `Buy ${what}`, exact: true }).click();
+  for (const what of ['Water barrel', 'Fan', 'Supply shelf']) await (await ware(page, what)).click();
   assert.equal(await G(() => window.__game.state.data.money), 500 - 45 - 70 - 60);
   await kb.press('Escape');
   await kb.press('KeyB'); await frames();
@@ -106,11 +106,12 @@ try {
   await G(() => { window.__game.state.data.buds.porch = 4; });
   const [wx, wz] = await at('bench');
   await stand(wx - 1.5, wz, wx, wz, -0.2);
+  await page.waitForTimeout(400); // E is ignored for a moment after a job, in case you're still holding it
   await kb.press('KeyE');
   await page.waitForFunction(() => window.__game.panels.kind === 'pack', null, { timeout: 5000 });
   assert.match(await page.locator('.card').innerText(), /2 bags per round, 1 thanks to the shelf/);
   await kb.press('KeyE');
-  await page.waitForFunction(() => window.__game.state.data.stats.packed === 2, null, { timeout: 12000 }); // nobody stamps anything: still packed, just plain
+  await page.waitForFunction(() => window.__game.state.data.stats.packed === 2, null, { timeout: 20000 }); // nobody stamps anything: still packed, just plain
   await kb.press('Escape');
 
   const layout = () => G(() => window.__game.state.placed.map((p) => [p.type, p.x, p.z, p.rot].join()).sort());

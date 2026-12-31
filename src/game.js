@@ -34,7 +34,7 @@ import { STRAINS, GEAR, CLIENTS, RANKS } from './config.js';
 import { Doors } from './world/doors.js';
 import { Phone } from './ui/phone.js';
 import { Zones } from './world/zones.js';
-import { resolve, below, rescue, trimmed, noCard, TRIMS, Governor, NAMES, SHADOWS } from './render/quality.js';
+import { resolve, settled, below, rescue, trimmed, noCard, TRIMS, Governor, NAMES, SHADOWS } from './render/quality.js';
 import { loadSurfaces, wear, shared } from './render/surfaces.js';
 import { Pipeline } from './render/pipeline.js';
 import { Effects } from './render/effects.js';
@@ -57,7 +57,7 @@ function openWebGL(canvas, settings) {
     const fast = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
     if (fast) fast.getExtension('WEBGL_lose_context')?.loseContext(); else gpu = `Software drawing (${gpu})`;
   }
-  const { name } = resolve(settings, gpu);
+  const name = settled(settings, gpu).eased ?? resolve(settings, gpu).name;
   const gl = canvas.getContext('webgl2', { alpha: true, // the item pictures are drawn on this canvas too, and need a see-through background
      depth: true, stencil: false, antialias: name === 'low', powerPreference: 'high-performance' });
   if (!gl) throw new Error('No WebGL 2');
@@ -76,7 +76,7 @@ export class Game {
 
     const { gl, gpu } = openWebGL(canvas, this.settings);
     this.gpu = gpu;
-    this.trim = 0; // steps of resolution given up on the lowest preset
+    Object.assign(this, settled(this.settings, gpu)); // eased: the preset used instead of the one you picked. trim: steps of resolution given up on the lowest one
     this.governor = new Governor();
     this.renderer = new THREE.WebGLRenderer({ canvas, context: gl });
     this.meter = new Meter(gl);
@@ -354,7 +354,11 @@ export class Game {
     this.state.data = new GameState().data;
     this.state.history.clear();
     this.state.changed('layout');
-    this.hud.resetMoney();
+    this.hud.reset();
+    this.hotbar.reset();
+    this.phone.app = null;
+    this.seen = new Set(loose(this.state.data).map((x) => x.id));
+    Object.assign(this, { promoted: false, welcome: null, bought: null });
     const { door } = this.city.apartment;
     door.open = false;
     door.collider.enabled = true;
@@ -429,11 +433,12 @@ export class Game {
 
   buy(item, count) {
     // Buying an upgrade puts the next, dearer one under the mouse. The second half of a double-click shouldn't buy that too.
-    const oneOff = item.left === 1;
-    if (oneOff && this.bought?.id === item.id && performance.now() - this.bought.at < 500) return;
+    // On everything else a bouncing mouse button counts once too, but you can still click quickly on purpose.
+    const { bought } = this;
+    if (bought?.id === item.id && (item.left === 1 || bought.count === count) && performance.now() - bought.at < (item.left === 1 ? 500 : 160)) return;
     const r = this.state.buy(item.id, count);
     if (!r.ok) { this.refuse(r); return; }
-    this.bought = { id: item.id, at: performance.now() };
+    this.bought = { id: item.id, count, at: performance.now() };
     this.panels.spent = r.cost;
     const gear = item.id.startsWith('gear:');
     const big = gear || ['can', 'packing', 'light'].includes(item.id);
@@ -581,7 +586,7 @@ export class Game {
     saveSettings(this.settings);
     if (key === 'volume') this.sound.setVolume(value);
     if (key === 'quality') this.settings.gfx = {}; // a preset replaces hand-made changes
-    if (key === 'quality') { this.settings.auto = null; this.eased = null; this.trim = 0; }
+    if (key === 'quality') { this.settings.auto = this.settings.stable = null; this.eased = null; this.trim = 0; this.raised = false; }
     if (key === 'quality' || key === 'gfx') this.applyQuality();
     if (key === 'weather') this.weather.first = true;
     if (key === 'scenery') this.showScenery();
@@ -620,11 +625,36 @@ export class Game {
     this.sky.envKey = '';
     wear(this.scene, gfx.look);
     this.greenhouse.onSync = () => wear(this.scene, this.gfx.look);
+    this.greenhouse.dress = (o) => wear(o, this.gfx.look);
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+    if (this.last && this.mode !== 'title') this.hold();
     this.resize();
   }
 
+  /** New materials mean new shaders, and compiling those can take a second. Leave the last picture up until they're ready. */
+  hold() {
+    const turn = (this.held = (this.held ?? 0) + 1);
+    this.pipeline.configure(this.gfx);
+    const { minutes } = this.state.data.clock;
+    const ready = this.dressed.catch(() => {}).then(() => { this.sky.capture(minutes); return this.pipeline.compile(); }).catch(() => {});
+    this.holding = Promise.race([ready, new Promise((r) => setTimeout(r, 4000))]).then(() => {
+      if (turn !== this.held) return;
+      this.holding = null;
+      this.stale = true;
+      this.governor.reset();
+    });
+  }
+
+  /** Changing the size of the canvas wipes it, so that waits until there's a new picture to put on it. */
   resize() {
+    this.sized = false;
+    this.stale = true;
+    if (!this.last || (this.mode === 'title' && !this.settings.scenery)) this.fitCanvas();
+    if (this.mode === 'title') this.warmUp();
+  }
+
+  fitCanvas() {
+    this.sized = true;
     const dpr = Math.min(devicePixelRatio, this.gfx.cap);
     this.renderer.setPixelRatio(Math.min(dpr * (Number.isFinite(this.settings.gfx?.resolution) ? this.gfx.resolution : trimmed(this.gfx, innerWidth, innerHeight, this.trim, this.gpu)), 2));
     this.renderer.setSize(innerWidth, innerHeight, false);
@@ -632,8 +662,6 @@ export class Game {
     this.camera.updateProjectionMatrix();
     this.pipeline.configure(this.gfx);
     this.effects.configure(this.gfx, this.renderer.domElement.height);
-    this.stale = true;
-    if (this.mode === 'title') this.warmUp();
   }
 
   makeMarker() {
@@ -649,13 +677,15 @@ export class Game {
   frame(now) {
     // Nothing moves behind the menus, so nothing needs drawing: the last picture stays up until something changes it
     const still = (this.mode === 'title' && !this.settings.scenery) || (this.mode === 'pause' && !this.stale);
-    if (still) { this.last = now; this.meter.skip(); return; }
+    if (still || this.holding) { this.last = now; this.meter.skip(); return; }
     if (this.settings.limit && now - this.last < 1000 / this.settings.limit - 3) return;
     this.stale = false;
     this.meter.begin(now);
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    // Time passes at the same speed however slow the drawing is. Only animations take smaller bites.
+    const real = Math.min(0.5, (now - this.last) / 1000);
+    const dt = Math.min(0.1, real);
     this.last = now;
-    if (this.mode === 'play') this.step(dt);
+    if (this.mode === 'play') this.step(real, dt);
     else if (this.mode === 'title') this.titleCamera(now / 1000);
     const title = this.mode === 'title';
     const minutes = title ? 18.35 * 60 : this.state.data.clock.minutes;
@@ -676,10 +706,19 @@ export class Game {
     // Shadows move slowly enough that redrawing them every other frame can't be seen, and it halves their cost.
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = (this.tickTock = !this.tickTock);
-    // The shop covers the view, so the street behind it can tick over slowly
-    const covered = this.mode === 'play' && this.panels.kind === 'shop';
-    if (!covered || now - this.drawn > 120) { this.drawn = now; this.meter.startDraw(); this.draw(minutes, dt); this.meter.endDraw(); }
-    this.watchSpeed(now, covered);
+    const rest = this.mode === 'play' ? this.restful() : 0;
+    if (!rest || now - this.drawn > rest) { this.drawn = now; if (!this.sized) this.fitCanvas(); this.meter.startDraw(); this.draw(minutes, dt); this.meter.endDraw(); }
+    this.watchSpeed(now, rest > 0);
+  }
+
+  /** Milliseconds between pictures of the street while something in front of it has your attention. The panel itself always runs at full speed. */
+  restful() {
+    const { kind } = this.panels;
+    const slow = this.gfx.look === 'simple';
+    if (kind === 'shop') return slow ? 250 : 120;
+    if (kind === 'phone' || kind === 'receipt') return slow ? 250 : 45;
+    if (kind === 'dialog' || kind === 'sell' || kind === 'pack') return slow ? 60 : 0;
+    return 0;
   }
 
   /** Shadows for every streetlight would be slow, so the two casters move to the lamps closest to you. */
@@ -751,6 +790,11 @@ export class Game {
     if (this.mode !== 'play' || covered) return;
     const verdict = this.governor.feed(meter.gap);
     if (!verdict) return;
+    if (verdict === 'fast') { // give back one step of resolution, once: if it turns out too much it goes again and stays gone
+      this.governor.reset();
+      if (this.trim && !this.raised) { this.raised = true; this.trim--; this.settle(); this.resize(); }
+      return;
+    }
     const next = verdict === 'dire' ? rescue(this.gfx.name, this.gpu) : below(this.gfx.name);
     if (this.gfx.picked && verdict === 'slow' && next) { // on the lowest one there's nothing to pick instead, so it goes on to shed pixels
       if (!this.hinted) { this.hinted = true; this.hud.toast('Running slow? Press Esc, then Graphics, and try a lower preset.'); }
@@ -759,14 +803,21 @@ export class Game {
     }
     this.governor.reset();
     if (!next) {
-      if (this.trim < TRIMS.length - 1 && !Number.isFinite(this.settings.gfx?.resolution)) { this.trim++; this.resize(); }
+      if (this.trim < TRIMS.length - 1 && !Number.isFinite(this.settings.gfx?.resolution)) { this.trim++; this.settle(); this.resize(); }
       else if (!this.told && noCard(this.gpu)) { this.told = true; this.hud.toast("Your browser isn't using your graphics card, so this is as fast as it gets. Press Esc to see how to turn it on.", '', 9000); }
       return;
     }
-    if (this.gfx.picked) this.eased = next; // for this visit only: your setting stays saved
+    if (this.gfx.picked) this.eased = next; // your setting stays saved, and so does what replaced it
     else { this.settings.auto = next; this.settings.autoFor = this.gpu; saveSettings(this.settings); }
     this.hud.toast(`Graphics lowered to ${NAMES[next]} to keep things moving. Change it under Esc, Graphics.`, '', 6000);
     this.applyQuality();
+    this.settle();
+  }
+
+  /** Remember what this machine keeps up with, so the next start doesn't go through the slow part again. */
+  settle() {
+    this.settings.stable = { for: Object.hasOwn(NAMES, this.settings.quality) ? this.settings.quality : 'auto', name: this.gfx.name, trim: this.trim, gpu: this.gpu };
+    saveSettings(this.settings);
   }
 
   /** The title screen shows a still picture unless the player asked for the moving one. */
@@ -789,20 +840,21 @@ export class Game {
   lostGraphics() {
     if (this.mode === 'play') this.save();
     this.renderer.setAnimationLoop(null);
-    this.settings.auto = below(this.gfx.name) ?? 'basic'; this.settings.autoFor = this.gpu;
-    saveSettings(this.settings);
+    this.gfx.name = this.settings.auto = below(this.gfx.name) ?? 'basic'; this.settings.autoFor = this.gpu;
+    this.settle();
     this.panels.lost();
   }
 
-  step(dt) {
+  /** real: seconds gone by. dt: the same, but never more than a tenth, for things that would jump. */
+  step(real, dt) {
     const free = !this.panels.open && !this.asleep && !this.actions.busy && !this.builder.on && !this.jobs.busy;
     if (!this.jobs.busy) { const [dx, dy] = this.input.takeLook(); if (free) this.player.look(dx, dy, this.settings.sensitivity); }
-    this.state.tick(dt);
-    this.player.update(dt, free);
+    this.state.tick(real);
+    for (let left = real; left > 1e-4; left -= 0.05) this.player.update(Math.min(0.05, left), free); // short steps, so nobody walks through a wall at 5 FPS
     if (this.builder.on) this.builder.update(dt);
     this.camera.updateMatrixWorld();
     if (!this.builder.on) this.jobs.update(dt);
-    this.panels.frame?.(dt);
+    this.panels.frame?.(real);
 
     this.placement.update();
     const carrying = this.placement.active;
