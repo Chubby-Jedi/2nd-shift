@@ -3,7 +3,7 @@ import { paintOf } from '../render/surfaces.js';
 import * as THREE from 'three';
 import { dress } from '../render/surfaces.js';
 import { model, plantMesh, lightParts, potParts, packingParts, baggieParts, bagParts, budCluster, POT_TOP } from './growmodels.js';
-import { STRAIN_IDS } from '../config.js';
+import { STRAIN_IDS, PLANT } from '../config.js';
 import { ITEMS, realSize } from '../core/grid.js';
 import { boosts } from '../core/layout.js';
 import { beamMaterial, poolMaterial } from './details.js';
@@ -145,7 +145,7 @@ export class Greenhouse {
   updateBench() {
     const d = this.state.data;
     const buds = STRAIN_IDS.flatMap((s) => Array(Math.min(4, d.buds[s])).fill(s)).slice(0, 8);
-    const bags = STRAIN_IDS.flatMap((s) => ['crisp', 'plain'].flatMap((g) => Array(Math.min(4, d.bags[s][g])).fill([s, g]))).slice(0, 8);
+    const bags = STRAIN_IDS.flatMap((s) => Array(Math.min(6, d.bags[s])).fill(s)).slice(0, 8);
     const key = JSON.stringify([d.packing, buds, bags, d.baggies > 0]);
     if (key === this.benchKey) return;
     this.benchKey = key;
@@ -156,7 +156,7 @@ export class Greenhouse {
       b.rbox(-0.46, 0.02, 0.05, 0.3, 0.05, 0.42, 0.02, '#8a5a3c'); // bud tray
       buds.forEach((s, i) => budCluster(b, -0.53 + (i % 2) * 0.14, 0.1, -0.09 + Math.floor(i / 2) * 0.1, 0.05, s));
       if (d.baggies) b.at(0.16, 0.02, -0.02, 0, () => baggieParts(b));
-      bags.forEach(([s, g], i) => b.at(0.38 + (i % 2) * 0.17, 0.02, -0.22 + Math.floor(i / 2) * 0.13, 0.15, () => bagParts(b, s, g === 'crisp')));
+      bags.forEach((s, i) => b.at(0.38 + (i % 2) * 0.17, 0.02, -0.22 + Math.floor(i / 2) * 0.13, 0.15, () => bagParts(b, s)));
     }));
     this.dress?.(this.bench);
   }
@@ -176,12 +176,13 @@ export class Greenhouse {
       if (v.it.type !== 'pot') continue;
       const info = this.state.plantInfo(v.it);
       const picking = this.bare === id && info.mature;
-      const key = info.empty ? '' : `${info.strain}${info.stage}${picking}`;
+      const cut = info.empty ? 0 : picking ? (1 << PLANT.cuts) - 1 : info.cut;
+      const key = info.empty ? '' : `${info.strain}${info.stage}:${cut}`;
       if (key !== v.key) {
-        const same = v.key.replace(/true|false/, '') === key.replace(/true|false/, '');
+        const same = v.key.split(':')[0] === key.split(':')[0];
         v.key = key;
         v.holder.clear();
-        v.plant = info.empty ? null : plantMesh(info.strain, info.stage, v.mat, picking);
+        v.plant = info.empty ? null : plantMesh(info.strain, info.stage, v.mat, cut);
         if (v.plant) { v.holder.add(v.plant); this.dress?.(v.plant); v.pop = v.fresh && !same ? 1 : 0; }
       }
       v.fresh = true; // stages reached while watching get a little pop

@@ -1,5 +1,5 @@
 """The neighbours: modelled, unwrapped, baked, rigged and animated.
-  python blender/people.py [dez pilar vern] [--shots]  ->  src/assets/<name>.glb
+  python blender/people.py [dez pilar vern officer] [--shots]  ->  src/assets/<name>.glb
 
 Built in game axes (y up, facing +z) with the feet at the origin, then turned into Blender's z-up space.
 """
@@ -15,9 +15,10 @@ from kit import rgb, mul, mix
 R = random.Random(3)
 WHO = next((a for a in sys.argv[1:] if not a.startswith('-')), 'dez')
 DEZ, PILAR, VERN, YOU = WHO == 'dez', WHO == 'pilar', WHO == 'vern', WHO == 'you'  # you: only ever a portrait, for the character page
-SKIN = dict(dez='#8f573a', pilar='#c98a5e', vern='#e6b08c', you='#c08860')[WHO]
+OFFICER = WHO == 'officer'  # walks the Night Watch
+SKIN = dict(officer='#a8714c', dez='#8f573a', pilar='#c98a5e', vern='#e6b08c', you='#c08860')[WHO]
 CREAM = '#fbf0de'
-TEX = 1024
+TEX = 512 if OFFICER else 1024
 PARTS = []   # (bmesh, material key, weight function)
 smooth = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(max(0, min(1, (x - a) / (b - a))))
 
@@ -328,6 +329,32 @@ def build():
         part(limb([(s * .098, y, z, r) for s, y, z, r in ((1.05, 1.385, .058, .020), (1.12, 1.425, .000, .030), (.85, 1.445, -.070, .042), (0, 1.440, -.115, .050), (-.85, 1.445, -.070, .042), (-1.12, 1.425, .000, .030), (-1.05, 1.385, .058, .020))], 14), 'jersey', 'chest')
         over([(1.06, .085), (1.05, .095), (.98, .118), (.915, .128), (.905, .126)], 'pocket', torso_w, .008, .007)
         for s in (-1, 1): part(limb([(s * .042, 1.395, .090, .005), (s * .046, 1.33, .130, .005), (s * (.045 + .004 * s), 1.25 - .02 * s, .142, .005)], 6), 'cream', 'chest')
+    if OFFICER:
+        # The Night Watch: peaked cap with a moon on it, bright sash, belt with a radio, and a torch in the right hand
+        shell(lambda v: -.070 - v.z * .2 < v.y < .080 and v.z < .045, 'hair', 1.05, -.012)
+        crown = blob(0, 0, 0, .192, .060, .200, 36, 14, lambda q: Vector((q.x, q.y * (1 if q.y > 0 else .55) + q.z * .16, q.z)))
+        crown.transform(Matrix.Translation(HC(0, .158, -.004))); part(crown, 'cap', 'head')
+        part(loft([(*HC(0, .080, .000), .158, .165), (*HC(0, .082, .000), .1655, .1725), (*HC(0, .126, .000), .1695, .1765), (*HC(0, .130, .000), .155, .162)], 36, 2.05, (False, False)), 'capband', 'head')
+        part(loft([(*HC(0, .124, .000), .1700, .1770), (*HC(0, .132, .000), .1715, .1785)], 36, 2.05, (False, False)), 'gold', 'head')
+        peak = blob(0, 0, 0, .118, .009, .080, 28, 8, lambda q: Vector((q.x, q.y - (q.x / .118) ** 2 * .020 - max(0, q.z) * .42, q.z)))
+        peak.transform(Matrix.Translation(HC(0, .090, .158))); part(peak, 'capband', 'head')
+        def moon(at, r, bone):
+            pts = [(at[0] + math.cos(a) * r, at[1] + math.sin(a) * r, at[2], r * .46 * max(.12, math.cos((a - math.pi) / 2.3))) for a in [math.pi + (i / 12 - .5) * 4.0 for i in range(13)]]
+            part(limb(pts, 8), 'gold', bone)
+        moon(HC(.004, .164, .205), .022, 'head')
+        moon((.082, 1.275, .1385), .016, 'chest')
+        # Collar, tie, buttoned pocket flaps
+        part(loft([(0, 1.400, -.006, .108, .090), (0, 1.428, -.006, .100, .086), (0, 1.448, -.010, .083, .072), (0, 1.430, -.010, .074, .063)], 24, 2.1, (False, False)), 'jersey', 'chest')
+        over([(1.385, .012), (1.365, .017), (1.345, .012), (1.20, .021), (1.08, .026), (1.05, .004)], 'pocket', torso_w, .009, .005, 4)
+        for s in (-1, 1): part(blob(s * .082, 1.232, .1335, .034, .011, .006, 12, 6), 'cap', 'chest')
+        belt(.905, .034, .012, 'pocket', 'hips'); part(blob(0, .922, .160, .022, .018, .006, 12, 6), 'gold', 'hips')
+        belt(1.115, .046, .009, 'vest', torso_w)   # reflective band
+        for s in (-1, 1): part(limb([(s * .098, 1.150, .137, .013), (s * .108, 1.26, .134, .013), (s * .108, 1.355, .104, .013), (s * .104, 1.398, .040, .013), (s * .104, 1.396, -.040, .013), (s * .106, 1.340, -.112, .013), (s * .106, 1.24, -.130, .013), (s * .098, 1.150, -.129, .013)], 8), 'vest', 'chest')
+        part(blob(-.178, .900, .055, .022, .052, .034, 12, 8), 'pocket', 'hips'); part(limb([(-.186, .95, .055, .006), (-.186, 1.03, .055, .004)], 6), 'pocket', 'hips')
+        part(blob(.180, .905, .040, .020, .036, .040, 12, 8), 'pocket', 'hips')
+        h = Vector(J['handR']) + Vector((-.012, -.075, .0))
+        part(limb([(h.x, h.y, h.z - .06, .015), (h.x, h.y, h.z + .07, .016), (h.x, h.y, h.z + .10, .026), (h.x, h.y, h.z + .135, .028)], 12), 'pocket', 'handR')
+        part(limb([(h.x, h.y, h.z + .134, .023), (h.x, h.y, h.z + .139, .022)], 12), 'eye', 'handR')
     if VERN:
         # White fringe, big moustache, flat cap
         shell(lambda v: -.075 - v.z * .25 < v.y < .075 and v.z < .035, 'hair', 1.06, -.014)
@@ -354,6 +381,7 @@ def build():
 
 
 TOP, SLEEVE, LEGS, SHOE, HAIR = dict(
+    officer=('#33508c', '#33508c', '#27304f', '#20222c', '#2b1d18'),
     dez=('#ee7a34', '#2f3f66', '#2f3f66', '#f2ece0', '#231a1c'),
     pilar=('#eab63f', '#eab63f', '#5b4a6b', '#4a3a4c', '#4e2b20'),
     vern=('#c6d2dc', '#c6d2dc', '#80613f', '#4a3022', '#e9e5dc'),
@@ -362,10 +390,11 @@ WEAVE = 'mesh' if DEZ else 'cloth'
 MATS = {  # colour, roughness, bump recipe
     'skin': (SKIN, .52, 'skin'), 'ear': (SKIN, .5, 'skin'), 'jersey': (TOP, .78, WEAVE), 'sleeve': (SLEEVE, .85, 'cloth'), 'cream': (CREAM, .8, 'cloth'), 'shorts': (LEGS, .8, 'cloth'),
     'stripe': ('#d8473d', .82, 'cloth'), 'welt': ('#d8473d' if DEZ else '#2a2226', .8, None), 'sock': ('#8f7a9a' if PILAR else '#8a8f98', .9, 'cloth'), 'shoe': (SHOE, .45, 'leather'),
-    'eye': ('#fffdf6', .12, None), 'iris': (dict(dez='#5a3318', pilar='#5d5a24', vern='#4a7ba6', you='#4a3320')[WHO], .15, None), 'pupil': ('#15100f', .08, None),
-    'glint': ('#ffffff', .1, None), 'hair': (HAIR, .9 if DEZ else .62, 'curl' if DEZ else 'strands'), 'fade': ('#332320', .92, 'curl'), 'mouth': ('#4a1d1c', .5, None), 'lip': (dict(dez='#7f463a', pilar='#b5574c', vern='#c98370', you='#9c5f4a')[WHO], .4, None),
+    'eye': ('#fffdf6', .12, None), 'iris': (dict(officer='#4a3320', dez='#5a3318', pilar='#5d5a24', vern='#4a7ba6', you='#4a3320')[WHO], .15, None), 'pupil': ('#15100f', .08, None),
+    'glint': ('#ffffff', .1, None), 'hair': (HAIR, .9 if DEZ else .62, 'curl' if DEZ else 'strands'), 'fade': ('#332320', .92, 'curl'), 'mouth': ('#4a1d1c', .5, None), 'lip': (dict(officer='#8a4f3f', dez='#7f463a', pilar='#b5574c', vern='#c98370', you='#9c5f4a')[WHO], .4, None),
     'glasses': ('#c9382f', .22, None), 'gold': ('#d9a63c', .3, None), 'apron': ('#2f8a85', .85, 'cloth'), 'pocket': ('#236b68', .85, 'cloth'),
     'vest': ('#62784a', .92, 'knit'), 'cap': ('#6d5949', .9, 'cloth'), 'capband': ('#5b4a3d', .88, 'cloth')}
+if OFFICER: MATS.update(cap=('#33508c', .85, 'cloth'), capband=('#1b2136', .5, 'leather'), pocket=('#1b2136', .5, 'leather'), vest=('#e6e04a', .6, 'cloth'), sock=('#20222c', .9, 'cloth'))
 if YOU: MATS.update(cap=('#e8743a', .92, 'knit'), capband=('#d3622b', .92, 'knit'), pocket=('#2c5169', .85, 'cloth'))
 
 
@@ -521,7 +550,7 @@ def main():
             p[f'foot{k}'] = (-.04 - max(0, sw) * .22 + max(0, -S(a - .5)) * .42 - lift * .18, 0, 0)
             p[f'upperarm{k}'] = (sw * .50, 0, (-.05 if k == 'L' else .05)); p[f'forearm{k}'] = (-.38 + sw * .22, 0, 0)
         return p
-    if DEZ: clip('walk', 30, walk, 2)
+    if DEZ or OFFICER: clip('walk', 30, walk, 2)
     clip('wave', 45, lambda t: {**(base(0) if VERN else REST), **SIT, 'chest': (0, 0, -.05), 'head': (0, 0, .06), 'upperarmR': (-.30, 0, -1.95), 'forearmR': (-.30, 0, -.85 + S(3 * t) * .38), 'handR': (0, 0, S(3 * t - .7) * .25)}, 3)
     bpy.ops.object.mode_set(mode='OBJECT')
     src = os.path.join(HERE, 'out'); os.makedirs(src, exist_ok=True)
@@ -535,7 +564,7 @@ def main():
         sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sun.data.energy = 3.2; sun.data.angle = .2; sun.rotation_euler = (.8, .1, .6); sc.collection.objects.link(sun)
         world.use_nodes = True; world.node_tree.nodes['Background'].inputs[0].default_value = (.6, .75, 1, 1); world.node_tree.nodes['Background'].inputs[1].default_value = .8
         sc.cycles.samples = 12; sc.render.resolution_x, sc.render.resolution_y = 420, 700; sc.view_settings.view_transform = 'Standard'
-        for tr in rig.animation_data.nla_tracks: tr.mute = tr.name != ('walk' if DEZ else 'wave' if '--wave' in sys.argv else 'idle')
+        for tr in rig.animation_data.nla_tracks: tr.mute = tr.name != ('walk' if DEZ or OFFICER else 'wave' if '--wave' in sys.argv else 'idle')
         low = .33 if VERN else 0
         for i, (loc, at, lens, fr) in enumerate((((1.0, -2.6, 1.25), (0, 0, .98 - low), 42, 0), ((-2.7, -.2, 1.1), (0, 0, .98 - low), 42, 7), ((.35, -1.0, 1.72 - low), (0, 0, 1.68 - low), 58, 0))):
             sc.frame_set(fr); cam.location = loc; cam.data.lens = lens; cam.rotation_euler = (Vector(at) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()

@@ -1,6 +1,7 @@
 // Undo and redo for the layout. Each step remembers where things stood before and after, and nothing else,
 // so undoing a move never touches money, plants or anything that happened in between.
 import { ITEMS } from './grid.js';
+import { isEmpty } from './storage.js';
 
 const KEEP = 60;
 const no = (reason) => ({ ok: false, reason });
@@ -41,6 +42,7 @@ export class History {
     for (const s of entry.step) {
       const item = state.item(s.id);
       if (!!item !== !!s[was]) return no(`Can't ${way} that any more.`);
+      if (!s[goal] && item.type === 'cabinet' && !isEmpty(state.data)) return no('There are things in the cabinet now.');
       if (!s[goal] && item.plant) return no('Something is growing in it now.');
       if (!s[was] && state.stock(s[goal].type) < 1) return no(`The ${ITEMS[s[goal].type].name.toLowerCase()} isn't in storage any more.`);
     }

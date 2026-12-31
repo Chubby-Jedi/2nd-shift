@@ -9,34 +9,47 @@ export const keyFor = (i) => String((i + 1) % 10); // 1 to 9, then 0
 /** Everything that can sit in a slot, in the order new things are handed out. */
 const KINDS = [
   'can', 'scissors', 'light', 'pot', ...STRAIN_IDS.map((s) => `seed:${s}`), 'baggies',
-  ...STRAIN_IDS.map((s) => `bud:${s}`), ...STRAIN_IDS.flatMap((s) => [`bag:${s}:crisp`, `bag:${s}:plain`]), ...Object.keys(GEAR),
+  ...STRAIN_IDS.map((s) => `bud:${s}`), ...STRAIN_IDS.map((s) => `bag:${s}`), ...Object.keys(GEAR),
 ];
+export const isKind = (id) => KINDS.includes(id);
 /** Tools can't be split or used up. */
 export const isTool = (id) => id === 'can' || id === 'scissors';
 /** Things you hold in order to put them down somewhere. */
 export const isPlaceable = (id) => id === 'light' || id === 'pot' || Object.hasOwn(GEAR, id);
 
 export function countOf(d, id) {
-  const [kind, strain, grade] = id.split(':');
+  const [kind, strain] = id.split(':');
   if (isTool(kind)) return 1;
   if (kind === 'seed') return d.seeds[strain];
   if (kind === 'bud') return d.buds[strain];
-  if (kind === 'bag') return d.bags[strain][grade];
+  if (kind === 'bag') return d.bags[strain];
   if (kind === 'light') return d.lights;
   if (kind === 'pot') return d.pots;
   if (kind === 'baggies') return d.baggies;
   return d.stored[kind] ?? 0;
 }
 
+/** More or fewer of something on you. */
+export function addTo(d, id, n) {
+  const [kind, strain] = id.split(':');
+  if (kind === 'seed') d.seeds[strain] += n;
+  else if (kind === 'bud') d.buds[strain] += n;
+  else if (kind === 'bag') d.bags[strain] += n;
+  else if (kind === 'light') d.lights += n;
+  else if (kind === 'pot') d.pots += n;
+  else if (kind === 'baggies') d.baggies += n;
+  else d.stored[kind] += n;
+}
+
 export function describe(d, id) {
-  const [kind, strain, grade] = id.split(':');
+  const [kind, strain] = id.split(':');
   const name = STRAINS[strain]?.name;
   if (kind === 'can') return { icon: `can:${d.can.level}`, name: CANS[d.can.level].name, note: `${d.can.charges} of ${CANS[d.can.level].charges} pours left` };
   if (kind === 'scissors') return { icon: 'scissors', name: 'Scissors', note: 'For harvesting' };
   if (kind === 'seed') return { icon: id, name: `${name} seed`, note: 'Look at an empty pot under a light' };
   if (kind === 'bud') return { icon: id, name: `${name} buds`, note: 'Pack them at the workbench' };
-  if (kind === 'bag') return { icon: id, name: `${name}, ${grade === 'crisp' ? 'Crisp' : 'Plain'}`, note: 'Ready to sell' };
-  if (kind === 'baggies') return { icon: id, name: 'Empty baggies', note: 'One per bud' };
+  if (kind === 'bag') return { icon: id, name: `Packed ${name}`, note: 'Ready to sell' };
+  if (kind === 'baggies') return { icon: id, name: 'Empty baggies', note: 'One unit each' };
   return { icon: id, name: ITEMS[id].name, note: 'E to pick a spot for it' };
 }
 

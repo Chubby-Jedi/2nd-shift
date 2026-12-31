@@ -84,7 +84,7 @@ export function advice(plan, placed, item, before) {
     return n ? `Breeze reaches ${of(n)}` : breeze(plan, placed, item) < CELL * 1.5 ? 'Something is right in its face' : 'No plant spots in the breeze';
   }
   if (item.type === 'shelf' || (item.type === 'bench' && placed.some((o) => o.type === 'shelf'))) {
-    return now.shelf ? `Side by side: +${GEAR.shelf.bags} bag per fill` : item.type === 'shelf' ? 'Not touching the workbench, so no bonus' : 'Not touching the shelf, so no bonus';
+    return now.shelf ? `Side by side: +${GEAR.shelf.bags} bags per fill` : item.type === 'shelf' ? 'Not touching the workbench, so no bonus' : 'Not touching the shelf, so no bonus';
   }
   if (item.type === 'light') {
     const mine = LIGHT.slots.map((lx) => boosts(plan, placed, toWorld(item, lx, 0)));

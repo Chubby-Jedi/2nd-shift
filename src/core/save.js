@@ -1,8 +1,9 @@
 import { newData, startingItems, toWorld, GameState } from './state.js';
 import { readBar, settle } from './hotbar.js';
+import { readStorage, stashed } from './storage.js';
 import { readOrders } from './orders.js';
 import { FURNITURE, isItem, planOf, footprint, centre, snap, problem, nearest } from './grid.js';
-import { STRAINS, STRAIN_IDS, CANS, PACKING, LIGHT, POT, DEMAND, GEAR } from '../config.js';
+import { STRAINS, STRAIN_IDS, CANS, PACKING, LIGHT, POT, DEMAND, GEAR, SHIFT, PLANT } from '../config.js';
 
 const KEY = '2nd-shift/save';
 const SETTINGS_KEY = '2nd-shift/settings';
@@ -13,10 +14,44 @@ const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
 const unit = (v) => Math.min(1, Math.max(0, num(v, 0)));
 
 function common(raw, d) {
-  d.clock.day = Math.max(1, count(raw.clock?.day, 1));
-  d.clock.minutes = Math.max(0, num(raw.clock?.minutes, d.clock.minutes) % 1440);
+  const { clock } = d;
+  clock.day = Math.max(1, count(raw.clock?.day, 1));
+  clock.minutes = Math.max(0, num(raw.clock?.minutes, clock.minutes) % 1440);
+  // The day used to turn over at midnight. Now it does when you sleep, so the small hours belong to the evening before.
+  if (raw.version < 4 && clock.minutes < SHIFT.start) clock.day = Math.max(1, clock.day - 1);
+  // There is no time between the end of a shift and the start of the next
+  if (clock.minutes > SHIFT.end && clock.minutes < SHIFT.start) clock.minutes = SHIFT.end;
   const p = raw.player;
   if (p && [p.x, p.z, p.yaw, p.pitch].every(Number.isFinite)) d.player = { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch };
+}
+
+/**
+ * Up to version 3 the starter strain was called `porch`, and bags came in crisp and plain. Same things, new labels:
+ * every count is kept, and the two kinds of bag become one stack, in the slot the first of them had.
+ */
+function relabel(raw) {
+  const old = structuredClone(raw);
+  const strain = (s) => (s === 'porch' ? 'kush' : s);
+  const byStrain = (o) => (o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([s, v]) => [strain(s), v])) : o);
+  for (const k of ['seeds', 'buds', 'bags', 'tried']) old[k] = byStrain(old[k]);
+  for (const [s, b] of Object.entries(old.bags ?? {})) if (b && typeof b === 'object') old.bags[s] = count(b.crisp) + count(b.plain);
+  for (const list of [old.placed, ...Object.values(old.properties ?? {}).map((p) => p?.placed)]) {
+    if (Array.isArray(list)) for (const p of list) if (p?.plant) p.plant.strain = strain(p.plant.strain);
+  }
+  for (const c of Object.values(old.customers ?? {})) { if (c?.craving) c.craving.strain = strain(c.craving.strain); if (c) delete c.appetite; } // they want more at a time now
+  if (Array.isArray(old.orders?.list)) for (const o of old.orders.list) if (o) o.strain = strain(o.strain);
+  if (Array.isArray(old.bar?.slots)) {
+    const first = {};
+    old.bar.slots = old.bar.slots.map((s) => {
+      if (typeof s?.id !== 'string') return s;
+      const [kind, of] = s.id.split(':');
+      const id = ['seed', 'bud', 'bag'].includes(kind) ? `${kind}:${strain(of)}` : s.id;
+      if (kind !== 'bag') return { ...s, id };
+      if (first[id]) { first[id].n += count(s.n); return null; }
+      return (first[id] = { id, n: count(s.n) });
+    });
+  }
+  return old;
 }
 
 /** Phase 1 saves: the Hum business is bought out at full price, so nobody loses progress. */
@@ -34,11 +69,11 @@ function migrateV1(raw) {
 }
 
 const plantIn = (p) => (p && Object.hasOwn(STRAINS, p.strain ?? '')
-  ? { strain: p.strain, grown: Math.min(STRAINS[p.strain].seconds, Math.max(0, num(p.grown, 0))), water: unit(p.water), watered: !!p.watered, dried: !!p.dried }
+  ? { strain: p.strain, grown: Math.min(STRAINS[p.strain].seconds, Math.max(0, num(p.grown, 0))), water: unit(p.water), watered: !!p.watered, cut: count(p.cut) & ((1 << PLANT.cuts) - 1) }
   : null);
 
 /**
- * Put a saved layout back on the grid. Version 3 stores squares; version 2 stored metres and had fixed furniture.
+ * Put a saved layout back on the grid. Since version 3 it's stored as squares; version 2 stored metres and had fixed furniture.
  * Anything that no longer fits goes to the closest spot that works, or back into storage, so nothing is ever lost.
  */
 function layOut(home, list, version, room, d) {
@@ -125,10 +160,10 @@ export function pack(data) {
   settle(data);
   const state = new GameState(data);
   const properties = {};
-  for (const [home, { placed }] of Object.entries(data.properties)) {
+  for (const [home, { placed, storage }] of Object.entries(data.properties)) {
     const plan = planOf(home);
     const order = [...placed].sort((a, b) => (a.type === 'pot') - (b.type === 'pot'));
-    properties[home] = { placed: order.map((p) => {
+    properties[home] = { storage, placed: order.map((p) => {
       const base = { type: p.type, rot: p.rot, ...(p.type === 'pot' && { plant: p.plant }) };
       const light = p.type === 'pot' && state.lightFor(p, placed);
       if (!light) return { ...base, ...snap(plan, p.type, p.x, p.z, p.rot) };
@@ -144,18 +179,22 @@ export function pack(data) {
 export function sanitize(raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (raw.version === 1) return migrateV1(raw);
-  if (raw.version !== 2 && raw.version !== 3) return null;
+  if (![2, 3, 4].includes(raw.version)) return null;
+  if (raw.version < 4) raw = relabel(raw);
   const d = newData();
   common(raw, d);
   for (const k of ['money', 'baggies']) d[k] = count(raw[k]);
   for (const s of STRAIN_IDS) {
     d.seeds[s] = count(raw.seeds?.[s]);
     d.buds[s] = count(raw.buds?.[s]);
-    for (const g of ['crisp', 'plain']) d.bags[s][g] = count(raw.bags?.[s]?.[g]);
+    d.bags[s] = count(raw.bags?.[s]);
     d.tried[s] = !!raw.tried?.[s] || d.seeds[s] > 0;
   }
   for (const s of Object.keys(d.stats)) d.stats[s] = count(raw.stats?.[s]);
   d.steps = count(raw.steps) & 255;
+  d.xp = count(raw.xp);
+  for (const k of Object.keys(d.shift)) d.shift[k] = count(raw.shift?.[k]);
+  d.pin = typeof raw.pin === 'string' ? raw.pin : null;
   readOrders(raw, d);
   d.can.level = Math.min(count(raw.can?.level), CANS.length - 1);
   d.can.charges = Math.min(count(raw.can?.charges), CANS[d.can.level].charges);
@@ -164,13 +203,14 @@ export function sanitize(raw) {
   const room = { light: LIGHT.max, pot: POT.max };
   d.stored = Object.fromEntries(FURNITURE.map((t) => [t, count(raw.stored?.[t])]));
   d.pots = 0; d.lights = 0; d.nextId = 1;
-  const homes = raw.version === 3 && raw.properties && typeof raw.properties === 'object' ? raw.properties : { apartment: { placed: raw.placed } };
+  const homes = raw.version >= 3 && raw.properties && typeof raw.properties === 'object' ? raw.properties : { apartment: { placed: raw.placed } };
   d.properties = {};
-  for (const id of Object.keys(homes)) if (planOf(id)?.def.built) d.properties[id] = { placed: layOut(id, homes[id]?.placed, raw.version, room, d) };
-  if (!d.properties.apartment) d.properties.apartment = { placed: layOut('apartment', null, 3, room, d) };
+  for (const id of Object.keys(homes)) if (planOf(id)?.def.built) d.properties[id] = { placed: layOut(id, homes[id]?.placed, raw.version, room, d), storage: readStorage(homes[id]?.storage, d) };
+  if (!d.properties.apartment) d.properties.apartment = { placed: layOut('apartment', null, 3, room, d), storage: readStorage(null, d) };
   // Never more of anything than you could own
-  for (const t of FURNITURE) d.stored[t] = Math.min(d.stored[t], Math.max(0, (GEAR[t]?.max ?? 1) - Object.values(d.properties).reduce((n, p) => n + p.placed.filter((i) => i.type === t).length, 0)));
+  for (const t of FURNITURE) d.stored[t] = Math.min(d.stored[t], Math.max(0, (GEAR[t]?.max ?? 1) - Object.values(d.properties).reduce((n, p) => n + p.placed.filter((i) => i.type === t).length, stashed(d, t))));
   d.home = Object.hasOwn(d.properties, raw.home ?? '') ? raw.home : 'apartment';
+  for (const [key, type] of [['pots', 'pot'], ['lights', 'light']]) room[type] -= stashed(d, type);
   for (const [key, type] of [['pots', 'pot'], ['lights', 'light']]) d[key] = Math.min(d[key] + count(raw[key]), room[type] + d[key]);
   // Never hand back a game with nothing to grow in.
   if (room.light === LIGHT.max && !d.lights) d.lights = 1;

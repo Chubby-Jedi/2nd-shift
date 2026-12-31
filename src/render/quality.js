@@ -4,7 +4,7 @@
 export const PRESETS = {
   basic: { shadows: 0, reflections: 0, particles: 0, resolution: 0.5, motionBlur: 0, post: false, samples: 0, ao: 0, bloom: false, volumetrics: false, cap: 1, lamps: 2, far: 62, look: 'simple', detail: 0 },
   low: { shadows: 0, reflections: 0, particles: 0.3, resolution: 0.75, motionBlur: 0, post: false, samples: 0, ao: 0, bloom: false, volumetrics: false, cap: 1, lamps: 4, far: 130, look: 'normal', detail: 10 },
-  medium: { shadows: 1, reflections: 0, particles: 0.6, resolution: 1, motionBlur: 0, post: true, samples: 0, ao: 0, bloom: true, volumetrics: false, cap: 1.25, lamps: 6, far: 130, look: 'rich', detail: 35 },
+  medium: { shadows: 1, reflections: 0, particles: 0.6, resolution: 1, motionBlur: 0, post: true, samples: 2, ao: 0, bloom: true, volumetrics: false, cap: 1.25, lamps: 6, far: 130, look: 'rich', detail: 35 },
   high: { shadows: 2, reflections: 1, particles: 1, resolution: 1, motionBlur: 0.35, post: true, samples: 4, ao: 8, bloom: true, volumetrics: true, cap: 2, lamps: 6, far: 130, look: 'rich', detail: 70 },
   ultra: { shadows: 3, reflections: 2, particles: 1.6, resolution: 1.5, motionBlur: 0.35, post: true, samples: 4, ao: 14, bloom: true, volumetrics: true, cap: 2, lamps: 6, far: 130, look: 'rich', detail: 999 },
 };
@@ -63,26 +63,41 @@ export const rescue = (name, gpu) => (name === 'basic' ? null : noCard(gpu) ? 'b
 export const below = (name) => LADDER[LADDER.indexOf(name) - 1] ?? null;
 
 const WINDOW = 1500; // ms looked at in one go
-const SETTLE = 2500; // ms ignored after a change, while shaders compile
-const SLOW = 36; // average ms a frame, about 28 FPS
+const SETTLE = 2000; // ms ignored after a change, while shaders compile
+const SLOW = 36; // ms a frame, about 28 FPS
+const CRAWL = 60; // 17 FPS: a few less pixels won't save this
 const FAST = 19; // keeping up with a 60 Hz screen, near enough
 const DIRE = 125; // 8 FPS: not playable, whoever picked the preset
 
-/** Watches frame times and says when to drop a preset: 'slow' after four bad windows in a row, 'dire' after two that can't be played, 'fast' after ten with time to spare. */
+/**
+ * Watches frame times and says what to do about them: 'soft' (fewer pixels should do) or 'slow' (a lighter preset) after three bad windows
+ * in a row, 'dire' after two that can't be played, 'fast' after ten with time to spare.
+ * Goes by the middle frame of each window, so one hitch proves nothing, and a phone or a menu opened in between doesn't start it over.
+ */
 export class Governor {
   constructor() { this.reset(); }
-  reset() { this.wait = SETTLE; this.time = 0; this.count = 0; this.bad = 0; this.dire = 0; this.good = 0; }
+  /** Something about the picture changed: what was seen before no longer counts. */
+  reset() { this.wait = SETTLE; this.frames = []; this.time = 0; this.bad = 0; this.dire = 0; this.good = 0; }
+  /** Look away for a moment, without forgetting anything. */
+  hush(ms) { this.wait = Math.max(this.wait, ms); }
   feed(ms) {
     if (this.wait > 0) { this.wait -= ms; return null; }
-    if (ms > 2000) return null; // a stall or a sleeping laptop says nothing about the preset
-    this.time += ms; this.count++;
-    if (this.time < WINDOW || this.count < 3) return null;
-    const avg = this.time / this.count;
-    this.time = this.count = 0;
-    this.bad = avg > SLOW ? this.bad + 1 : 0;
-    this.dire = avg > DIRE ? this.dire + 1 : 0;
-    this.good = avg < FAST ? this.good + 1 : 0;
+    this.frames.push(ms); this.time += ms;
+    if (this.time < WINDOW || (this.frames.length < 3 && this.time < WINDOW * 2)) return null;
+    const mid = this.frames.sort((a, b) => a - b)[Math.floor(this.frames.length / 2)];
+    this.frames = []; this.time = 0;
+    this.bad = mid > SLOW ? this.bad + 1 : 0;
+    this.dire = mid > DIRE ? this.dire + 1 : 0;
+    this.good = mid < FAST ? this.good + 1 : 0;
     if (this.dire >= 2) return 'dire';
-    return this.bad >= 4 ? 'slow' : this.good >= 10 ? 'fast' : null;
+    return this.bad >= 3 ? (mid < CRAWL ? 'soft' : 'slow') : this.good >= 10 ? 'fast' : null;
   }
+}
+
+/** Which preset to start on, from how long one real picture took (ms) on the one the card's name suggests. Names lie, and some browsers hide them. */
+export function measured(name, ms) {
+  const cost = { ultra: 3, high: 2, medium: 1, low: 0.22, basic: 0.08 }; // against Medium
+  if (!(ms > SLOW)) return name;
+  const steps = LADDER.slice(0, LADDER.indexOf(name)).reverse();
+  return steps.find((n) => (ms * cost[n]) / cost[name] < SLOW * 0.8) ?? LADDER[0];
 }

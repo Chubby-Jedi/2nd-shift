@@ -1,0 +1,299 @@
+{
+ "version": 3,
+ "money": 333,
+ "seeds": {
+  "porch": 0,
+  "couch": 3,
+  "midnight": 0
+ },
+ "pots": 0,
+ "lights": 0,
+ "baggies": 15,
+ "buds": {
+  "porch": 1,
+  "couch": 5,
+  "midnight": 0
+ },
+ "bags": {
+  "porch": {
+   "crisp": 5,
+   "plain": 7
+  },
+  "couch": {
+   "crisp": 0,
+   "plain": 3
+  },
+  "midnight": {
+   "crisp": 2,
+   "plain": 0
+  }
+ },
+ "can": {
+  "level": 1,
+  "charges": 9
+ },
+ "packing": 1,
+ "home": "apartment",
+ "properties": {
+  "apartment": {
+   "placed": [
+    {
+     "type": "bench",
+     "rot": 0,
+     "col": 14,
+     "row": 3
+    },
+    {
+     "type": "bed",
+     "rot": 0,
+     "col": 0,
+     "row": 0
+    },
+    {
+     "type": "nightstand",
+     "rot": 0,
+     "col": 4,
+     "row": 0
+    },
+    {
+     "type": "rug",
+     "rot": 0,
+     "col": 2,
+     "row": 6
+    },
+    {
+     "type": "couch",
+     "rot": 0,
+     "col": 3,
+     "row": 10
+    },
+    {
+     "type": "table",
+     "rot": 0,
+     "col": 4,
+     "row": 7
+    },
+    {
+     "type": "boxes",
+     "rot": 0,
+     "col": 0,
+     "row": 6
+    },
+    {
+     "type": "lamp",
+     "rot": 0,
+     "col": 0,
+     "row": 10
+    },
+    {
+     "type": "light",
+     "rot": 1,
+     "col": 9,
+     "row": 4
+    },
+    {
+     "type": "pot",
+     "rot": 0,
+     "plant": {
+      "strain": "midnight",
+      "grown": 20,
+      "water": 0.6,
+      "watered": true,
+      "dried": false
+     },
+     "on": [
+      8,
+      0
+     ]
+    },
+    {
+     "type": "pot",
+     "rot": 0,
+     "plant": {
+      "strain": "porch",
+      "grown": 90,
+      "water": 0.39999999999999947,
+      "watered": true,
+      "dried": false
+     },
+     "on": [
+      8,
+      1
+     ]
+    }
+   ]
+  }
+ },
+ "stored": {
+  "bench": 0,
+  "bed": 0,
+  "nightstand": 0,
+  "couch": 0,
+  "table": 0,
+  "boxes": 0,
+  "lamp": 0,
+  "barrel": 1,
+  "fan": 1,
+  "shelf": 0,
+  "rug": 0
+ },
+ "tried": {
+  "porch": true,
+  "couch": true,
+  "midnight": true
+ },
+ "customers": {
+  "dez": {
+   "appetite": 12,
+   "regen": 4,
+   "craving": {
+    "strain": "porch",
+    "left": 3
+   }
+  },
+  "vern": {
+   "appetite": 12,
+   "regen": 0,
+   "craving": {
+    "strain": "couch",
+    "left": 3
+   }
+  }
+ },
+ "clock": {
+  "day": 6,
+  "minutes": 90
+ },
+ "player": {
+  "x": -22,
+  "z": -11,
+  "yaw": 1,
+  "pitch": 0
+ },
+ "rep": 60,
+ "orders": {
+  "list": [
+   {
+    "id": 1,
+    "who": "nadine",
+    "strain": "porch",
+    "qty": 2,
+    "crisp": false,
+    "unit": 14,
+    "taken": true,
+    "left": 274,
+    "time": 294,
+    "line": 0,
+    "more": false
+   },
+   {
+    "id": 2,
+    "who": "boyd",
+    "strain": "midnight",
+    "qty": 2,
+    "crisp": false,
+    "unit": 29,
+    "taken": false,
+    "left": 80,
+    "time": 438,
+    "line": 1,
+    "more": false
+   },
+   {
+    "id": 3,
+    "who": "odette",
+    "strain": "couch",
+    "qty": 3,
+    "crisp": true,
+    "unit": 26,
+    "taken": false,
+    "left": 100,
+    "time": 358,
+    "line": 0,
+    "more": true
+   }
+  ],
+  "next": 32,
+  "nextId": 4
+ },
+ "clients": {
+  "nadine": {
+   "hearts": 3,
+   "done": 4,
+   "missed": 0
+  },
+  "boyd": {
+   "hearts": 0,
+   "done": 0,
+   "missed": 0
+  },
+  "odette": {
+   "hearts": 0,
+   "done": 0,
+   "missed": 0
+  },
+  "twins": {
+   "hearts": 0,
+   "done": 0,
+   "missed": 0
+  },
+  "fivec": {
+   "hearts": 0,
+   "done": 0,
+   "missed": 0
+  }
+ },
+ "stats": {
+  "sold": 1,
+  "earned": 16,
+  "harvested": 4,
+  "packed": 3,
+  "delivered": 4
+ },
+ "steps": 255,
+ "bar": {
+  "slots": [
+   {
+    "id": "can",
+    "n": 1
+   },
+   {
+    "id": "scissors",
+    "n": 1
+   },
+   {
+    "id": "bud:porch",
+    "n": 1
+   },
+   {
+    "id": "bag:porch:crisp",
+    "n": 5
+   },
+   {
+    "id": "bag:porch:plain",
+    "n": 7
+   },
+   {
+    "id": "baggies",
+    "n": 15
+   },
+   {
+    "id": "fan",
+    "n": 1
+   },
+   {
+    "id": "barrel",
+    "n": 1
+   },
+   {
+    "id": "seed:couch",
+    "n": 3
+   },
+   {
+    "id": "bud:couch",
+    "n": 5
+   }
+  ],
+  "pick": 4
+ }
+}

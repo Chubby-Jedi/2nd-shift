@@ -1,5 +1,6 @@
 // Phone orders: who texts, what they want, and what happens when you turn up or don't. Pure rules, no rendering.
-import { CLIENTS, ORDERS, RANKS, STRAINS, STRAIN_IDS, CRISP_BONUS } from '../config.js';
+import { deliveryXp } from './levels.js';
+import { CLIENTS, ORDERS, RANKS, STRAINS, STRAIN_IDS } from '../config.js';
 
 const no = (reason) => ({ ok: false, reason });
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -61,13 +62,12 @@ export class OrderBook {
     const def = CLIENTS[who];
     const grown = STRAIN_IDS.filter((s) => data.tried[s]);
     const liked = def.likes.filter((s) => grown.includes(s));
-    const strain = pick(liked.length ? liked : grown.length ? grown : ['porch']);
+    const strain = pick(liked.length ? liked : grown.length ? grown : ['kush']);
     const [lo, hi] = def.bags;
     const first = data.stats.delivered === 0;
-    const qty = first ? 2 : lo + Math.floor(rng() * (hi - lo + 1)) + Math.floor(data.clients[who].hearts / 2);
-    const crisp = !!def.crisp;
+    const qty = first ? ORDERS.first : lo + Math.floor(rng() * (hi - lo + 1)) + data.clients[who].hearts;
     const o = {
-      id: this.book.nextId++, who, strain, qty, crisp, unit: this.unit(who, strain), taken: false, left: ORDERS.waits,
+      id: this.book.nextId++, who, strain, qty, unit: this.unit(who, strain), taken: false, left: ORDERS.waits,
       time: Math.round((ORDERS.base + STRAINS[strain].seconds * ORDERS.perGrowth) * (def.hurry ?? 1)),
       line: Math.min(def.asks.length - 1, Math.floor(rng() * def.asks.length)), more: !first && rng() < ORDERS.moreChance,
     };
@@ -75,7 +75,7 @@ export class OrderBook {
     return o;
   }
 
-  unit(who, strain) { const c = CLIENTS[who]; return Math.round(STRAINS[strain].price * (c.crisp ? CRISP_BONUS : 1) * c.pays); }
+  unit(who, strain) { const c = CLIENTS[who]; return priceFor(c, strain); }
 
   accept(id) {
     const o = this.find(id);
@@ -99,38 +99,28 @@ export class OrderBook {
   }
 
   /** How many bags you're carrying that would do for this order. */
-  carrying(o) { const b = this.state.data.bags[o.strain]; return o.crisp ? b.crisp : b.crisp + b.plain; }
+  carrying(o) { return this.state.data.bags[o.strain]; }
   ready(o) { return this.carrying(o) >= o.qty; }
   /** Orders you could hand over right now, most urgent first. */
   get deliverable() { return this.active.filter((o) => this.ready(o)).sort((a, b) => a.left - b.left); }
 
   /** Bags spoken for by orders you accepted, so nobody sells them to Dez by accident. */
   get promised() {
-    const out = Object.fromEntries(STRAIN_IDS.map((s) => [s, { crisp: 0, plain: 0 }]));
-    for (const o of [...this.active].sort((a, b) => b.crisp - a.crisp)) {
-      const have = this.state.data.bags[o.strain];
-      const p = out[o.strain];
-      const plain = o.crisp ? 0 : clamp(o.qty, 0, have.plain - p.plain);
-      p.plain += plain;
-      p.crisp += clamp(o.qty - plain, 0, have.crisp - p.crisp);
-    }
+    const out = Object.fromEntries(STRAIN_IDS.map((s) => [s, 0]));
+    for (const o of this.active) out[o.strain] = Math.min(out[o.strain] + o.qty, this.state.data.bags[o.strain]);
     return out;
   }
 
   /** What they'd pay if you handed it over now. more: they asked for an extra bag and you have one. */
   bill(o, more = false) {
     const n = o.qty + (more ? 1 : 0);
-    const have = this.state.data.bags[o.strain];
-    const plain = o.crisp ? 0 : Math.min(n, have.plain); // the plain ones go first, they're worth less elsewhere
-    const crisp = n - plain;
-    if (crisp > have.crisp) return no(`You need ${n} ${o.crisp ? 'Crisp ' : ''}${STRAINS[o.strain].name}.`);
-    const line = (grade, qty) => ({ strain: o.strain, grade, craved: false, qty, unit: o.unit, total: qty * o.unit });
-    const lines = [line('crisp', crisp), line('plain', plain)].filter((l) => l.qty);
-    const goods = n * o.unit;
+    if (n > this.carrying(o)) return no(`You need ${n} ${STRAINS[o.strain].name}.`);
+    const goods = Math.round(n * o.unit);
+    const lines = [{ strain: o.strain, craved: false, qty: n, unit: o.unit, total: goods }];
     const quick = o.left >= o.time * ORDERS.quick ? Math.round(goods * ORDERS.quickTip) : 0;
     const { hearts } = this.state.data.clients[o.who];
     const regular = Math.round(goods * ORDERS.heartTip * hearts);
-    return { ok: true, lines, count: n, quick, regular, total: goods + quick + regular, rep: n * ORDERS.repBag + ORDERS.repTrip };
+    return { ok: true, lines, count: n, quick, regular, total: goods + quick + regular, rep: Math.round(n * ORDERS.repBag) + ORDERS.repTrip, xp: deliveryXp(n, this.state.isNight) };
   }
 
   /** Hand it over. The order is gone the moment this succeeds, so it can only ever pay once. */
@@ -142,11 +132,15 @@ export class OrderBook {
     if (!b.ok) return b;
     if (agreed?.ok && agreed.count === b.count) b = { ...agreed, lines: b.lines };
     const d = this.state.data;
-    for (const l of b.lines) d.bags[l.strain][l.grade] -= l.qty;
+    for (const l of b.lines) d.bags[l.strain] -= l.qty;
     d.money += b.total;
     d.stats.sold += b.count;
     d.stats.earned += b.total;
     d.stats.delivered++;
+    d.shift.delivered++;
+    d.shift.bags += b.count;
+    d.shift.earned += b.total;
+    d.shift.xp += b.xp; // yours once you've slept on it
     const c = d.clients[o.who];
     c.done++;
     c.hearts = Math.min(ORDERS.hearts, c.hearts + 1);
@@ -163,6 +157,9 @@ export class OrderBook {
   }
 }
 
+/** What a client pays for one, to the nearest quarter. */
+function priceFor(client, strain) { return Math.round(STRAINS[strain].price * client.pays * 4) / 4; }
+
 /** Orders from a save, with anything that makes no sense left out. */
 export function readOrders(raw, d) {
   const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
@@ -178,7 +175,7 @@ export function readOrders(raw, d) {
     if (!def || seen.has(o.who) || !Object.hasOwn(STRAINS, o.strain ?? '') || !int(o.qty, 1, def.bags[1] + ORDERS.hearts) || !(o.left > 0) || !(o.time > 0)) continue;
     seen.add(o.who);
     const time = Math.min(o.time, 3600);
-    d.orders.list.push({ id: d.orders.nextId++, who: o.who, strain: o.strain, qty: o.qty, crisp: !!def.crisp, unit: Math.round(STRAINS[o.strain].price * (def.crisp ? CRISP_BONUS : 1) * def.pays),
+    d.orders.list.push({ id: d.orders.nextId++, who: o.who, strain: o.strain, qty: o.qty, unit: priceFor(def, o.strain),
       taken: !!o.taken, left: Math.min(o.left, o.taken ? time : ORDERS.waits), time, line: int(o.line, 0, def.asks.length - 1) ?? 0, more: !!o.more });
   }
   d.orders.next = clamp(Number.isFinite(raw.orders?.next) ? raw.orders.next : 15, 0, RANKS[0].every);

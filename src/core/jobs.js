@@ -37,27 +37,16 @@ export class WaterJob {
 
 /** Snip every bud once. */
 export class HarvestJob {
-  constructor(count) { this.left = new Set(Array.from({ length: count }, (_, i) => i)); this.count = count; this.streak = 0; this.last = -9; }
+  /** taken: bits for the ones already cut on an earlier visit. */
+  constructor(count, taken = 0) { this.left = new Set(Array.from({ length: count }, (_, i) => i).filter((i) => !((taken >> i) & 1))); this.cut = []; this.count = count; this.streak = 0; this.last = -9; }
   get done() { return this.left.size === 0; }
   get progress() { return 1 - this.left.size / this.count; }
   /** Returns how many quick ones in a row this makes, or 0 if that one was already cut. */
   snip(i, t) {
     if (!this.left.delete(i)) return 0;
+    this.cut.push(i);
     this.streak = t - this.last < 0.8 ? this.streak + 1 : 1;
     this.last = t;
     return this.streak;
   }
-}
-
-// ---- Packing ----
-/** Middle of the open end of the bag. The bag reaches from -1 to 1 across; down is positive. */
-export const MOUTH = -0.78;
-/** How far from there still counts as dropped in neatly. zone: from the packing station in config. */
-export const mouthSize = (zone) => 0.62 * (zone / 0.07);
-
-/** Where something let go of at x, y ends up: 'crisp' in the open end, 'plain' anywhere else on the bag, or null for back on the tray. */
-export function landing(x, y, zone, steady = false) {
-  if (Math.hypot(x, y - MOUTH) <= mouthSize(zone)) return 'crisp';
-  if (Math.abs(x) > 1.2 || y < -1.3 || y > 1.45) return null;
-  return steady ? 'crisp' : 'plain';
 }

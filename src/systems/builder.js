@@ -43,7 +43,7 @@ function stripes(on, off) {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -172,6 +172,7 @@ export class Builder {
     if (!this.on) return;
     const { game } = this;
     this.on = false;
+    this.canvas.style.cursor = '';
     this.group.visible = false;
     game.greenhouse.openTop = false;
     game.effects.group.visible = true;
@@ -359,5 +360,5 @@ export class Builder {
     this.slots();
   }
 
-  dispose() { this.exit(); this.canvas.style.cursor = ''; }
+  dispose() { this.exit(); }
 }

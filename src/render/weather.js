@@ -5,10 +5,10 @@ export const MODES = ['auto', 'clear', 'overcast', 'rain'];
 const LOOKS = { clear: [0.22, 0], overcast: [0.95, 0], rain: [1, 1] };
 const roll = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
-/** The forecast is fixed per day, so reloading doesn't change the sky. */
+/** The forecast is fixed per day, so reloading doesn't change the sky. The small hours belong to the evening before. */
 export function forecast(day, hour) {
   if (day === 1) return hour > 21 && hour < 23.5 ? 'rain' : 'clear'; // a dry first evening, then show off
-  const block = day * 4 + Math.floor(hour / 6);
+  const block = day * 4 + (hour < 6 ? 4 : Math.floor(hour / 6));
   const r = roll(block);
   return r > 0.76 ? 'rain' : r > 0.56 ? 'overcast' : 'clear';
 }

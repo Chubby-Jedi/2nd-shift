@@ -1,7 +1,7 @@
 // Shows what barrels and fans reach: shapes on the floor while arranging, and drifting air in normal play.
 import * as THREE from 'three';
 import { GEAR } from '../config.js';
-import { ITEMS } from '../core/grid.js';
+import { ITEMS, CELL, OUTSIDE } from '../core/grid.js';
 import { boosts, breeze, plantSpots, toWorld } from '../core/layout.js';
 
 const PUFFS = 7; // streaks of air per fan
@@ -14,6 +14,9 @@ export class Zones {
     this.floor = new THREE.Group();
     this.floor.name = 'effects';
     this.mats = { barrel: flat('#2f9dff', 0.22), barrelEdge: flat('#8fd2ff', 0.85), fan: flat('#5ff0d0', 0.2), fanEdge: flat('#a4ffe9', 0.85), wet: over('#5cc4ff', 1), dry: over('#ffffff', 0.5), rim: over('#8fd2ff', 1) };
+    // One dot per square of the floor plan: nothing is painted where there is no floor
+    this.mask = { map: { value: null }, at: { value: new THREE.Vector4() } };
+    for (const m of Object.values(this.mats)) this.trim(m);
     this.disc = new THREE.CircleGeometry(GEAR.barrel.reach, 48).rotateX(-Math.PI / 2);
     this.mark = new THREE.RingGeometry(0.25, 0.32, 32).rotateX(-Math.PI / 2);
     this.dot = new THREE.CircleGeometry(0.25, 32).rotateX(-Math.PI / 2);
@@ -28,6 +31,26 @@ export class Zones {
     scene.add(this.floor, this.air);
     this.time = 0;
     this.key = '';
+  }
+
+  trim(mat) {
+    mat.onBeforeCompile = (s) => {
+      s.uniforms.planMap = this.mask.map; s.uniforms.planAt = this.mask.at;
+      s.vertexShader = `varying vec2 onPlan; uniform vec4 planAt;\n${s.vertexShader}`.replace('#include <project_vertex>', '#include <project_vertex>\nonPlan = ((modelMatrix * vec4(transformed, 1.0)).xz - planAt.xy) / planAt.zw;');
+      s.fragmentShader = `varying vec2 onPlan; uniform sampler2D planMap;\n${s.fragmentShader}`.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (any(lessThan(onPlan, vec2(0.0))) || any(greaterThan(onPlan, vec2(1.0))) || texture2D(planMap, onPlan).r < 0.5) discard;');
+    };
+  }
+
+  /** Learn the shape of a floor. */
+  fit(plan) {
+    if (this.fitted === plan) return;
+    this.fitted = plan;
+    const dots = new Uint8Array(plan.cols * plan.rows * 4);
+    for (let r = 0; r < plan.rows; r++) for (let c = 0; c < plan.cols; c++) dots.fill(plan.at(c, r) === OUTSIDE ? 0 : 255, (r * plan.cols + c) * 4, (r * plan.cols + c + 1) * 4);
+    this.mask.map.value?.dispose();
+    this.mask.map.value = new THREE.DataTexture(dots, plan.cols, plan.rows);
+    this.mask.map.value.needsUpdate = true;
+    this.mask.at.value.set(plan.x, plan.z, plan.cols * CELL, plan.rows * CELL);
   }
 
   mesh(geo, mat, order) { const m = new THREE.Mesh(geo, mat); m.renderOrder = order; return m; }
@@ -46,6 +69,7 @@ export class Zones {
   /** holding: a barrel is in your hands, so its circle is the thing to look at. */
   rebuild(placed, show, holding) {
     const { plan } = this.state;
+    this.fit(plan);
     this.floor.clear();
     this.fans = placed.filter((p) => p.type === 'fan').map((fan) => ({ fan, far: breeze(plan, placed, fan) }));
     this.air.count = this.fans.length * PUFFS;

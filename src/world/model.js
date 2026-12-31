@@ -11,6 +11,7 @@ import seamsUrl from '../assets/city-seams.glb?url'; // lines between paving sla
 import dezUrl from '../assets/dez.glb?url';
 import pilarUrl from '../assets/pilar.glb?url';
 import vernUrl from '../assets/vern.glb?url';
+import officerUrl from '../assets/officer.glb?url';
 import { materials } from './kit.js';
 import surfaces from './surfaces.json';
 import { FURNITURE } from '../core/grid.js';
@@ -113,7 +114,7 @@ function lighter(geo, keep = 0.25, slip = 0.02) {
 }
 
 export async function loadCity(onProgress) {
-  const [gltf, small, rooms, seams, dez, pilar, vern] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(liteUrl), read(roomsUrl), read(seamsUrl), read(dezUrl), read(pilarUrl), read(vernUrl)]);
+  const [gltf, small, rooms, seams, dez, pilar, vern, officer] = await Promise.all([read(cityUrl, (e) => e.total && onProgress?.(e.loaded / e.total)), read(liteUrl), read(roomsUrl), read(seamsUrl), read(dezUrl), read(pilarUrl), read(vernUrl), read(officerUrl)]);
   const city = new THREE.Group();
   city.userData.blocks = true;
   const parts = {};
@@ -139,6 +140,6 @@ export async function loadCity(onProgress) {
   }
   await MeshoptSimplifier.ready;
   for (const [name, list] of Object.entries(parts)) if (name !== 'pigeon') for (const m of list) if (m.geometry.index.count > 900) m.geometry.light = lighter(m.geometry, 0.4, 0.012);
-  for (const { scene } of [dez, pilar, vern]) scene.traverse((o) => { if (o.isMesh) { o.geometry.light = lighter(o.geometry); o.geometry.tiny = lighter(o.geometry, 0.08, 0.05); } });
-  return { city, parts, people: { dez, pilar, vern } };
+  for (const { scene } of [dez, pilar, vern, officer]) scene.traverse((o) => { if (o.isMesh) { o.geometry.light = lighter(o.geometry); o.geometry.tiny = lighter(o.geometry, 0.08, 0.05); } });
+  return { city, parts, people: { dez, pilar, vern, officer } };
 }

@@ -88,11 +88,11 @@ export class Hands {
   }
 
   build(id, state) {
-    const [kind, strain, grade] = id.split(':');
+    const [kind, strain] = id.split(':');
     if (kind === 'can') return this.can(state.data.can.level);
     if (kind === 'scissors') return this.scissors();
     if (kind === 'seed') return this.onPalm(model(seedParts, strain), 0.17, -0.25);
-    if (kind === 'bag') return this.onPalm(model(bagParts, strain, grade === 'crisp'), 0.17, -0.2);
+    if (kind === 'bag') return this.onPalm(model(bagParts, strain), 0.17, -0.2);
     if (kind === 'baggies') return this.onPalm(model(baggieParts), 0.16, -0.25);
     if (kind === 'bud') return this.onPalm(model((b) => { budCluster(b, -0.05, 0, 0, 0.07, strain); budCluster(b, 0.06, 0, 0.03, 0.06, strain); }), 0.17);
     if (kind === 'pot') return this.onPalm(model(potParts), 0.17);

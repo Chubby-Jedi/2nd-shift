@@ -103,7 +103,7 @@ export function makeSign(w, h, draw, { glow = 0, px = 128 } = {}) {
   draw(canvas.getContext('2d'), canvas.width, canvas.height);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
+  map.anisotropy = 8;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.7, map, transparent: true, alphaTest: 0.05 });
   if (glow) Object.assign(mat, { emissive: new THREE.Color('#ffffff'), emissiveMap: map, emissiveIntensity: glow });
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);

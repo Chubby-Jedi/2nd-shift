@@ -10,7 +10,7 @@ const shop = (money) => G((m) => { const g = window.__game; g.state.data.money =
 const ware = (name) => page.locator('.ware', { has: page.locator('h3', { hasText: name }) });
 const shelf = (name) => page.locator('.tab', { hasText: name }).click();
 const kind = () => G(() => window.__game.panels.kind);
-const giveBags = (n) => G((n) => { const g = window.__game, d = g.state.data; d.bags.porch.plain = n; d.customers.dez.appetite = 6; d.customers.dez.craving = { strain: 'porch', left: 2 }; g.openPanel(() => g.panels.customer('dez', 'Yo')); return d.money; }, n);
+const giveBags = (n) => G((n) => { const g = window.__game, d = g.state.data; d.bags.kush = n; d.customers.dez.appetite = 6; d.customers.dez.craving = { strain: 'kush', left: 2 }; g.openPanel(() => g.panels.customer('dez', 'Yo')); return d.money; }, n);
 const receipt = () => page.waitForFunction(() => window.__game.panels.kind === 'receipt', null, { timeout: 15000 });
 
 await page.click('button:has-text("New game")');
@@ -19,25 +19,25 @@ await page.click('button:has-text("New game")');
 await shop(100);
 let d0 = await data();
 const seed = await G(() => window.__game.state.catalog()[0].price);
-await ware('Porch').locator('.buy').first().click();
-await ware('Porch').locator('.buy').nth(1).click();
+await ware('Kush').locator('.buy').first().click();
+await ware('Kush').locator('.buy').nth(1).click();
 let d = await data();
-assert.deepEqual([d.seeds.porch - d0.seeds.porch, d0.money - d.money], [4, seed * 4]);
+assert.deepEqual([d.seeds.kush - d0.seeds.kush, d0.money - d.money], [4, seed * 4]);
 assert.equal(await page.locator('.cash').innerText().then((t) => /\$(\d+)/.exec(t)[1]), String(d.money));
 assert.match(await page.locator('.cash i').innerText(), new RegExp(`-\\$${seed * 3}`));
 
 // Thirty clicks in one instant are one click with a broken mouse button
 await shop(seed * 5);
 d0 = await data();
-await ware('Porch').locator('.buy').first().evaluate((b) => { for (let i = 0; i < 30; i++) document.querySelector('.ware .buy').click(); });
+await ware('Kush').locator('.buy').first().evaluate((b) => { for (let i = 0; i < 30; i++) document.querySelector('.ware .buy').click(); });
 d = await data();
-assert.deepEqual([d.seeds.porch - d0.seeds.porch, d.money], [1, seed * 4]);
+assert.deepEqual([d.seeds.kush - d0.seeds.kush, d.money], [1, seed * 4]);
 // Clicking quickly on purpose works, right down to the last dollar and no further
-for (let i = 0; i < 6; i++) { await page.waitForTimeout(180); await ware('Porch').locator('.buy').first().evaluate((b) => b.click()); }
+for (let i = 0; i < 6; i++) { await page.waitForTimeout(180); await ware('Kush').locator('.buy').first().evaluate((b) => b.click()); }
 d = await data();
-assert.deepEqual([d.seeds.porch - d0.seeds.porch, d.money], [5, 0]);
-assert.ok(await ware('Porch').locator('.buy').first().isDisabled());
-assert.match(await ware('Porch').innerText(), new RegExp(`\\$${seed} short`), 'it says how much is missing');
+assert.deepEqual([d.seeds.kush - d0.seeds.kush, d.money], [5, 0]);
+assert.ok(await ware('Kush').locator('.buy').first().isDisabled());
+assert.match(await ware('Kush').innerText(), new RegExp(`\\$${seed} short`), 'it says how much is missing');
 
 // A double-click on an upgrade buys one tier, not two
 for (const [name, field] of [['can', (x) => x.can.level], ['packing', (x) => x.packing]]) {
@@ -79,7 +79,7 @@ const price = await page.locator('.card.talk button.primary').innerText().then((
 await G(() => { const b = [...document.querySelectorAll('.card.talk button.primary')].at(-1); for (let i = 0; i < 10; i++) { b.click(); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyE' })); } });
 await receipt();
 d = await data();
-assert.deepEqual([d.money - money, d.bags.porch.plain, d.stats.sold], [price, 0, 3], 'sold once');
+assert.deepEqual([d.money - money, d.bags.kush, d.stats.sold], [price, 0, 3], 'sold once');
 assert.equal(await G(() => window.__game.scene.children.length), things, 'the bag and the cash are put away');
 await page.waitForTimeout(1500);
 assert.equal((await data()).money, d.money, 'and not again afterwards');
@@ -90,7 +90,7 @@ await page.keyboard.press('KeyE');
 money = await giveBags(2);
 await page.keyboard.press('Escape');
 d = await data();
-assert.deepEqual([d.money, d.bags.porch.plain], [money, 2]);
+assert.deepEqual([d.money, d.bags.kush], [money, 2]);
 
 // Pausing while the bag is in the air calls it off: no money, no lost bags, and it can be done again
 money = await giveBags(2);
@@ -101,11 +101,11 @@ await page.waitForTimeout(300);
 await page.click('button:has-text("Resume")');
 await page.waitForTimeout(1500);
 d = await data();
-assert.deepEqual([d.money, d.bags.porch.plain], [money, 2], 'an interrupted sale changes nothing');
+assert.deepEqual([d.money, d.bags.kush], [money, 2], 'an interrupted sale changes nothing');
 await giveBags(2);
 await page.keyboard.press('KeyE');
 await receipt();
-assert.equal((await data()).bags.porch.plain, 0);
+assert.equal((await data()).bags.kush, 0);
 await page.keyboard.press('KeyE');
 // Nothing to sell
 await giveBags(0);
