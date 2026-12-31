@@ -51,6 +51,8 @@ export class Sight {
     this.list.push({ object, where, box, lite, ground, fine, moves, off: false });
   }
 
+  drop(object) { this.list = this.list.filter((i) => i.object !== object); }
+
   restore(spares = true) { for (const i of this.list) if (i.off && (spares || !i.spare)) { i.object.visible = true; i.off = false; } }
 
   /** Which room a point is in, or 'out'. */

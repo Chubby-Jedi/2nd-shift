@@ -170,7 +170,8 @@ def ground():
             x, z = tx + rng.gauss(0, 1.1), tz + rng.gauss(0, 1.1)
             if -28 < x < -8.3 or 14.3 < x < 18.8: box(x, Y + .004, min(30.5, z), .09, .008, .06, mul(c, rng.uniform(.8, 1.15)), rot=(0, rng.uniform(0, 3), rng.uniform(-.2, .2)))
 
-    with obj('Court', 'ground', cast=False):
+    # The light version thins out the ground, and that turned the court's curves into dark splinters. So it goes out whole, with the paving lines.
+    with obj('Court', 'seams' if LITE else 'ground', cast=False):
         L = '#fff4e2'
         plane(-8, 14, 10, 28, Y + .012, '#bd5f49', .7, jit=.02); plane(-7, 13, 11, 27, Y + .02, '#3b79a7', .65, jit=.015)
         line = lambda x0, x1, z0, z1: span(x0, x1, Y, Y + .034, z0, z1, L, cut=2)

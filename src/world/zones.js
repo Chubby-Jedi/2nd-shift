@@ -2,19 +2,22 @@
 import * as THREE from 'three';
 import { GEAR } from '../config.js';
 import { ITEMS } from '../core/grid.js';
-import { breeze, toWorld } from '../core/layout.js';
+import { boosts, breeze, plantSpots, toWorld } from '../core/layout.js';
 
 const PUFFS = 7; // streaks of air per fan
 const flat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide });
+const over = (color, opacity) => { const m = flat(color, opacity); m.depthTest = false; return m; }; // seen through furniture
 
 export class Zones {
   constructor(scene, state) {
     this.state = state;
     this.floor = new THREE.Group();
     this.floor.name = 'effects';
-    this.mats = { barrel: flat('#4fb4ff', 0.2), barrelEdge: flat('#8fd2ff', 0.85), fan: flat('#5ff0d0', 0.2), fanEdge: flat('#a4ffe9', 0.85) };
+    this.mats = { barrel: flat('#2f9dff', 0.22), barrelEdge: flat('#8fd2ff', 0.85), fan: flat('#5ff0d0', 0.2), fanEdge: flat('#a4ffe9', 0.85), wet: over('#5cc4ff', 1), dry: over('#ffffff', 0.5), rim: over('#8fd2ff', 1) };
     this.disc = new THREE.CircleGeometry(GEAR.barrel.reach, 48).rotateX(-Math.PI / 2);
-    this.ring = new THREE.RingGeometry(GEAR.barrel.reach - 0.035, GEAR.barrel.reach, 48).rotateX(-Math.PI / 2);
+    this.mark = new THREE.RingGeometry(0.25, 0.32, 32).rotateX(-Math.PI / 2);
+    this.dot = new THREE.CircleGeometry(0.25, 32).rotateX(-Math.PI / 2);
+    this.ring = new THREE.RingGeometry(GEAR.barrel.reach - 0.05, GEAR.barrel.reach, 48).rotateX(-Math.PI / 2);
     this.square = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5); // grows along +z
     const arrow = new THREE.Shape([[-0.28, 0], [0, 0.22], [0.28, 0], [0.28, 0.09], [0, 0.31], [-0.28, 0.09]].map(([x, y]) => new THREE.Vector2(x, y)));
     this.arrow = new THREE.ShapeGeometry(arrow).rotateX(Math.PI / 2);
@@ -35,20 +38,36 @@ export class Zones {
     const { state } = this;
     const show = arranging || !!active;
     const placed = active ? [...state.placed.filter((p) => p.id !== active.id), { type: active.type, x: active.x, z: active.z, rot: active.rot }] : state.placed;
-    const key = JSON.stringify([show, state.data.home, placed.filter((p) => p.type !== 'pot').map((p) => [p.type, p.x, p.z, p.rot])]);
-    if (key !== this.key) { this.key = key; this.rebuild(placed, show); }
+    const key = JSON.stringify([show, state.data.home, active?.type, placed.map((p) => [p.type, p.x, p.z, p.rot])]);
+    if (key !== this.key) { this.key = key; this.rebuild(placed, show, active?.type === 'barrel'); }
     this.blow();
   }
 
-  rebuild(placed, show) {
+  /** holding: a barrel is in your hands, so its circle is the thing to look at. */
+  rebuild(placed, show, holding) {
     const { plan } = this.state;
     this.floor.clear();
     this.fans = placed.filter((p) => p.type === 'fan').map((fan) => ({ fan, far: breeze(plan, placed, fan) }));
     this.air.count = this.fans.length * PUFFS;
     if (!show) return;
     const y = plan.floor + 0.055;
-    for (const b of placed.filter((p) => p.type === 'barrel')) {
-      for (const m of [this.mesh(this.disc, this.mats.barrel, 5), this.mesh(this.ring, this.mats.barrelEdge, 6)]) { m.position.set(b.x, y, b.z); this.floor.add(m); }
+    const barrels = placed.filter((p) => p.type === 'barrel');
+    this.mats.barrel.opacity = holding ? 0.44 : 0.22;
+    for (const b of barrels) {
+      for (const m of [this.mesh(this.disc, this.mats.barrel, 5), this.mesh(this.ring, holding ? this.mats.rim : this.mats.barrelEdge, 6)]) { m.position.set(b.x, y, b.z); this.floor.add(m); }
+    }
+    // Every pot, and every place under a light where one could go: blue if a barrel reaches it, pale if not
+    if (barrels.length) {
+      const spots = [...placed.filter((p) => p.type === 'pot'), ...plantSpots(placed)];
+      spots.forEach((s, i) => {
+        if (spots.findIndex((o) => Math.hypot(o.x - s.x, o.z - s.z) < 0.1) !== i) return;
+        const wet = boosts(plan, barrels, s).barrel;
+        for (const geo of wet ? [this.mark, this.dot] : [this.mark]) {
+          const m = this.mesh(geo, geo === this.dot ? this.mats.barrel : wet ? this.mats.wet : this.mats.dry, 8);
+          m.position.set(s.x, y + 0.06, s.z);
+          this.floor.add(m);
+        }
+      });
     }
     const from = ITEMS.fan.size[1] / 2;
     for (const { fan, far } of this.fans) {

@@ -2,12 +2,25 @@
 
 ## Unreleased
 
+### Controls, packing and speed
+- Space jumps, once per landing. The mouse comes back by itself after panels, the building view and hands-on jobs. Keys still held when a panel closes keep working, and none stick.
+- Furniture and plants at home are no longer drawn through the wall while you're outside. With four lights and twelve plants that was up to 78 extra draws every time you turned away from Dez.
+- Moving furniture no longer leaks shapes: 20 moves used to leave 720 behind. The bag and cash you hand over are made once and reused.
+- On Medium and up, the lighting refresh every few seconds is spread over many frames instead of stopping one of them.
+- Watering: the ring travels round the pot again and you have to follow it. The old "no timing" switch for packing was also freezing it; easier aiming is its own setting now, off to start with.
+- Packing is drag and drop. The symbols and the clock are gone.
+- Harvesting: a click that starts and ends between two frames counts, and goes to the bud that was lit when you clicked. Hands, can and scissors no longer cut into the grow light.
+- Water barrels reach 2.2 m, up from 1.5, and show what they cover. FRONT arrows on furniture. The space meter's bar and words show the same number. Buttons in the building view no longer light up or pick what's behind them.
+- The first shift is tracked in one place, so the HUD and the Journal always name the same step whether you use your hands or the building view, and a finished step stays finished.
+- Outside, markers for things at home lead to your front door. Rearranging from the phone is switched off out there and says why.
+- The dark splinters on the basketball court on the two lightest presets are gone. Dez's hand meets the ball. Neighbours shift their weight, look down now and then, and nod when you walk up.
+
 ### Polish
 - Bare minimum draws 16 to 42% fewer triangles and works out light, colour and fog at corners instead of at every pixel. Measured without a graphics card, a frame takes 24 to 49% less time: 20 FPS outdoors became 30, 30 indoors became 60.
 - Changing graphics settings keeps the last picture up until the new one is ready, instead of going solid blue.
 - The preset that turned out to run well is remembered, so a reload doesn't start slow all over again. Graphics has a button to try the higher one again.
 - Walking, timers and hands-on jobs run at the same speed at 5 FPS as at 60.
-- New packing game: match the symbols on the ticket by its rule. Three labels a round, streaks, a results sheet, and a no-timing mode. The beat game is gone. Watering and harvesting are untouched.
+- The packing beat game is gone, with streaks and a results sheet in its place for a while. The drag and drop above has since replaced that too.
 - Hotbar labels can't go stale after a swap or a new game. Splitting with ten full slots says "Inventory full" and changes nothing.
 - Shop: tabs, bigger pictures, and rows that don't move when you buy. The balance is right the moment you pay, and a double click buys once.
 - The phone keeps its place, scroll and focus while it updates.

@@ -20,6 +20,7 @@
     "test:layout": "node tests/layout.mjs",
     "test:polish": "node tests/polish.mjs",
     "test:feel": "node tests/feel.mjs",
+    "test:moves": "node tests/moves.mjs",
     "test:upgrades": "node tests/upgrades.mjs",
     "build:city": "sh blender/build.sh",
     "build:people": "sh blender/people.sh"

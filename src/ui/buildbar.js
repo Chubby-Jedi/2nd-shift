@@ -32,7 +32,18 @@ export class BuildBar {
       round('+', 'Zoom in (wheel)', () => b().zoom(0.8)), round('−', 'Zoom out (wheel)', () => b().zoom(1.25)),
       round('↺', 'Turn left (Q)', () => b().swing(-1)), round('↻', 'Turn right (E)', () => b().swing(1)), round('⌂', 'Whole room (C)', () => b().recentre()));
     this.tag = el('div.build-tag');
+    // Clicking a button shouldn't leave it focused, or the next Space or Enter presses it again
+    for (const n of [this.node, this.view]) n.addEventListener('mousedown', (e) => e.preventDefault());
     root.append(this.node, this.view, this.tag);
+  }
+
+  /** The first two steps of the first shift can be done from up here, so say how. */
+  hint() {
+    const { state, placement: { active } } = this.game;
+    const step = state.step;
+    if (step === 0) return active?.type === 'light' ? 'Next: click a clear spot for it' : 'Next: click the grow light in storage below';
+    if (step === 1) return active?.type === 'pot' ? 'Next: click a ring under the light' : 'Next: put a pot under the light';
+    return '';
   }
 
   update() {
@@ -42,13 +53,13 @@ export class BuildBar {
     this.follow(a, over);
     const stock = ['light', 'pot', ...FURNITURE].filter((t) => state.stock(t) > 0).map((t) => [t, state.stock(t)]);
     const { history } = state;
-    const key = JSON.stringify([state.data.home, a && [a.type, a.id, a.rot, a.ok, a.why, a.tip, a.slot], over?.id, stock, history.past.length, history.future.length, state.placed.length]);
+    const key = JSON.stringify([state.data.home, a && [a.type, a.id, a.rot, a.ok, a.why, a.tip, a.slot], over?.id, stock, history.past.length, history.future.length, state.placed.length, this.hint()]);
     if (key === this.key) return;
     this.key = key;
     const { def } = state.plan;
     const [t, rot] = a ? [a.type, a.rot] : over ? [over.type, over.rot] : [];
     this.title.textContent = t ? ITEMS[t].name : def.name;
-    this.say.textContent = t ? sizeText(t, rot) : `${def.size[0] * 2} × ${def.size[1] * 2} squares, ${(def.size[0] * CELL * 2).toFixed(1)} × ${(def.size[1] * CELL * 2).toFixed(1)} m`;
+    this.say.textContent = this.hint() || (t ? sizeText(t, rot) : `${def.size[0] * 2} × ${def.size[1] * 2} squares, ${(def.size[0] * CELL * 2).toFixed(1)} × ${(def.size[1] * CELL * 2).toFixed(1)} m`);
     this.undo.disabled = !history.canUndo && !a;
     this.redo.disabled = !history.canRedo;
 
@@ -58,7 +69,7 @@ export class BuildBar {
     const pct = (n) => `${(100 * n) / now.total}%`;
     this.fill.style.width = pct(now.used);
     this.next.style.width = pct(then.used - now.used);
-    this.room.replaceChildren(el('b', {}, String(then.free)), ` of ${now.total} usable squares free`);
+    this.room.replaceChildren(el('b', {}, `${then.used}/${now.total}`), ` squares used, ${then.free} free`);
 
     this.stock.replaceChildren(...(stock.length ? stock.map(([s, n]) => el('button.stock-item', { onclick: () => this.game.startPlacing(s), ariaPressed: String(a?.type === s && !a.id), ariaLabel: `Place ${ITEMS[s].name}`, title: sizeText(s) },
       el('img.icon', { src: icons[s], alt: '' }), el('span', {}, el('b', {}, ITEMS[s].name), el('small', {}, footprintIcon(s), `${footprint(s).join(' × ')}`)), n > 1 && el('em', {}, `×${n}`))) : [el('p.sub', {}, 'Storage is empty. Put something away and it shows up here.')]));
@@ -70,12 +81,12 @@ export class BuildBar {
   follow(a, over) {
     const { mouse, on } = this.game.builder;
     const text = a ? a.why || (a.tip ? `Fits. ${a.tip}` : a.slot ? 'Drops into the light\'s tray' : 'Fits here') : over ? ITEMS[over.type].name : '';
-    this.tag.hidden = !on || !text || !this.game.placement.point;
+    this.tag.hidden = !on || !text || !this.game.placement.point || this.game.builder.away;
     if (this.tag.hidden) return;
-    if (this.tag.textContent !== text) this.tag.textContent = text;
     this.tag.className = `build-tag ${a ? (a.ok ? 'good' : 'bad') : ''}`;
+    if (this.tag.textContent !== text) { this.tag.textContent = text; this.tagWide = this.tag.offsetWidth + 40; }
     const x = ((mouse.x + 1) / 2) * innerWidth;
-    const left = x > innerWidth - 260;
+    const left = x > innerWidth - this.tagWide;
     this.tag.style.transform = `translate(${x + (left ? -22 : 22)}px, ${((1 - mouse.y) / 2) * innerHeight + 18}px)${left ? ' translateX(-100%)' : ''}`;
   }
 }

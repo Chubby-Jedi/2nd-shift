@@ -50,6 +50,41 @@ function rigged(gltf) {
 const HOME_RANGE = 10; // Dez only wanders while the player is further than this
 const STRIDE = 1.35; // metres a second the walk clip was made for
 
+const UP = new THREE.Vector3(0, 1, 0);
+const aim = new THREE.Vector3();
+const FLAT = new THREE.Quaternion();
+
+/** How long an arm is and how it hangs, read off the model before anything moves it. */
+function armOf({ root, bones }, k) {
+  const names = [`upperarm${k}`, `forearm${k}`, `hand${k}`];
+  root.updateMatrixWorld(true);
+  const body = root.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const at = names.map((n) => bones[n].getWorldPosition(new THREE.Vector3()));
+  const rest = Object.fromEntries([0, 1].map((i) => [names[i], {
+    way: at[i + 1].clone().sub(at[i]).applyQuaternion(body).normalize(), turn: body.clone().multiply(bones[names[i]].getWorldQuaternion(new THREE.Quaternion())),
+  }]));
+  const palm = body.clone().multiply(bones[names[2]].getWorldQuaternion(new THREE.Quaternion()));
+  // Hanging, the fingers point down and the palm faces the leg. Swing the fingers up to the front, then roll the palm under.
+  FLAT.setFromEuler(new THREE.Euler(-1.35, 0, 0)).multiply(new THREE.Quaternion().setFromAxisAngle(UP, k === 'L' ? -Math.PI / 2 : Math.PI / 2)).multiply(palm);
+  return { rest, up: at[0].distanceTo(at[1]), low: at[1].distanceTo(at[2]) };
+}
+
+const BALL = 0.13; // its radius
+const TOP = 0.78; // how high its middle is when the hand meets it
+const GIVE = 0.1; // how much further up it carries the hand
+const HELD = 0.34; // seconds in the hand, and it leaves as fast as it came
+const PUSH = (GIVE * Math.PI) / HELD;
+const FALL = (Math.sqrt(PUSH * PUSH + 2 * 9.8 * (TOP - BALL)) - PUSH) / 9.8;
+
+/** Height of the ball's middle and of the palm on top of it, at any moment. In the hand they move as one; out of it the ball falls and the hand waits. */
+export function dribble(time) {
+  const t = time % (HELD + FALL * 2);
+  if (t < HELD) { const y = TOP + GIVE * Math.sin((t / HELD) * Math.PI); return { ball: y, palm: y + BALL, held: true }; }
+  const s = t - HELD;
+  const f = s < FALL ? s : FALL * 2 - s; // up again is down played backwards
+  return { ball: TOP - PUSH * f - 4.9 * f * f, palm: TOP + BALL - PUSH * s * (1 - s / (FALL * 2)), held: false };
+}
+
 export class NPC {
   constructor(id, scene, cols, gltf) {
     const def = PEOPLE[id];
@@ -67,6 +102,7 @@ export class NPC {
       this.ball.castShadow = true;
       scene.add(this.ball);
       this.gait = 0;
+      this.arm = armOf(this.model, 'L');
       this.rest = 4;
       this.goal = { x: def.x, z: def.z };
     }
@@ -100,7 +136,7 @@ export class NPC {
     let rel = Math.atan2(dx, dz) - this.face;
     rel = Math.atan2(Math.sin(rel), Math.cos(rel));
     const near = Math.hypot(dx, dz) < 6 && Math.abs(rel) < 2;
-    if ((this.mood -= dt) < 0) { this.mood = 2.5 + Math.random() * 5; this.idly = (Math.random() - 0.5) * 1.3; } // something down the street, then something else
+    if ((this.mood -= dt) < 0) { this.mood = 2.5 + Math.random() * 5; this.idly = (Math.random() - 0.5) * 1.3; this.glance = Math.random() < 0.35 ? 0.2 + Math.random() * 0.12 : -0.03; } // something down the street, then something else
     const goal = near ? THREE.MathUtils.clamp(rel, -1.15, 1.15) : this.idly ?? 0;
     // Eases in as well as out, so a head never snaps round
     this.pace = (this.pace ?? 0) + ((goal - this.turn) * 26 - (this.pace ?? 0) * 9.5) * Math.min(dt, 0.05);
@@ -144,14 +180,44 @@ export class NPC {
     bones.chest.rotateY(this.turn * 0.15 * (1 - this.gait));
 
     // The ball and the hand that keeps it going. The other hand does the waving.
-    const bounce = Math.abs(Math.cos(this.time * 3.4));
+    const { ball, palm } = dribble(this.time);
     const s = Math.sin(this.face);
     const c = Math.cos(this.face);
-    this.ball.position.set(this.x + c * 0.40 + s * 0.30, def.y + 0.14 + bounce * 0.66, this.z - s * 0.40 + c * 0.30);
-    this.ball.rotation.x = this.time * 2;
-    bones.upperarmL.rotation.set(-0.35 + (1 - bounce) * 0.14, 0, 0.12);
-    bones.forearmL.rotation.set(-1.0 + (1 - bounce) * 0.42, 0, 0);
-    bones.handL.rotation.set(0.2 - bounce * 0.35, 0, 0);
+    const at = (x, y, z) => aim.set(this.x + c * x + s * z, def.y + y, this.z - s * x + c * z);
+    this.ball.position.copy(at(0.33, ball, 0.29));
+    this.ball.rotation.set(this.time * 2.2, this.face, 0);
+    root.updateMatrixWorld(true);
+    this.reach(at(0.315, palm + 0.055, 0.16), this.face);
+  }
+
+  /** Put the left wrist at `goal`, elbow out behind, palm flat and fingers forward. */
+  reach(goal, face) {
+    const { bones } = this.model;
+    const { up, low } = this.arm;
+    const from = bones.upperarmL.getWorldPosition(new THREE.Vector3());
+    const way = goal.clone().sub(from);
+    const far = Math.min(way.length(), (up + low) * 0.995);
+    way.normalize();
+    // The elbow sits off the line from shoulder to wrist, on the side away from where he's looking
+    const along = (up * up - low * low + far * far) / (2 * far);
+    const off = Math.sqrt(Math.max(0, up * up - along * along));
+    const out = new THREE.Vector3(Math.cos(face) * 0.45 - Math.sin(face), 0, -Math.sin(face) * 0.45 - Math.cos(face));
+    out.addScaledVector(way, -out.dot(way)).normalize();
+    const elbow = way.clone().multiplyScalar(along).addScaledVector(out, off);
+    const body = new THREE.Quaternion().setFromAxisAngle(UP, face);
+    this.point(bones.upperarmL, elbow, body);
+    this.point(bones.forearmL, way.multiplyScalar(far).sub(elbow), body);
+    // Fingers forward, a little down; turned so the palm faces the floor
+    const hand = body.clone().multiply(FLAT);
+    bones.handL.quaternion.copy(bones.forearmL.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(hand));
+  }
+
+  /** Turn a bone so it runs along `way`, keeping its natural twist. */
+  point(bone, way, body) {
+    const natural = this.arm.rest[bone.name];
+    const turn = new THREE.Quaternion().setFromUnitVectors(natural.way.clone().applyQuaternion(body), way.clone().normalize());
+    bone.quaternion.copy(bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(turn.multiply(body).multiply(natural.turn)));
+    bone.updateMatrixWorld(true);
   }
 
   /** Pilar at her counter, Vern on his bench. */
@@ -175,6 +241,16 @@ export class NPC {
     this.posed = aimed.map((b) => b.quaternion.clone());
     bones.neck.rotateY(this.turn * 0.3);
     bones.head.rotateY(this.turn * 0.45);
+    // Weight from one foot to the other, now and then a look down, and a nod when you walk up
+    const still = 1 - gait;
+    const lean = Math.sin(this.time * 0.43) * Math.sin(this.time * 0.19 + 1) * still;
+    bones.chest.rotateZ(lean * (this.def.sits ? 0.03 : 0.045));
+    bones.neck.rotateZ(-lean * 0.04);
+    this.nod = Math.max(0, (this.nod ?? 0) - dt * 1.7);
+    if (this.near && !this.met) this.nod = 1;
+    this.met = this.near;
+    this.down = (this.down ?? 0) + ((this.near || this.talk > 0.1 ? 0 : this.glance ?? 0) - (this.down ?? 0)) * Math.min(1, dt * 2.5);
+    bones.head.rotateX(this.down + Math.sin(this.nod * Math.PI) * 0.13 + Math.sin(this.time * 0.83) * 0.012);
     this.express(dt, gait);
   }
 

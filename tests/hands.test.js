@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameState, newData } from '../src/core/state.js';
-import { sanitize, pack } from '../src/core/save.js';
+import { sanitize, pack, loadSettings } from '../src/core/save.js';
 import { SLOTS, keyFor, settle, loose, selected, pick, scroll, reach, move, split, swapIn, countOf } from '../src/core/hotbar.js';
-import { WaterJob, HarvestJob, LabelJob, SYMBOLS, RULES } from '../src/core/jobs.js';
+import { WaterJob, HarvestJob, landing, mouthSize, MOUTH } from '../src/core/jobs.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const ids = (d) => d.bar.slots.map((s) => s && `${s.id}×${s.n}`);
@@ -115,7 +115,7 @@ const at = (fps, seconds, fn) => { for (let i = 0; i < Math.round(seconds * fps)
 
 test('watering fills at the same speed at any frame rate', () => {
   const times = [5, 24, 60, 144].map((fps) => {
-    const j = new WaterJob({ easy: true }); j.pouring = true;
+    const j = new WaterJob({ steady: true }); j.pouring = true;
     let t = 0; while (!j.done && t < 9) { j.update(1 / fps); t += 1 / fps; }
     return t;
   });
@@ -125,7 +125,7 @@ test('watering fills at the same speed at any frame rate', () => {
 });
 
 test('watering: off the ring is a mess, not progress, and letting go costs nothing', () => {
-  const j = new WaterJob({ easy: true });
+  const j = new WaterJob({ steady: true });
   j.update(2); assert.deepEqual([j.fill, j.spilled], [0, 0]);
   j.aim = { x: 1, y: 1 }; j.pouring = true; j.update(1);
   assert.equal(j.fill, 0); assert.ok(j.spilled > 0.9);
@@ -141,65 +141,68 @@ test('harvest: every bud counts once', () => {
   assert.ok(j.done); assert.equal(j.progress, 1);
 });
 
-const seeded = (seed) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-
-test('packing: every rule asks for the right symbols in the right order', () => {
-  const seen = new Set();
-  for (let n = 1; n < 400; n++) {
-    const j = new LabelJob({ rng: seeded(n) });
-    assert.deepEqual(j.labels.map((l) => l.symbols.length), [3, 4, 5]);
-    assert.equal(j.labels[0].rule, 'forward', 'starts simple');
-    assert.equal(new Set(j.rules).size, 3, 'three different rules');
-    for (const l of j.labels) {
-      seen.add(l.rule);
-      const row = l.symbols.map((_, i) => i);
-      const want = { forward: row, backward: [...row].reverse(), skip: row.filter((i) => i !== l.mark), twice: row.flatMap((i) => (i === l.mark ? [i, i] : [i])) }[l.rule];
-      assert.deepEqual(l.order, want, l.rule);
-      assert.ok(l.symbols.every((s, i) => s !== l.symbols[i + 1] && s >= 0 && s < SYMBOLS.length), 'neighbours differ');
+test('the ring goes all the way round the pot, and holding still never fills the plant', () => {
+  for (const wide of [false, true]) for (const phase of [0, 0.35, 0.8]) {
+    const angles = new Set();
+    for (const [x, y] of [[0, 0], [0.6, 0], [0, 0.6], [-0.45, 0.45]]) {
+      const j = new WaterJob({ wide, rng: () => phase });
+      Object.assign(j, { aim: { x, y }, pouring: true });
+      for (let t = 0; t < 6; t += 1 / 60) { j.update(1 / 60); const r = j.target; angles.add(Math.floor((Math.atan2(r.y, r.x) + Math.PI) / (Math.PI / 4))); assert.ok(Math.hypot(r.x, r.y) > 0.5 && Math.hypot(r.x, r.y) < 0.7); if (j.done) assert.fail(`filled from ${x},${y} by ${t.toFixed(1)}s without moving`); }
     }
+    assert.ok(angles.size >= 8, 'every side of the pot');
   }
-  assert.deepEqual([...seen].sort(), Object.keys(RULES).sort());
+  const j = new WaterJob({ rng: () => 0.2 }); j.pouring = true; let t = 0;
+  while (!j.done && t < 9) { const a = j.target; j.aim = { x: a.x, y: a.y }; j.update(1 / 60); t += 1 / 60; }
+  assert.ok(t < 1.5, `following it takes ${t}`);
 });
 
-test('packing: two rounds running never have the same rules', () => {
-  const rng = seeded(7);
-  let avoid = [];
-  for (let n = 0; n < 200; n++) { const j = new LabelJob({ rng, avoid }); assert.notDeepEqual(j.rules, avoid); avoid = j.rules; }
+test('packing: the open end makes Crisp, the rest of the bag Plain, and a miss goes back', () => {
+  assert.equal(landing(0, MOUTH, 0.07), 'crisp'); assert.equal(landing(0, 0.8, 0.07), 'plain');
+  for (const [x, y] of [[-3, 0], [0, 3], [2, 2], [0, -2.5]]) assert.equal(landing(x, y, 0.07), null);
+  assert.ok(mouthSize(0.105) > mouthSize(0.07), 'a better station opens wider');
+  assert.equal(landing(0, 0.8, 0.07, true), 'crisp', 'easier aiming: anywhere on the bag');
+  assert.equal(landing(-3, 0, 0.07, true), null);
 });
 
-test('packing: streaks, wrong stamps, running out of time', () => {
-  const j = new LabelJob({ rng: seeded(3) });
-  let t = 0.5, n = 0;
-  while (j.at === 0) { const r = j.press(j.want, t += 0.2); assert.equal(r.combo, ++n); }
-  assert.equal(j.labels[0].result, 'perfect');
-  assert.equal(j.press(9, t), null, 'not a stamp'); assert.equal(j.combo, 3);
-  const step = j.label.step;
-  assert.equal(j.press((j.want + 1) % 4, t).ok, false);
-  assert.deepEqual([j.combo, j.label.wrong, j.label.step, j.best], [0, 1, step, 3], 'a slip breaks the streak but takes nothing back');
-  while (j.at === 1) j.press(j.want, t += 0.1);
-  assert.equal(j.labels[1].result, 'good');
-  assert.equal(j.update(t + 1), null);
-  assert.equal(j.update(t + 60).result, 'late');
-  assert.ok(j.done); assert.equal(j.press(0, 99), null); assert.equal(j.update(999), null);
-  assert.ok(Math.abs(j.score - (1 + 0.8 + 0) / 3) < 1e-9); assert.equal(j.grade, 'plain');
+test('the old no-timing switch no longer stops the watering ring', () => {
+  const kept = new Map([['2nd-shift/settings', JSON.stringify({ easy: true, volume: 0.3 })]]);
+  const old = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  try { const s = loadSettings(); assert.deepEqual([s.steady, s.easy, s.volume], [false, undefined, 0.3]); } finally { globalThis.localStorage = old; }
 });
 
-test('packing: a round nobody plays ends by itself, and a better station gives more time', () => {
-  const idle = (zone) => { const j = new LabelJob({ zone, rng: seeded(5) }); let t = 0; while (!j.done) j.update(t += 0.05); assert.equal(j.score, 0); assert.equal(j.grade, 'plain'); return t; };
-  const [slow, quick] = [idle(0.07), idle(0.105)];
-  assert.ok(slow < 16 && quick > slow * 1.3, `${slow} ${quick}`);
-});
-
-test('packing without the clock: only the order matters', () => {
-  const j = new LabelJob({ easy: true });
-  assert.equal(j.update(500), null); assert.equal(j.left(500), 1);
-  while (!j.done) j.press(j.want, 1000);
-  assert.deepEqual([j.score, j.grade], [1, 'crisp']); assert.ok(j.labels.every((l) => l.result === 'perfect'));
-  const bad = new LabelJob({ easy: true });
-  for (let i = 0; i < 50; i++) bad.press((bad.want + 1) % 4, 0);
-  assert.equal(bad.at, 0); assert.equal(bad.done, false, 'mashing one wrong stamp never finishes it');
-  while (!bad.done) bad.press(bad.want, 0);
-  assert.ok(bad.score < 0.8 && bad.score > 0.7, 'three clean labels but for one mess');
+test('the HUD and the Journal always name the same next step, by hand or from above, and never go back', async () => {
+  const { journal } = await import('../src/core/journal.js');
+  const words = [/grow light/i, /pot/i, /plant a seed/i, /water|thirsty/i, /harvest/i, /pack|baggies/i, /sell|Dez/i];
+  const g = new GameState(newData(), () => 0.5);
+  let far = 0;
+  const same = (step) => {
+    const next = journal(g).findIndex((s) => !s.done);
+    assert.equal(next, step); assert.equal(g.step, step); assert.ok(next >= far, 'only ever forward'); far = next;
+    for (const away of [false, true]) { const o = g.objective(away); assert.match(o.text, words[step]); assert.equal(o.step, step); }
+  };
+  const heard = []; g.addEventListener('step', () => heard.push(g.step));
+  same(0);
+  const { item: light } = g.place('light', -22, -12, 0); same(1);
+  const s = g.freeSlots(light)[0]; const { item: pot } = g.place('pot', s.x, s.z); same(2);
+  // Change your mind: undo the pot, put the light away. The next step is still the next step, and says what it needs
+  assert.ok(g.undo().ok); same(2); assert.ok(g.redo().ok); same(2);
+  assert.ok(g.stow(pot.id).ok && g.stow(light.id).ok);
+  assert.deepEqual([journal(g).findIndex((x) => !x.done), g.step], [2, 2]); assert.match(g.objective().text, /grow light/);
+  const { item: lamp } = g.place('light', -22, -12, 0); const f = g.freeSlots(lamp)[0];
+  const { item: home } = g.place('pot', f.x, f.z); same(2);
+  g.plant(home.id, 'porch'); same(3);
+  g.data.can.charges = 0; assert.match(g.objective().text, /sink/); g.fillCan();
+  g.water(home.id); same(4);
+  home.plant.grown = 90; g.harvest(home.id); same(5);
+  g.pack('porch', 'crisp'); same(6);
+  g.sell('dez', g.bestCart('dez')); assert.equal(g.step, 7);
+  assert.deepEqual(heard, [1, 2, 3, 4, 5, 6, 7]);
+  // It is in the save, and an old save works it out
+  const { sanitize: read, pack: write } = await import('../src/core/save.js');
+  const raw = JSON.parse(JSON.stringify(write(g.data)));
+  assert.equal(new GameState(read(raw)).step, 7); delete raw.steps; assert.equal(new GameState(read(raw)).step, 7);
+  assert.equal(read({ ...raw, steps: 'x' }).steps, 0);
 });
 
 test('the journal ticks things off as they are true, in any order', async () => {
@@ -220,6 +223,7 @@ test('the journal ticks things off as they are true, in any order', async () => 
   g.data.stats.sold = 4;
   assert.equal(done(), '11111110');
   g.data.stats.sold = 0; g.data.stats.delivered = 1;
+  g.data.steps = 0;
   assert.equal(done(), '11111101', 'a delivery proves packing, not selling on the street');
   assert.ok(ledger(g).every(([k, v]) => k && v !== undefined));
 });

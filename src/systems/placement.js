@@ -7,6 +7,35 @@ export const GOOD = new THREE.Color('#6fe39a');
 export const BAD = new THREE.Color('#ff6b57');
 const SPOTS = 40;
 
+/** An arrow on the floor in front of whatever you carry, with FRONT over it. The word always faces you; the arrow turns with the furniture. */
+function frontArrow() {
+  const g = new THREE.Group();
+  const shape = (grow) => new THREE.ShapeGeometry(new THREE.Shape([[-0.09, 0], [0.09, 0], [0.09, 0.2], [0.23, 0.2], [0, 0.46], [-0.23, 0.2], [-0.09, 0.2]].map(([x, y]) => new THREE.Vector2(x * grow, (y - 0.2) * grow + 0.2)))).rotateX(Math.PI / 2);
+  const paint = (color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 80;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const write = () => {
+    const p = c.getContext('2d');
+    p.clearRect(0, 0, 256, 80);
+    p.font = '56px Bungee, sans-serif'; p.textAlign = 'center'; p.textBaseline = 'middle'; p.lineJoin = 'round';
+    p.lineWidth = 14; p.strokeStyle = '#1f2a40'; p.strokeText('FRONT', 128, 42);
+    p.fillStyle = '#ffc145'; p.fillText('FRONT', 128, 42);
+    t.needsUpdate = true;
+  };
+  write();
+  document.fonts?.load('56px Bungee').then(write, () => {});
+  const word = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, toneMapped: false, fog: false, transparent: true }));
+  word.scale.set(0.64, 0.2, 1);
+  word.position.y = 0.2;
+  for (const [o, gap, order] of [[new THREE.Mesh(shape(1.28), paint('#1f2a40')), 0.09, 10], [new THREE.Mesh(shape(1), paint('#ffc145')), 0.09, 11], [word, 0.72, 12]]) { o.renderOrder = order; o.userData.gap = gap; o.userData.size = o.scale.clone(); g.add(o); }
+  g.traverse((o) => { o.userData.unseen = true; });
+  g.name = 'effects';
+  g.visible = false;
+  return g;
+}
+
 export class Placement {
   /** shapes: { type: () => Object3D } */
   constructor(scene, camera, state, player, shapes) {
@@ -37,6 +66,8 @@ export class Placement {
     Object.assign(this.edge, { frustumCulled: false, renderOrder: 8, count: 0 });
     this.edge.userData.unseen = true;
     scene.add(this.edge);
+    this.front = frontArrow();
+    scene.add(this.front);
   }
 
   /** Four thin strips round a block of squares. */
@@ -73,6 +104,7 @@ export class Placement {
     if (this.active) this.ghost(this.active.type).visible = false;
     this.active = null;
     this.spots.count = this.edge.count = this.crosses.count = 0;
+    this.front.visible = false;
   }
 
   turn(by = 1) { if (this.active) { this.active.rot = (this.active.rot + by + 4) % 4; this.update(); } }
@@ -115,6 +147,17 @@ export class Placement {
     g.rotation.y = (a.rot * Math.PI) / 2;
     const colour = a.ok ? GOOD : BAD;
     this.mat.uniforms.color.value.copy(colour);
+    const { front } = ITEMS[a.type];
+    this.front.visible = front !== undefined;
+    if (this.front.visible) {
+      const way = (a.rot + front) % 4;
+      const out = footprint(a.type, a.rot)[way % 2 ? 0 : 1] * CELL / 2;
+      this.front.position.set(a.x, plan.floor + 0.075, a.z);
+      this.front.rotation.y = (way * Math.PI) / 2;
+      // From high up it would shrink to a speck
+      const k = Math.max(1, this.camera.position.distanceTo(this.front.position) * 0.13);
+      for (const part of this.front.children) { part.scale.copy(part.userData.size).multiplyScalar(k); part.position.z = out + part.userData.gap * k; }
+    }
     this.edge.material.color.copy(colour);
     this.spots.count = this.edge.count = this.crosses.count = 0;
     if (!a.slot) {

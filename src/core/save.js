@@ -6,7 +6,7 @@ import { STRAINS, STRAIN_IDS, CANS, PACKING, LIGHT, POT, DEMAND, GEAR } from '..
 
 const KEY = '2nd-shift/save';
 const SETTINGS_KEY = '2nd-shift/settings';
-const SETTINGS = { sensitivity: 1, volume: 0.6, quality: 'auto', auto: null, autoFor: null, gfx: {}, stable: null, weather: 'auto', scenery: false, fps: false, limit: 0, easy: false, compass: true };
+const SETTINGS = { sensitivity: 1, volume: 0.6, quality: 'auto', auto: null, autoFor: null, gfx: {}, stable: null, weather: 'auto', scenery: false, fps: false, limit: 0, steady: false, compass: true };
 
 const count = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : fallback);
 const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
@@ -155,6 +155,7 @@ export function sanitize(raw) {
     d.tried[s] = !!raw.tried?.[s] || d.seeds[s] > 0;
   }
   for (const s of Object.keys(d.stats)) d.stats[s] = count(raw.stats?.[s]);
+  d.steps = count(raw.steps) & 255;
   readOrders(raw, d);
   d.can.level = Math.min(count(raw.can?.level), CANS.length - 1);
   d.can.charges = Math.min(count(raw.can?.charges), CANS[d.can.level].charges);
@@ -198,6 +199,8 @@ export function loadSettings() {
   const stored = read(SETTINGS_KEY);
   // Someone with a save but no settings has been playing on High, the old default. Leave them there; the game can still step down.
   if (!stored && read(KEY)) return { ...SETTINGS, auto: 'high' };
-  return { ...SETTINGS, ...stored };
+  // `easy` was one switch shared with the old packing game, so turning off its clock also stopped the watering ring. Start afresh.
+  const { easy, ...rest } = stored ?? {};
+  return { ...SETTINGS, ...rest };
 }
 export const saveSettings = (s) => write(SETTINGS_KEY, s);

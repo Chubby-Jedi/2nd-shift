@@ -69,6 +69,8 @@ export class Builder {
     this.slotRings = new THREE.InstancedMesh(new THREE.RingGeometry(0.19, 0.235, 28).rotateX(-Math.PI / 2), this.paint('#ffffff', 0.8, { depthTest: false }), 12);
     Object.assign(this.slotRings, { frustumCulled: false, renderOrder: 7, count: 0 });
 
+    // Over a button or the bar, the mouse isn't pointing at the room, so nothing there lights up or gets picked
+    canvas.addEventListener('pointerleave', () => { this.away = true; });
     canvas.addEventListener('pointermove', (e) => {
       if (!this.on) return;
       this.point(e);
@@ -90,7 +92,7 @@ export class Builder {
 
   paint(color, opacity, extra = {}) { return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false, fog: false, ...extra }); }
 
-  point(e) { const r = this.canvas.getBoundingClientRect(); this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2); }
+  point(e) { this.away = false; const r = this.canvas.getBoundingClientRect(); this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2); }
 
   pan(right, down) {
     this.fitted = false;
@@ -144,6 +146,7 @@ export class Builder {
     this.on = true;
     this.orbiting = this.dragging = false;
     this.mouse.set(0, 0);
+    this.away = true; // until it moves
     this.hover = null;
     this.target = new THREE.Vector3(plan.x + (plan.cols * CELL) / 2, plan.floor, plan.z + (plan.rows * CELL) / 2);
     this.yaw = this.tilt = this.far = 0;
@@ -303,7 +306,7 @@ export class Builder {
     const hit = this.ray.ray.intersectPlane(this.ground, new THREE.Vector3());
     if (hit) game.placement.point = { x: hit.x, z: hit.z };
     this.hover = null;
-    if (!game.placement.active) {
+    if (!game.placement.active && !this.away && !this.orbiting) {
       let best = Infinity;
       for (const [id, v] of game.greenhouse.views) {
         const h = this.ray.intersectObject(v.solid ?? v.group, true).find((i) => i.point.y < this.clip[0].constant);

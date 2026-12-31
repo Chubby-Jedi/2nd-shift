@@ -2,19 +2,22 @@
 // They are told how much time has passed, or when something was pressed, so they play the same at 5 FPS and at 144.
 
 const TICK = 1 / 120;
+const PACE = 1.5; // how fast the ring goes round the pot, in radians a second: once every four seconds or so
 
-/** Keep the pour on a wandering ring until the soil has had enough. */
+/** Keep the pour on a ring that travels round the pot until the soil has had enough. */
 export class WaterJob {
-  /** wide: the shower head is easier to aim. easy: the ring stands still. */
-  constructor({ rng = Math.random, wide = false, easy = false } = {}) {
-    Object.assign(this, { easy, need: 1.35, radius: wide ? 0.5 : 0.36, aim: { x: 0, y: 0 }, pouring: false, fill: 0, spilled: 0, time: 0 });
+  /** wide: the shower head is easier to aim. steady: the ring stays in the middle. */
+  constructor({ rng = Math.random, wide = false, steady = false } = {}) {
+    Object.assign(this, { steady, need: 1.35, radius: steady ? 0.4 : wide ? 0.38 : 0.3, aim: { x: 0, y: 0 }, pouring: false, fill: 0, spilled: 0, time: 0 });
     this.phase = rng() * Math.PI * 2;
   }
 
   get target() {
-    if (this.easy) return { x: 0, y: 0 };
-    const t = this.time * 1.5 + this.phase;
-    return { x: Math.cos(t) * 0.5, y: Math.sin(t * 1.37) * 0.42 };
+    if (this.steady) return { x: 0, y: 0 };
+    // Round and round the plant, never through the middle: holding still there waters nothing. It drifts in and out a little so it isn't a clock hand.
+    const a = this.time * PACE + this.phase;
+    const r = 0.6 + 0.06 * Math.sin(this.time * 2.1 + this.phase * 3);
+    return { x: Math.cos(a) * r, y: Math.sin(a) * r };
   }
   get onTarget() { const t = this.target; return Math.hypot(this.aim.x - t.x, this.aim.y - t.y) <= this.radius; }
   get done() { return this.fill >= 1; }
@@ -25,7 +28,7 @@ export class WaterJob {
       this.time += h;
       if (!this.pouring) continue;
       if (this.onTarget) this.fill = Math.min(1, this.fill + h / this.need);
-      else this.spilled += h;
+      else { this.spilled += h; this.fill = Math.max(0, this.fill - h * 0.2); } // so parking in one spot and waiting for the ring to come by never adds up
     }
   }
 
@@ -46,81 +49,15 @@ export class HarvestJob {
   }
 }
 
-export const SYMBOLS = ['Moon', 'Star', 'Bolt', 'Drop'];
-export const RULES = {
-  forward: 'Left to right',
-  backward: 'Right to left',
-  skip: 'Skip the crossed-out one',
-  twice: 'Stamp the marked one twice',
-};
-const TWISTS = ['backward', 'skip', 'twice'];
-const CRISP_AT = 0.7;
+// ---- Packing ----
+/** Middle of the open end of the bag. The bag reaches from -1 to 1 across; down is positive. */
+export const MOUTH = -0.78;
+/** How far from there still counts as dropped in neatly. zone: from the packing station in config. */
+export const mouthSize = (zone) => 0.62 * (zone / 0.07);
 
-/** Three labels a round. Each has a row of symbols and a rule: stamp them in the right order. A wrong stamp costs a bit of the label, never a step. */
-export class LabelJob {
-  /** zone: how much time the packing station gives you, from config. easy: no clock at all. avoid: the rules of the round before, so two rounds running are never the same. */
-  constructor({ zone = 0.07, rng = Math.random, easy = false, avoid = [] } = {}) {
-    const pick = (n) => Math.floor(rng() * n) % n;
-    Object.assign(this, { easy, rng, combo: 0, best: 0, at: 0, since: 0.4 });
-    const twists = [...TWISTS];
-    const first = twists.splice(pick(3), 1)[0], second = twists.splice(pick(2), 1)[0];
-    const rules = ['forward', first, second];
-    if (rules.join() === avoid.join()) rules[2] = twists[0]; // the one left over
-    this.labels = rules.map((rule, i) => {
-      const symbols = [];
-      while (symbols.length < 3 + i) {
-        let s = pick(SYMBOLS.length);
-        if (s === symbols.at(-1)) s = (s + 1 + pick(SYMBOLS.length - 1)) % SYMBOLS.length; // neighbours differ, so a double stamp is always the rule's doing
-        symbols.push(s);
-      }
-      const mark = rule === 'skip' || rule === 'twice' ? pick(symbols.length) : -1;
-      let order = symbols.map((_, k) => k); // places in the row, in the order they want stamping
-      if (rule === 'backward') order.reverse();
-      if (rule === 'skip') order = order.filter((k) => k !== mark);
-      if (rule === 'twice') order.splice(mark, 0, mark);
-      return { rule, symbols, mark, order, step: 0, wrong: 0, result: null, limit: (1.5 + 0.65 * order.length) * (zone / 0.07) };
-    });
-  }
-
-  get label() { return this.labels[this.at] ?? null; }
-  get done() { return this.at >= this.labels.length; }
-  /** Place in the row that comes next, and the symbol there. */
-  get place() { return this.label ? this.label.order[this.label.step] : -1; }
-  get want() { return this.label ? this.label.symbols[this.place] : -1; }
-  get rules() { return this.labels.map((l) => l.rule); }
-  worth(l) { return (l.step / l.order.length) * Math.max(0.25, 1 - 0.2 * l.wrong); }
-  get score() { return this.labels.reduce((n, l) => n + this.worth(l), 0) / this.labels.length; }
-  get grade() { return this.score >= CRISP_AT ? 'crisp' : 'plain'; }
-  /** How much of this label's time is left, 1 to 0. */
-  left(t) { return this.easy || !this.label ? 1 : Math.max(0, Math.min(1, 1 - (t - this.since) / this.label.limit)); }
-
-  close(t, result) {
-    const { label } = this;
-    label.result = result;
-    this.at++;
-    this.since = t + 0.25; // a moment to read the next one
-    return label;
-  }
-
-  /** t: seconds since the round began, taken when the key went down. Returns null, or what that stamp did. */
-  press(symbol, t) {
-    const { label } = this;
-    if (!label || !(symbol >= 0 && symbol < SYMBOLS.length)) return null;
-    if (symbol !== this.want) { label.wrong++; this.combo = 0; return { ok: false, label }; }
-    const { place } = this;
-    const quick = this.left(t) > 0.35;
-    label.step++;
-    this.combo++;
-    this.best = Math.max(this.best, this.combo);
-    const sealed = label.step === label.order.length;
-    if (sealed) this.close(t, label.wrong || !quick ? 'good' : 'perfect');
-    return { ok: true, label, place, sealed, combo: this.combo };
-  }
-
-  /** Time's up on a label? It gets sealed the way it is. slack: extra seconds on machines that draw slowly. */
-  update(t, slack = 0) {
-    if (this.easy || this.done || t <= this.since + this.label.limit + slack) return null;
-    this.combo = 0;
-    return this.close(t, 'late');
-  }
+/** Where something let go of at x, y ends up: 'crisp' in the open end, 'plain' anywhere else on the bag, or null for back on the tray. */
+export function landing(x, y, zone, steady = false) {
+  if (Math.hypot(x, y - MOUTH) <= mouthSize(zone)) return 'crisp';
+  if (Math.abs(x) > 1.2 || y < -1.3 || y > 1.45) return null;
+  return steady ? 'crisp' : 'plain';
 }

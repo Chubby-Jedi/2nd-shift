@@ -179,7 +179,6 @@ export const model = (parts, ...args) => make((b) => parts(b, ...args));
 
 /** Pictures of the models for menus, rendered once with the game's own renderer. */
 export function renderIcons(renderer, furniture = {}, tools = {}) {
-  const size = 144;
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight('#ffffff', '#c9a98a', 2.6));
   const sun = new THREE.DirectionalLight('#fff2dc', 2.6);
@@ -198,16 +197,19 @@ export function renderIcons(renderer, furniture = {}, tools = {}) {
     shots[`bag:${s}:crisp`] = model(bagParts, s, true);
   }
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
   const c = canvas.getContext('2d');
   const icons = {};
   const ratio = renderer.getPixelRatio();
   renderer.setPixelRatio(1);
-  renderer.setSize(size, size, false);
   renderer.setClearColor('#000000', 0);
   const box = new THREE.Box3();
   const ball = new THREE.Sphere();
-  for (const [key, obj] of Object.entries(shots)) {
+  let size = 0;
+  const all = Object.entries(shots);
+  // Bags and buds again, last and larger: you handle those up close when packing
+  for (const [key, obj] of [...all, ...all.filter(([k]) => /^(bag|bud):/.test(k)).map(([k, o]) => [`big:${k}`, o])]) {
+    const want = key.startsWith('big:') ? 320 : 144;
+    if (want !== size) { size = canvas.width = canvas.height = want; renderer.setSize(size, size, false); }
     scene.add(obj);
     box.setFromObject(obj).getBoundingSphere(ball);
     const d = (ball.radius * 1.02) / Math.sin((cam.fov * Math.PI) / 360);

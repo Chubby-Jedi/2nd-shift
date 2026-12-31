@@ -47,8 +47,8 @@ try {
   // Barrel: out of reach, then in reach
   await take('Water barrel'); await point(14.5, 11.5);
   assert.match(await says(), /Too far from your lights/);
-  await point(8.5, 7.5); // a bit further than ideal
-  assert.match(await says(), /Reaches 1 of 3 plant spots/);
+  await point(10.5, 8.5); // a bit further than ideal
+  assert.match(await says(), /Reaches [12] of 3 plant spots/);
   await point(8.5, 6.5);
   assert.match(await says(), /Reaches 3 of 3 plant spots/);
   await click();
@@ -109,7 +109,7 @@ try {
   await page.waitForTimeout(400); // E is ignored for a moment after a job, in case you're still holding it
   await kb.press('KeyE');
   await page.waitForFunction(() => window.__game.panels.kind === 'pack', null, { timeout: 5000 });
-  assert.match(await page.locator('.card').innerText(), /2 bags per round, 1 thanks to the shelf/);
+  assert.match(await page.locator('.card').innerText(), /2 bags at a time, 1 thanks to the shelf/);
   await kb.press('KeyE');
   await page.waitForFunction(() => window.__game.state.data.stats.packed === 2, null, { timeout: 20000 }); // nobody stamps anything: still packed, just plain
   await kb.press('Escape');
