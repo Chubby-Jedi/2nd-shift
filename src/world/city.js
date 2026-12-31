@@ -122,7 +122,7 @@ function chainLink() {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(w * 3, 9);
     t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 4;
+    t.anisotropy = 8;
     return new THREE.MeshStandardMaterial({ roughness: 0.6, map: t, transparent: true, side: THREE.DoubleSide, depthWrite: false });
   };
 }

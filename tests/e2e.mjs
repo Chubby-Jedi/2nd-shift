@@ -31,8 +31,8 @@ try {
   const potIds = d.placed.filter((p) => p.type === 'pot').map((p) => p.id);
   for (const [i, id] of potIds.entries()) {
     await use(`item:${id}`, 'dialog');
-    await choose('Porch Light');
-    assert.equal((await data()).seeds.porch, 1 - i);
+    await choose('Kush');
+    assert.equal((await data()).seeds.kush, 1 - i);
   }
   await tend();
   d = await data();
@@ -70,19 +70,19 @@ try {
 
   // Harvest: nothing changes until the last bud is cut, then the pot is free
   for (const id of (await data()).placed.filter((p) => p.type === 'pot').map((p) => p.id)) {
-    const was = (await data()).buds.porch;
+    const was = (await data()).buds.kush;
     await use(`item:${id}`);
-    assert.equal((await data()).buds.porch, was);
+    assert.equal((await data()).buds.kush, was);
     await work();
-    assert.equal((await data()).buds.porch, was + 4);
+    assert.equal((await data()).buds.kush, was + 10);
   }
-  log('harvested 8 buds, both bonus buds earned');
+  log('harvested 20, ten from each plant');
 
   await walk([-20.3, -12.4]);
   await packAll();
   d = await data();
-  assert.deepEqual([d.buds.porch, d.baggies, d.bags.porch.crisp + d.bags.porch.plain], [0, 0, 8]);
-  log(`packed 8 bags: ${d.bags.porch.crisp} crisp, ${d.bags.porch.plain} plain`);
+  assert.deepEqual([d.buds.kush, d.baggies, d.bags.kush], [0, 0, 20]);
+  log('packed 20 bags');
 
   await walk([-20.5, -9.6]);
   await use('door');
@@ -93,7 +93,7 @@ try {
   // Reinvest
   await go.pilarFromCourt();
   await use('pilar', 'shop');
-  for (const what of ['Planting pot', '5 empty baggies', 'Couch Tax seed', 'Porch Light seed', 'Porch Light seed']) {
+  for (const what of ['Planting pot', '10 empty baggies', 'Couch Tax seed', 'Kush seed', 'Kush seed']) {
     const was = (await data()).money;
     await page.waitForTimeout(180);
     const btn = await ware(page, what);
@@ -103,7 +103,7 @@ try {
   }
   await kb.press('Escape');
   d = await data();
-  assert.deepEqual([d.pots, d.baggies, d.seeds.porch, d.seeds.couch], [1, 5, 2, 1]);
+  assert.deepEqual([d.pots, d.baggies, d.seeds.kush, d.seeds.couch], [1, 10, 2, 1]);
   log(`reinvested, $${d.money} left`);
 
   await go.homeFromStore();
@@ -113,7 +113,7 @@ try {
   await putDown(...Object.values((await slots())[0]));
   for (const [i, p] of (await data()).placed.filter((q) => q.type === 'pot').entries()) {
     await use(`item:${p.id}`, 'dialog');
-    await choose(i ? 'Porch Light' : 'Couch Tax');
+    await choose(i ? 'Kush' : 'Couch Tax');
   }
   await tend();
   assert.equal(await G(() => window.__game.state.pots.filter((p) => p.plant?.water > 0).length), 3);

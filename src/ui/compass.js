@@ -32,12 +32,13 @@ export class Compass {
     if (on !== this.on) { this.on = on; this.node.classList.toggle('on', on); this.key = null; }
     if (!on) return;
     if (this.size !== innerWidth) { this.size = innerWidth; this.width = this.strip.clientWidth; this.key = null; }
-    const key = [player.x.toFixed(1), player.z.toFixed(1), player.yaw.toFixed(3), goal.x.toFixed(1), goal.z.toFixed(1), way?.x.toFixed(1), way?.z.toFixed(1), name].join();
+    const key = [player.x.toFixed(1), player.z.toFixed(1), player.yaw.toFixed(3), goal?.x.toFixed(1), goal?.z.toFixed(1), way?.x.toFixed(1), way?.z.toFixed(1), name].join();
     if (key === this.key) return; // standing still costs nothing
     this.key = key;
     const facing = heading(player.yaw);
     this.marks.forEach((n, i) => this.put(n, wrap((i * Math.PI) / 4 - facing)));
-    this.put(this.job, turnTo(player, player.yaw, goal), true);
+    this.job.hidden = !goal; // some jobs are nowhere in particular
+    if (goal) this.put(this.job, turnTo(player, player.yaw, goal), true);
     this.way.hidden = this.text.hidden = !way;
     if (!way) return;
     this.put(this.way, turnTo(player, player.yaw, way), true);

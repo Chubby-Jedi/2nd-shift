@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Shifts, levels, storage and speed
+- Every plant gives exactly 10, in one go or several. Leave a harvest halfway and the cut buds are yours; the plant remembers the rest.
+- Porch Light is now Kush. Crisp and Plain are gone: all bags of a strain are one stack. Old saves are converted with every count kept. Prices are per unit now, so a plant is worth about what it was.
+- Packing: an open pouch, buds drop in, the mouth closes and the zip runs across. Drop them anywhere on the mat. Folding table 2 at a time, Foot Sealer 5, Bag-O-Matic 10, shelf +2.
+- A shift runs from 8 AM to 3 AM. Night Watch starts at 9 PM: two officers walk the block, bags sell for 20% more, deliveries earn 25% more XP. They replace the old 8 PM to 5 AM night rate.
+- At 3 AM the clock stops until you go home and sleep. Plants and deadlines wait too.
+- XP and levels. Deliveries earn XP, sleep pays it out, an End of Shift summary shows it. The level is on the character page.
+- A storage cabinet: 20 slots, in the building view like any furniture.
+- Orders you've accepted come before chores. Pin any objective in the Journal to keep it on screen. "Show on map" picks the building and points you there.
+- The mouse turns your head the moment a screen closes. Browsers refuse to capture it for a second or so after Esc, and the pointer used to sit there until they did.
+- The street keeps moving at full speed behind conversations and receipts. It used to be redrawn 22 times a second behind a receipt, which looked like Dez was slowing the game down.
+- Automatic graphics times a few pictures before you start, no longer forgets how slow it was every time you open the phone, and gives up pixels before it gives up shadows and textures.
+- Medium is smoothed (it wasn't at all), and Medium, High and Ultra get a second pass over the finished picture for bright edges. Signs and fences are sharper at an angle.
+- Coverage in the building view stops at the walls.
+- The compass no longer breaks when the next job isn't anywhere in particular.
+
 ### Controls, packing and speed
 - Space jumps, once per landing. The mouse comes back by itself after panels, the building view and hands-on jobs. Keys still held when a panel closes keep working, and none stick.
 - Furniture and plants at home are no longer drawn through the wall while you're outside. With four lights and twelve plants that was up to 78 extra draws every time you turned away from Dez.

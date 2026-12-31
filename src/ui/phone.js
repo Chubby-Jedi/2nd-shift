@@ -1,6 +1,6 @@
 // The phone, and the page about you next to it. Everything on it reads the real game: nothing here is for show unless it says Coming Soon.
 import { el } from './dom.js';
-import { CLIENTS, CUSTOMERS, STRAINS, STRAIN_IDS, RANKS, ORDERS, NIGHT, CRISP_BONUS } from '../config.js';
+import { CLIENTS, CUSTOMERS, STRAINS, STRAIN_IDS, RANKS, ORDERS, NIGHT_WATCH, SHIFT } from '../config.js';
 import { formatClock } from '../core/state.js';
 import { journal, ledger } from '../core/journal.js';
 import { loose, describe, swapIn, keyFor } from '../core/hotbar.js';
@@ -10,6 +10,7 @@ import layout from '../world/layout.json';
 import youUrl from '../assets/you.webp?url';
 
 export const clock = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
+const bonus = (n) => `${Math.round((n - 1) * 100)}%`;
 const SVG = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}, ...kids) => {
   const n = document.createElementNS(SVG, tag);
@@ -84,7 +85,7 @@ export class Phone {
     const rank = RANKS[orders.rank];
     const next = RANKS[orders.rank + 1];
     return el('div.homescreen', { key: 'home' },
-      el('div.widget', {}, el('b.now', {}, formatClock(data.clock.minutes)), el('span', {}, state.isNight ? `Night rate: bags sell for ${Math.round((NIGHT.bonus - 1) * 100)}% more` : 'Night rate starts at 8 PM')),
+      el('div.widget', {}, el('b.now', {}, formatClock(data.clock.minutes)), el('span', {}, state.shiftOver ? `End of Shift. Sleep until ${formatClock(SHIFT.start)}` : state.isNight ? `Night Watch: bags sell for ${bonus(NIGHT_WATCH.sell)} more` : `Night Watch starts at ${formatClock(NIGHT_WATCH.from)}`)),
       el('div.widget.rank', {}, el('span', {}, rank.name), el('div.meter', { ariaHidden: 'true' }, el('i', { style: `width:${next ? ((data.rep - rank.at) / (next.at - rank.at)) * 100 : 100}%` })), el('span', {}, next ? `${data.rep} of ${next.at} to ${next.name}` : `${data.rep} reputation`)),
       el('div.apps', {}, Object.entries(APPS).map(tile)));
   }
@@ -103,8 +104,13 @@ export class Phone {
   journal() {
     const steps = journal(this.game.state);
     const now = this.game.state.step;
+    const { state } = this.game;
+    const goals = state.goals(!this.game.atHome);
+    const pin = (g) => el('button.pin', { onclick: () => { state.pin(state.data.pin === g.id ? null : g.id); this.game.sound.play('pick'); this.again(); }, ariaPressed: String(state.data.pin === g.id), ariaLabel: `${state.data.pin === g.id ? 'Unpin' : 'Pin'}: ${g.text}` }, state.data.pin === g.id ? 'Pinned' : 'Pin');
     return [
-      el('div.todo', {}, el('h4', {}, 'Right now'), el('p.big', {}, this.game.goal?.text ?? '')),
+      el('div.todo', {}, el('h4', {}, 'Right now'), el('p.big', {}, state.objective(!this.game.atHome).text)),
+      goals.length > 0 && el('div', {}, el('h4', {}, 'Worth doing'), el('p.sub', {}, 'Pin one to keep it up on screen until it is done.'),
+        el('ul.goals', {}, goals.map((g) => el(`li${g.chore ? '.chore' : ''}`, { key: g.id }, el('span', {}, g.text), pin(g))))),
       el('div', {}, el('h4', {}, `First shift, ${steps.filter((s) => s.done).length} of ${steps.length}`),
         el('ol.steps', {}, steps.map((s, i) => el(`li${s.done ? '.done' : i === now ? '.next' : ''}`, {}, el('i', { ariaHidden: 'true' }, s.done ? '✓' : ''), el('div', {}, el('b', {}, s.text), i === now && el('span', {}, s.tip)))))),
       el('div', {}, el('h4', {}, 'So far'), el('dl.ledger', {}, ledger(this.game.state).map(([k, x]) => el('div', {}, el('dt', {}, k), el('dd', {}, String(x)))))),
@@ -117,10 +123,9 @@ export class Phone {
     return el('div.goods', {}, STRAIN_IDS.map((s) => {
       const def = STRAINS[s];
       if (!d.tried[s]) return el('article.unknown', {}, el('b', {}, 'Never grown'), el('p', {}, `Pilar has a $${def.seed} seed you haven't tried.`));
-      const { crisp, plain } = d.bags[s];
-      return el('article', {}, el('div.want', {}, panels.icon(`bag:${s}:crisp`), el('p', {}, el('b', {}, def.name), el('span', {}, def.blurb))),
-        el('dl.ledger', {}, [['Plain sells for', `$${state.priceOf(s, 'plain')}`], ['Crisp sells for', `$${state.priceOf(s, 'crisp')}`], ['Bags', `${crisp} crisp, ${plain} plain`], ['Buds to pack', d.buds[s]], ['Seeds', d.seeds[s]], ['Grows in', `${def.seconds}s`]].map(([k, x]) => el('div', {}, el('dt', {}, k), el('dd', {}, String(x))))));
-    }), el('p.sub', {}, `Prices are what Dez and Vern pay ${state.isNight ? 'tonight' : 'by day'}. Crisp is worth ${Math.round((CRISP_BONUS - 1) * 100)}% more.`));
+      return el('article', {}, el('div.want', {}, panels.icon(`bag:${s}`), el('p', {}, el('b', {}, def.name), el('span', {}, def.blurb))),
+        el('dl.ledger', {}, [['Sells for', `$${state.priceOf(s)}`], ['Bags', d.bags[s]], ['Buds to pack', d.buds[s]], ['Seeds', d.seeds[s]], ['Grows in', `${def.seconds}s`]].map(([k, x]) => el('div', {}, el('dt', {}, k), el('dd', {}, String(x))))));
+    }), el('p.sub', {}, `Prices are what Dez and Vern pay ${state.isNight ? 'tonight' : 'by day'}.`));
   }
 
   /** One text, with its buttons. */
@@ -137,10 +142,10 @@ export class Phone {
       return el(`article.text${o.taken ? '.taken' : ''}`, { key: o.id },
         el('div.from', {}, el('b', {}, c.name), el('span', {}, `The ${c.building}, ${c.unit}`), time),
         !o.taken && el('p.bubble', {}, c.asks[o.line]),
-        el('div.want', {}, g.panels.icon(`bag:${o.strain}:${o.crisp ? 'crisp' : 'plain'}`),
-          el('p', {}, el('b', {}, `${o.qty} × ${STRAINS[o.strain].name}`), el('span', {}, `${o.crisp ? 'Crisp only. ' : ''}${o.taken ? `You have ${have} of ${o.qty}.` : `${clock(o.time)} to deliver.`}`)),
-          el('strong', {}, `$${o.qty * o.unit}`)),
-        el('div.reply', {}, !o.taken && el('button.primary', { disabled: orders.active.length >= orders.calls, onclick: act(() => orders.accept(o.id), 'good') }, 'On my way'), drop));
+        el('div.want', {}, g.panels.icon(`bag:${o.strain}`),
+          el('p', {}, el('b', {}, `${o.qty} × ${STRAINS[o.strain].name}`), el('span', {}, `${o.taken ? `You have ${have} of ${o.qty}.` : `${clock(o.time)} to deliver.`}`)),
+          el('strong', {}, `$${Math.round(o.qty * o.unit)}`)),
+        el('div.reply', {}, !o.taken && el('button.primary', { disabled: orders.active.length >= orders.calls, onclick: act(() => orders.accept(o.id), 'good') }, 'On my way'), o.taken && el('button', { onclick: () => this.show(c.building) }, 'Show on map'), drop));
     };
     return card;
   }
@@ -162,9 +167,11 @@ export class Phone {
     return [
       el('p.sub', {}, `${active.length} of ${orders.calls} at once. Turn up with half the time left and they tip ${Math.round(ORDERS.quickTip * 100)}%.`),
       active.length ? el('div.texts', {}, active.map(this.cards())) : el('p.line', {}, 'Nobody is waiting on you. Say yes to someone in Messages.'),
-      active.length > 0 && el('button', { onclick: () => this.go('phone', 'map') }, 'Show on the map'),
     ];
   }
+
+  /** Open the map with a place already picked, so the marker and the compass point there. */
+  show(id) { this.game.guide(id); this.go('phone', 'map'); }
 
   map() {
     const g = this.game;
@@ -218,7 +225,7 @@ export class Phone {
       const k = data.clients[id];
       if (!orders.knows(id)) return el('article.unknown', {}, el('b', {}, 'Unknown number'), el('p', {}, `Someone at the ${c.building}. Reach "${RANKS[c.rank].name}" and they might text.`));
       return el('article', {}, el('div.from', {}, el('b', {}, c.name), el('span', {}, `The ${c.building}, ${c.unit}`), hearts(k.hearts)), el('p', {}, c.blurb),
-        el('p.sub', {}, `Likes ${c.likes.map((s) => STRAINS[s].name).join(', ')}.${c.crisp ? ' Crisp bags only.' : ''} Delivered ${k.done}${k.missed ? `, missed ${k.missed}` : ''}.`));
+        el('p.sub', {}, `Likes ${c.likes.map((s) => STRAINS[s].name).join(', ')}. Delivered ${k.done}${k.missed ? `, missed ${k.missed}` : ''}.`));
     }));
   }
 
@@ -230,9 +237,14 @@ export class Phone {
     const extra = loose(d);
     const slot = d.bar.pick;
     const there = d.bar.slots[slot];
+    const l = state.level;
+    const wait = d.shift.xp;
     return el('div.you', { key: 'you' },
       el('div.figure', {}, el('img', { src: youUrl, alt: 'You, in the hoodie you always wear', draggable: false }), el('b', {}, 'You'), el('span', {}, `${RANKS[state.orders.rank].name}, day ${d.clock.day}`)),
       el('div.you-side', {},
+        el('div.leveling', { role: 'img', ariaLabel: `Level ${l.level}, ${l.into} of ${l.need} XP` }, el('b.badge', {}, String(l.level)), el('div', {}, el('b', {}, `Level ${l.level}`),
+          el('div.meter', {}, el('i', { style: `width:${l.part * 100}%` }), wait > 0 && l.need !== Infinity && el('i.wait', { style: `width:${Math.min(1 - l.part, wait / l.need) * 100}%` })),
+          el('span', {}, l.need === Infinity ? 'Top level' : `${l.into} of ${l.need} XP to level ${l.level + 1}`), wait > 0 && el('span.waiting', {}, `+${wait} XP waiting. Sleep to add it.`))),
         el('div.locked', { ariaLabel: 'Backpack slot, locked' }, el('i.lock', { ariaHidden: 'true' }), el('div', {}, el('b', {}, 'Backpack'), el('span', {}, 'Locked. Coming Soon. It holds nothing yet.'))),
         el('dl.ledger', {}, [['Cash', `$${d.money}`], ...ledger(state).slice(0, 5)].map(([k, x]) => el('div', {}, el('dt', {}, k), el('dd', {}, String(x))))),
         el('div', {}, el('h4', {}, 'Your hotbar'), el('p.sub', {}, 'Drag to rearrange. Drop a stack on the same thing to combine it. Right-click splits a stack in half.')),

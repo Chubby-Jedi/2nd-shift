@@ -66,14 +66,17 @@ assert.equal(await preset(), 'basic', 'but not without a graphics card');
 await open({ quality: 'auto', auto: 'medium', volume: 0 });
 assert.equal(await preset(), 'basic', 'nor does an old Medium win');
 // From here on, pretend there is a card
-const card = (auto) => page.evaluate((auto) => { const g = window.__game; g.gpu = 'Test card'; Object.assign(g.settings, { auto, autoFor: g.gpu }); g.applyQuality(); }, auto);
+const card = (auto) => page.evaluate((auto) => { const g = window.__game; g.gpu = 'Test card'; Object.assign(g.settings, { auto, autoFor: g.gpu, probed: g.gpu }); g.applyQuality(); }, auto);
 await card('high');
 
 // The safety net. Slow frames are faked by feeding them in
 const crawl = (ms, n) => page.evaluate(([ms, n]) => { const g = window.__game; g.mode = 'play'; for (let i = 0; i < n; i++) { g.meter.gap = ms; const end = g.meter.end; g.meter.end = () => {}; g.watchSpeed(performance.now(), false); g.meter.end = end; } g.mode = 'title'; return [g.gfx.name, g.settings.quality, g.settings.auto]; }, [ms, n]);
 await page.evaluate(() => window.__game.renderer.setAnimationLoop(null));
 assert.deepEqual(await crawl(16, 900), ['high', 'auto', 'high'], '60 FPS leaves it alone');
-assert.deepEqual(await crawl(50, 200), ['medium', 'auto', 'medium'], '20 FPS steps down once and remembers');
+assert.deepEqual([...await crawl(50, 200), await page.evaluate(() => window.__game.trim)], ['high', 'auto', 'high', 1], '20 FPS gives up pixels first, not shadows and textures');
+let after; for (let i = 0; i < 9 && (after = await crawl(50, 100))[0] === 'high'; i++);
+assert.deepEqual(after, ['medium', 'auto', 'medium'], 'still slow with all the pixels it can spare gone: one preset down, and it remembers');
+assert.equal(await page.evaluate(() => window.__game.trim), 0, 'with its pixels back');
 await open({ quality: 'high', volume: 0 });
 await page.evaluate(() => { window.__game.gpu = 'Test card'; window.__game.renderer.setAnimationLoop(null); });
 assert.deepEqual(await crawl(50, 400), ['high', 'high', null], 'a preset you picked only gets a hint when slow');

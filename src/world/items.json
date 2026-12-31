@@ -12,5 +12,6 @@
   "barrel": { "name": "Water barrel", "size": [0.58, 0.58], "use": true, "height": 0.7 },
   "fan": { "name": "Fan", "front": 0, "size": [0.56, 0.5], "height": 0.6 },
   "shelf": { "name": "Supply shelf", "front": 0, "size": [1.12, 0.52], "height": 1.0 },
+  "cabinet": { "name": "Storage cabinet", "front": 0, "size": [1.12, 0.52], "use": true, "height": 0.8 },
   "rug": { "name": "Rug", "size": [3.58, 2.3], "flat": true, "height": 0.17 }
 }

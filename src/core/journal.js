@@ -9,7 +9,7 @@ export const STEPS = [
   ['Plant a seed', 'Look at an empty pot and press E.'],
   ['Water it', 'Hold E or the mouse button, and follow the ring round the pot.'],
   ['Harvest a plant', 'A green tick floats over it when it is done.'],
-  ['Pack a bag', 'At the workbench. Drag a bud into a baggie.'],
+  ['Pack a bag', 'At the workbench. Drag the buds into the bag.'],
   ['Sell to Dez or Vern', 'Dez is at the court, Vern is in the park.'],
   ['Deliver a phone order', 'Texts arrive in Messages. Say yes, then go to their door.'],
 ];

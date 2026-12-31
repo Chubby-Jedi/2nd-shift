@@ -31,10 +31,23 @@ Then open the address Vite prints, usually http://localhost:5173.
 
 1. Pick the grow light in your hotbar (3) and press E to put it down, then a pot under it. Each light fits three pots.
 2. Press E on a pot to plant a seed, then again to water it: hold E or the mouse button and follow the ring round the pot. Pouring beside it washes a little back out, so parking in one spot doesn't work. Plants only grow while lit and watered. Refill the can at the kitchen sink.
-3. Harvest when it's mature: click each marked bud, or hold and sweep across them. A plant that never ran dry gives an extra bud.
-4. Pack buds at the workbench: drag a bud into the open end of the bag for a Crisp one, which sells for more. Anywhere else on the bag makes it Plain, and a miss goes back on the tray. No clock. E stuffs one in without dragging, always Plain. The pause menu has an option for easier aiming that also stops the watering ring.
-5. Sell to Dez at the court or Vern in the park. Each wants a particular strain and pays extra for it, and each only takes so many bags at a time. Prices go up from 8 PM to 5 AM.
-6. Spend it at Mostly Open on seeds, pots, lights, better cans and better packing gear.
+3. Harvest when it's mature: click each marked bud, or hold and sweep across them. Every plant gives 10, whatever the strain. Stop halfway and you keep what you cut; the rest stays on the plant.
+4. Pack at the workbench: drag the buds into the open bag and it closes itself. No aiming, no clock, no grades. E packs without dragging.
+5. Sell to Dez at the court or Vern in the park. Each wants a particular strain and pays extra for it, and each only takes so many bags at a time. They pay 20% more during Night Watch, from 9 PM.
+6. Spend it at Mostly Open on seeds, pots, lights, better cans, better packing gear and a storage cabinet.
+7. At 3 AM the clock stops. Walk home and sleep: that starts the next shift at 8 AM and pays out the XP you earned.
+
+## Shifts, XP and levels
+
+The day runs from 8 AM to 3 AM. From 9 PM it's Night Watch: officers walk the block and pay is a little better. For now they only watch. At 3 AM the clock, the plants and every deadline stop until you sleep, however long you take.
+
+Phone orders earn XP: 20 for turning up plus 4 a bag, and a quarter more during Night Watch. It waits until you sleep, then the End of Shift summary adds it up. Each level asks for more than the last. Nothing depends on your level yet; `state.level.level` is there for when something does.
+
+Times, bonuses and the XP table are at the top of `src/config.js` (`SHIFT`, `NIGHT_WATCH`, `PROGRESSION`).
+
+## Storage
+
+The cabinet ($50) has 20 slots, set by `GEAR.cabinet.slots`. Put it anywhere at home and press E. Drag things between it and your hotbar, shift-click or double-click to send a stack across, right-click to split. What's in it belongs to that property and moves with the cabinet. Empty it before putting it away.
 
 ## Phone orders
 
@@ -54,7 +67,7 @@ Pilar sells three things that only help from the right spot. While you arrange, 
 
 - **Water barrel:** pots within 2.2 m stay wet twice as long. While you place it, blue rings mark the pots and plant spots it reaches and pale ones those it misses. You can fill the can there too.
 - **Fan:** blows in a straight lane, 4.2 m long. Plants in it grow 35% faster and dry out 40% faster. Furniture and walls stop the breeze; lights and pots don't.
-- **Supply shelf:** flush against the workbench, it adds one bag to every fill.
+- **Supply shelf:** flush against the workbench, it adds two bags to every fill.
 
 ## Where things are
 
@@ -76,6 +89,7 @@ Pilar sells three things that only help from the right spot. While you arrange, 
 | `src/world/growmodels.js`, `greenhouse.js` | Plant and gear models, and showing what you've placed |
 | `src/entities/` | Player and NPCs |
 | `src/systems/` | Interaction, placement, the building view, hands-on animations, packing, conversations |
+| `src/core/levels.js`, `storage.js` | XP and levels, and the storage cabinet's slots |
 | `src/core/hotbar.js`, `jobs.js`, `journal.js` | Rules for the ten slots, the three minigames, and the phone's journal |
 | `src/systems/hands.js`, `jobs.js` | Your hands on screen, and watering, filling and harvesting up close |
 | `src/render/sight.js` | Works out what can't be seen, so it isn't drawn |
@@ -100,7 +114,7 @@ The build also writes `blender/out/city.blend`, with every object separate and n
 npm test
 ```
 
-These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, `npm run test:feel` covers the hotbar, the phone and calling off every hands-on job, `npm run test:polish` covers settings changes, the hotbar, steady menus and waypoints, `npm run test:moves` covers jumping, the mouse, the building view's markings, the first shift done from above, quick clicks at a few frames a second and whether anything piles up, `npm run test:orders` delivers to every front door, and `npm run test:playtest` plays for fifteen minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
+These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, `npm run test:feel` covers the hotbar, the phone and calling off every hands-on job, `npm run test:polish` covers settings changes, the hotbar, steady menus and waypoints, `npm run test:moves` covers jumping, the mouse, the building view's markings, the first shift done from above, quick clicks at a few frames a second and whether anything piles up, `npm run test:shift` plays an evening through 3 AM to bed, then the cabinet, pins and the map, `npm run test:orders` delivers to every front door, and `npm run test:playtest` plays for fifteen minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Publishing
 
@@ -113,7 +127,7 @@ These drive the real game in a browser: `npm run test:world` checks for holes in
 
 ## Graphics
 
-New players get a preset picked from the name of their graphics card: Bare minimum without one, Low for older built-in graphics, Medium for the rest. If it runs under 28 FPS for a while the game steps down by itself and remembers. A preset you pick yourself is only overruled below 8 FPS, and only for that visit. The title is a still picture (`src/assets/title.webp`) unless "Moving title" is on, and nothing is drawn while paused. Graphics, Show FPS has frame times and draw counts.
+New players get a preset picked from the name of their graphics card: Bare minimum without one, Low for older built-in graphics, Medium for the rest. Names can lie, so while the title is up the game draws a few pictures and times them, and starts lower if it has to. If it runs under 28 FPS for a while it first gives up some pixels, then steps down a preset, and remembers. A preset you pick yourself is only overruled below 8 FPS, and only for that visit. The title is a still picture (`src/assets/title.webp`) unless "Moving title" is on, and nothing is drawn while paused. Graphics, Show FPS has frame times and draw counts.
 
 `src/render/` draws the frame: `quality.js` (presets), `surfaces.js` (textured materials), `pipeline.js` (contact shading, bloom, fog, light shafts, motion blur, colour), `mirror.js` (puddle and shop window reflections), `effects.js` (rain, dust, leaves, moths, steam, lamp beams), `weather.js` (scenery only, never affects prices).
 

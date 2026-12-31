@@ -8,8 +8,8 @@ const frames = (n = 3) => G((n) => new Promise((r) => { const f = () => (n-- > 0
 const label = () => G(() => document.querySelector('.hot-name').textContent);
 const fill = (slots, pick = 0) => G(([slots, pick]) => { // own exactly what the slots say
   const g = window.__game, d = g.state.data;
-  Object.assign(d, { lights: 0, pots: 0, baggies: 0 }); for (const k in d.seeds) { d.seeds[k] = 0; d.buds[k] = 0; d.bags[k] = { crisp: 0, plain: 0 }; }
-  for (const [id, n] of slots) { const [k, s, q] = id.split(':'); if (k === 'seed') d.seeds[s] += n; if (k === 'bud') d.buds[s] += n; if (k === 'bag') d.bags[s][q] += n; if (k === 'baggies') d.baggies += n; if (k === 'pot') d.pots += n; }
+  Object.assign(d, { lights: 0, pots: 0, baggies: 0 }); for (const k in d.seeds) { d.seeds[k] = 0; d.buds[k] = 0; d.bags[k] = 0; }
+  for (const [id, n] of slots) { const [k, s] = id.split(':'); if (k === 'seed') d.seeds[s] += n; if (k === 'bud') d.buds[s] += n; if (k === 'bag') d.bags[s] += n; if (k === 'baggies') d.baggies += n; if (k === 'pot') d.pots += n; }
   d.bar = { slots: Array.from({ length: 10 }, (_, i) => (slots[i] ? { id: slots[i][0], n: slots[i][1] } : null)), pick };
   g.state.changed();
 }, [slots, pick]);
@@ -50,7 +50,7 @@ await frames();
 console.log('picture stays up, stable preset remembered');
 
 // ---- Hotbar: the label, the tooltip and the hand follow the slot ----
-await fill([['can', 1], ['scissors', 1], ['seed:porch', 4], ['baggies', 9]], 2);
+await fill([['can', 1], ['scissors', 1], ['seed:kush', 4], ['baggies', 9]], 2);
 await frames(); assert.match(await label(), /seed/i);
 await G(() => { const { slots } = window.__game.state.data.bar; [slots[2], slots[3]] = [slots[3], slots[2]]; });
 await frames(); assert.equal(await label(), 'Empty baggies', 'swapped under the selection');
@@ -59,7 +59,7 @@ await page.waitForFunction(() => window.__game.hands.key === 'baggies');
 for (const [key, slot] of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].entries()) { await page.keyboard.press(slot); assert.equal(await G(() => window.__game.state.data.bar.pick), key); }
 
 // Splitting with nowhere to put the other half
-const full = [['can', 1], ['scissors', 1], ['seed:porch', 4], ['baggies', 9], ['pot', 2], ['bud:porch', 6], ['bag:porch:plain', 3], ['bag:porch:crisp', 5], ['seed:porch', 3], ['baggies', 1]];
+const full = [['can', 1], ['scissors', 1], ['seed:kush', 4], ['baggies', 9], ['pot', 2], ['bud:kush', 6], ['bag:kush', 3], ['bag:couch', 5], ['seed:kush', 3], ['baggies', 1]];
 await fill(full, 0);
 const before = await G(() => JSON.stringify(window.__game.state.data.bar.slots));
 await page.keyboard.press('Tab');
@@ -71,12 +71,12 @@ assert.ok(clear, "messages don't cover the phone's tabs");
 await page.keyboard.press('Tab');
 
 // Starting over leaves nothing behind
-await G(() => window.__game.newGame());
+await G(() => { const g = window.__game; g.governor.feed = () => null; g.newGame(); }); // a busy machine may say it is slow, which isn't what this is about
 await frames();
 const [name, first] = await G(() => { const g = window.__game; const s = g.state.data.bar; return [document.querySelector('.hot-name').textContent, s.slots[s.pick]?.id]; });
 assert.equal(first, 'can'); assert.match(name, /can|cup|jug/i);
 await page.waitForFunction(() => window.__game.hands.key === 'can:0');
-assert.equal(await page.locator('.toast').count(), 0);
+assert.deepEqual(await page.locator('.toast').allInnerTexts(), []);
 console.log('hotbar in step: swaps, keys, full bar, new game');
 
 // ---- Shop: nothing moves when the money runs low ----

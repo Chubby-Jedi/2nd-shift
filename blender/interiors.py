@@ -70,6 +70,24 @@ def gear():
         for i in range(3): lathe(-.42 + i * .13, Y + 1.01, .04, [(.03, 0), (.058, 0), (.058, .055), (.03, .055)], ('#e8b04a', '#b97b4b', '#dfe7ea')[i], n=18)  # tape
         box(.12, Y + 1.01, 0, .36, .17, .32, '#d8ad78', r=.01, rot=(0, .1, 0)); box(.12, Y + 1.18, 0, .065, .005, .33, '#efdcb4', rot=(0, .1, 0))
         lathe(.42, Y + 1.01, .02, [(.055, 0), (.065, .1), (.05, .1), (0, .02)], '#d9764a', n=12); ball(.42, Y + 1.16, .02, .085, '#5fa84f', sub=2, noise=.2, flat=True)
+    # Storage cabinet: a steel locker cupboard that has already lived in somebody's garage
+    with loose('cabinet', 0, 0):
+        shell, door, dark, brass = '#4f9c9a', '#5fb3ae', '#35607a', '#e8b04a'
+        for x in (-.49, .49):
+            for z in (-.19, .19): lathe(x, Y, z, [(.022, 0), (.03, .09)], '#3b4a57', n=10)
+        box(0, Y + .08, -.02, 1.1, 1.0, .44, shell, r=.02)
+        box(0, Y + 1.075, -.005, 1.12, .035, .5, '#b97b4b', r=.01)  # a board on top, because of course
+        box(0, Y + .11, .203, 1.03, .94, .012, dark)  # the shadow gap round the doors
+        for s in (-1, 1):
+            box(s * .257, Y + .12, .218, .5, .92, .03, door, r=.012)
+            for i in range(4): box(s * .257, Y + .86 + i * .034, .234, .26, .012, .006, dark, r=.003, rot=(.35, 0, 0))
+            box(s * .257, Y + .19, .234, .38, .54, .006, mul(door, 1.07), r=.01)
+            tube([(s * .045, Y + .5, .234), (s * .045, Y + .5, .262), (s * .045, Y + .66, .262), (s * .045, Y + .66, .234)], .009, brass, n=8)
+            for y in (.24, .84): lathe(s * .51, Y + y, .222, [(.011, 0), (.011, .07), (0, .072)], '#3b4a57', n=8)
+        box(-.29, Y + .47, .241, .2, .1, .004, '#fff4e2', rot=(0, 0, .04)); box(-.29, Y + .505, .245, .14, .014, .003, '#d94f43', rot=(0, 0, .04)); box(-.29, Y + .53, .245, .1, .014, .003, '#3b4a57', rot=(0, 0, .04))  # NOT YOURS, more or less
+        ball(.36, Y + .37, .238, .035, '#f2c14b', sub=2, scale=(1, 1, .2)); box(.27, Y + .3, .241, .09, .06, .003, '#e2574c', rot=(0, 0, -.12))  # stickers
+        box(.3, Y + 1.11, -.03, .34, .16, .3, '#d8ad78', r=.01, rot=(0, .12, 0)); box(.3, Y + 1.27, -.03, .06, .005, .31, '#efdcb4', rot=(0, .12, 0))
+        lathe(-.36, Y + 1.11, -.02, [(.05, 0), (.058, .09), (.045, .09), (0, .02)], '#d9764a', n=12); ball(-.36, Y + 1.25, -.02, .075, '#5fa84f', sub=2, noise=.2, flat=True)
 
 
 def apartment():

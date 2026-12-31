@@ -1,7 +1,7 @@
 import { el } from './dom.js';
 import { formatClock } from '../core/state.js';
 import { ITEMS } from '../core/grid.js';
-import { GEAR, CLIENTS } from '../config.js';
+import { GEAR, CLIENTS, SHIFT } from '../config.js';
 import { clock } from './phone.js';
 
 export class Hud {
@@ -10,7 +10,9 @@ export class Hud {
     this.delta = el('i.delta');
     this.day = el('span.day');
     this.clock = el('span.clock');
+    this.goalHead = el('h2');
     this.goal = el('p');
+    this.period = el('span.period');
     this.dist = el('span.dist');
     this.promptText = el('span');
     this.promptKey = el('span.main', {}, el('kbd', {}, 'E'), this.promptText);
@@ -34,11 +36,14 @@ export class Hud {
     this.phone = el('div.phone-chip', {}, el('kbd', {}, 'Tab'), this.phoneText);
     this.lookHint = el('div.look-hint', {}, 'Click to capture the mouse, or hold and drag to look around');
     this.root = el('div.hud', {},
-      el('div.timecard', {}, el('div.row', {}, this.day, this.clock), el('div.money', {}, this.money, this.delta), this.machine),
-      el('div.goal', {}, el('h2', {}, 'Next up'), this.goal, this.dist),
+      el('div.timecard', {}, el('div.row', {}, this.day, this.clock), this.period, el('div.money', {}, this.money, this.delta), this.machine),
+      el('div.goal', {}, this.goalHead, this.goal, this.dist),
       this.phone, this.cross, this.prompt, this.lookHint, this.carry);
     this.fps = el('div.fps');
-    root.append(this.root, this.toasts, this.fps);
+    this.bannerHead = el('b');
+    this.bannerText = el('span');
+    this.bannerNode = el('div.banner', { role: 'alert' }, this.bannerHead, this.bannerText);
+    root.append(this.root, this.toasts, this.fps, this.bannerNode);
     this.shown = null;
   }
 
@@ -51,6 +56,8 @@ export class Hud {
     this.set(this.day, `Day ${d.clock.day}`);
     this.set(this.clock, formatClock(d.clock.minutes));
     this.root.classList.toggle('night', state.isNight);
+    this.root.classList.toggle('over', state.shiftOver);
+    this.set(this.period, state.shiftOver ? `End of Shift. Sleep until ${formatClock(SHIFT.start)}` : state.isNight ? 'Night Watch' : '');
     // The number is always the real one. What moves is the note next to it.
     if (this.shown === null) this.shown = d.money;
     if (this.shown !== d.money) {
@@ -68,8 +75,9 @@ export class Hud {
     this.set(this.machine, parts.length ? `Plants: ${parts.join(', ')}` : 'Nothing planted');
     this.machine.dataset.status = tally.harvest ? 'ready' : tally.water || tally.light ? 'warn' : '';
     this.phoneChip(state.orders);
+    this.set(this.goalHead, goal.pinned ? 'Pinned' : 'Next up');
     this.set(this.goal, goal.text);
-    this.set(this.dist, distance < 3 ? 'Right here' : `${Math.round(distance)} m away`);
+    this.set(this.dist, distance === null ? '' : distance < 3 ? 'Right here' : `${Math.round(distance)} m away`);
   }
 
   /** The most pressing thing on the phone, or nothing at all. */
@@ -87,7 +95,7 @@ export class Hud {
   }
 
   /** A different game: nothing left over from the last one. */
-  reset() { this.shown = null; this.delta.className = 'delta'; this.toasts.replaceChildren(); }
+  reset() { this.shown = null; this.bannerNode.classList.remove('on'); this.delta.className = 'delta'; this.toasts.replaceChildren(); }
 
   /** no: why E won't do anything here. main/alt: labels for E and F. plant: state.plantInfo() for the pot being looked at. */
   setPrompt({ main, alt, plant, no } = {}) {
@@ -103,7 +111,7 @@ export class Hud {
     if (!plant) return;
     this.set(this.pName, plant.empty ? 'Empty pot' : plant.name);
     this.set(this.pStage, plant.empty ? '' : plant.mature ? 'Mature' : `${plant.stageName}, ${plant.left}s left`);
-    this.set(this.pStatus, plant.status + (!plant.empty && plant.mature && plant.perfect ? ' Never ran dry: bonus bud.' : ''));
+    this.set(this.pStatus, plant.status);
     const h = !plant.empty && !plant.mature && plant.help;
     this.set(this.pHelp, h ? [h.barrel && `Barrel: stays wet ${GEAR.barrel.wet}× as long.`, h.fan && `Breeze: grows ${Math.round((GEAR.fan.grow - 1) * 100)}% faster, dries quicker.`].filter(Boolean).join(' ') : '');
     this.pHelp.hidden = !this.pHelp.textContent;
@@ -126,6 +134,12 @@ export class Hud {
       el('span', {}, el('kbd', {}, 'E'), 'Put down'), a.type !== 'pot' && el('span', {}, el('kbd', {}, 'R'), 'Turn'),
       !(a.id && keep) && el('span', {}, el('kbd', {}, 'Q'), a.id ? 'Put away' : 'Cancel'), a.id && el('span', {}, el('kbd', {}, 'F'), 'Leave it'),
     ].filter(Boolean));
+  }
+
+  /** Big news, across the middle for a few seconds. */
+  banner(title, text) {
+    this.bannerHead.textContent = title; this.bannerText.textContent = text;
+    this.bannerNode.classList.remove('on'); void this.bannerNode.offsetWidth; this.bannerNode.classList.add('on');
   }
 
   toast(text, tone = '', ms = 2600) {

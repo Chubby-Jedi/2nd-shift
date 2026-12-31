@@ -47,13 +47,15 @@ export function budCluster(b, x, y, z, s, strain) {
   }
 }
 
-const GREEN = { porch: ['#5aa544', '#74bd4f'], couch: ['#4b8f52', '#6aa95c'], midnight: ['#2f8069', '#479c7a'] };
+const GREEN = { kush: ['#5aa544', '#74bd4f'], couch: ['#4b8f52', '#6aa95c'], midnight: ['#2f8069', '#479c7a'] };
 
 /** Where buds grow on a finished plant, measured from the soil. */
 const RIPE = 0.74;
 export const budSpot = (i) => (i === 0 ? { x: 0, y: RIPE + 0.03, z: 0, s: 0.131 } : { x: Math.cos((i - 1) * 1.65 + 0.5) * 0.12, y: RIPE * (0.52 + ((i - 1) % 2) * 0.24 - (i > 4 ? 0.2 : 0)), z: Math.sin((i - 1) * 1.65 + 0.5) * 0.12, s: 0.089 });
 
-function plantParts(b, strain, stage, bare) {
+/** cut: which buds are gone, as bits. */
+function plantParts(b, strain, stage, cut) {
+  const there = (i) => !((cut >> i) & 1);
   const [dark, light] = GREEN[strain];
   const stem = '#7fb052';
   if (stage === 0) {
@@ -75,22 +77,22 @@ function plantParts(b, strain, stage, bare) {
   }
   if (stage >= 4) {
     const s = stage === 4 ? 0.055 : 0.105;
-    if (!bare) budCluster(b, 0, height + s * 0.3, 0, s * 1.25, strain);
+    if (there(0)) budCluster(b, 0, height + s * 0.3, 0, s * 1.25, strain);
     for (let i = 0; i < 4; i++) {
       const a = i * 1.65 + 0.5;
       const y = height * (0.52 + (i % 2) * 0.24);
       const r = 0.12;
       b.box(Math.cos(a) * r * 0.5, y - 0.02, Math.sin(a) * r * 0.5, 0.014, 0.014, r, stem, 'solid', { ry: Math.PI / 2 - a });
-      if (!bare) budCluster(b, Math.cos(a) * r, y, Math.sin(a) * r, s * 0.85, strain);
+      if (there(i + 1)) budCluster(b, Math.cos(a) * r, y, Math.sin(a) * r, s * 0.85, strain);
     }
   }
 }
 
 const plantCache = new Map();
 /** Geometry is shared per strain and stage; the material is per plant so it can wilt. */
-export function plantMesh(strain, stage, material, bare = false) {
-  const key = `${strain}${stage}${bare}`;
-  if (!plantCache.has(key)) plantCache.set(key, make((b) => plantParts(b, strain, stage, bare)).children[0].geometry);
+export function plantMesh(strain, stage, material, cut = 0) {
+  const key = `${strain}:${stage}:${cut}`;
+  if (!plantCache.has(key)) plantCache.set(key, make((b) => plantParts(b, strain, stage, cut)).children[0].geometry);
   const mesh = new THREE.Mesh(plantCache.get(key), material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -129,11 +131,11 @@ export function seedParts(b, strain) {
   b.ball(0, 0.105, 0.022, 0.045, '#8a5a3c', 'solid', { sz: 0.5, sy: 1.25 });
 }
 
-export function bagParts(b, strain, crisp) {
+export function bagParts(b, strain) {
   const { bud } = STRAINS[strain];
   b.rbox(0, 0, 0, 0.17, 0.2, 0.07, 0.03, '#dcecf0');
   b.box(0, 0.185, 0, 0.17, 0.05, 0.012, '#c3dbe2');
-  b.box(0, 0.212, 0, 0.17, 0.012, 0.018, crisp ? '#ffc145' : '#e2574c');
+  b.box(0, 0.212, 0, 0.17, 0.012, 0.018, '#e2574c');
   b.box(0, 0.05, 0.036, 0.12, 0.085, 0.004, bud);
   b.box(0, 0.08, 0.039, 0.07, 0.02, 0.003, '#fff4e2');
 }
@@ -193,8 +195,7 @@ export function renderIcons(renderer, furniture = {}, tools = {}) {
   for (const s of Object.keys(STRAINS)) {
     shots[`seed:${s}`] = model(seedParts, s);
     shots[`bud:${s}`] = model((b) => budCluster(b, 0, 0, 0, 0.1, s));
-    shots[`bag:${s}:plain`] = model(bagParts, s, false);
-    shots[`bag:${s}:crisp`] = model(bagParts, s, true);
+    shots[`bag:${s}`] = model(bagParts, s);
   }
   const canvas = document.createElement('canvas');
   const c = canvas.getContext('2d');
@@ -206,8 +207,8 @@ export function renderIcons(renderer, furniture = {}, tools = {}) {
   const ball = new THREE.Sphere();
   let size = 0;
   const all = Object.entries(shots);
-  // Bags and buds again, last and larger: you handle those up close when packing
-  for (const [key, obj] of [...all, ...all.filter(([k]) => /^(bag|bud):/.test(k)).map(([k, o]) => [`big:${k}`, o])]) {
+  // Buds again, last and larger: you handle those up close when packing
+  for (const [key, obj] of [...all, ...all.filter(([k]) => /^bud:/.test(k)).map(([k, o]) => [`big:${k}`, o])]) {
     const want = key.startsWith('big:') ? 320 : 144;
     if (want !== size) { size = canvas.width = canvas.height = want; renderer.setSize(size, size, false); }
     scene.add(obj);

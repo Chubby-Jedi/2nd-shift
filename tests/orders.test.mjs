@@ -26,8 +26,8 @@ test('nobody texts before the first harvest, then someone does', () => {
   g.data.stats.harvested = 4;
   const o = text(g);
   assert.equal(o.who, 'nadine');
-  assert.equal(o.qty, 2, 'the first order is small');
-  assert.equal(o.strain, 'porch', 'and for something you can grow');
+  assert.equal(o.qty, ORDERS.first, 'the first order is small');
+  assert.equal(o.strain, 'kush', 'and for something you can grow');
 });
 
 test('a delivery pays exactly once and earns reputation and a heart', () => {
@@ -37,31 +37,19 @@ test('a delivery pays exactly once and earns reputation and a heart', () => {
   assert.ok(g.orders.accept(o.id).ok);
   assert.ok(!g.orders.accept(o.id).ok);
   assert.ok(!g.orders.deliver(o.id).ok, 'not without bags');
-  g.data.bags.porch = { crisp: 1, plain: o.qty };
+  g.data.bags.kush = o.qty + 1;
   const bill = g.orders.bill(o);
-  const goods = o.qty * o.unit;
+  const goods = Math.round(o.qty * o.unit);
   assert.equal(bill.total, goods + Math.round(goods * ORDERS.quickTip));
   const before = g.data.money;
   assert.ok(g.orders.deliver(o.id).ok);
   assert.equal(g.data.money, before + bill.total);
-  assert.deepEqual(g.data.bags.porch, { crisp: 1, plain: 0 }, 'plain bags go first');
+  assert.equal(g.data.bags.kush, 1);
   assert.equal(g.data.clients.nadine.hearts, 1);
-  assert.equal(g.data.rep, o.qty * ORDERS.repBag + ORDERS.repTrip);
+  assert.equal(g.data.rep, Math.round(o.qty * ORDERS.repBag) + ORDERS.repTrip);
   const after = clone(g.data);
   assert.ok(!g.orders.deliver(o.id).ok);
   assert.deepEqual(clone(g.data), after, 'a second try changes nothing');
-});
-
-test('crisp-only customers turn plain bags down', () => {
-  const g = busy({ rep: 30 });
-  const o = { ...text(g), who: 'odette', crisp: true, strain: 'couch', qty: 2 };
-  g.data.orders.list = [o];
-  g.orders.accept(o.id);
-  g.data.bags.couch = { crisp: 1, plain: 9 };
-  assert.ok(!g.orders.deliver(o.id).ok);
-  g.data.bags.couch.crisp = 2;
-  assert.ok(g.orders.deliver(o.id).ok);
-  assert.deepEqual(g.data.bags.couch, { crisp: 0, plain: 9 });
 });
 
 test('missing or cancelling a promise costs, ignoring a text does not', () => {
@@ -93,23 +81,23 @@ test('promised bags stay out of the default sale, but selling them is still your
   const g = busy();
   const o = text(g);
   g.orders.accept(o.id);
-  g.data.bags.porch = { crisp: 1, plain: 2 };
-  assert.deepEqual(g.bestCart('dez').porch, { crisp: 1, plain: 0 });
-  assert.ok(g.quote('dez', { porch: { crisp: 1, plain: 2 } }).ok);
-  g.data.bags.porch = { crisp: 0, plain: 1 };
-  assert.deepEqual(g.bestCart('dez').porch, { crisp: 0, plain: 0 }, 'all spoken for');
+  g.data.bags.kush = o.qty + 1;
+  assert.equal(g.bestCart('dez').kush, 1);
+  assert.ok(g.quote('dez', { kush: o.qty + 1 }).ok);
+  g.data.bags.kush = 1;
+  assert.equal(g.bestCart('dez').kush, 0, 'all spoken for');
 });
 
 test('an extra bag only if they asked for one', () => {
   const g = busy();
   const o = text(g);
   g.orders.accept(o.id);
-  g.data.bags.porch.plain = 10;
+  g.data.bags.kush = 30;
   o.more = false;
   assert.ok(!g.orders.deliver(o.id, true).ok);
   o.more = true;
   assert.equal(g.orders.deliver(o.id, true).count, o.qty + 1);
-  assert.equal(g.data.bags.porch.plain, 10 - o.qty - 1);
+  assert.equal(g.data.bags.kush, 30 - o.qty - 1);
 });
 
 test('ranks unlock people, and everyone texts sooner or later', () => {
@@ -118,8 +106,8 @@ test('ranks unlock people, and everyone texts sooner or later', () => {
   let up = 0;
   g.addEventListener('rank', () => { up++; });
   assert.ok(!g.orders.knows('odette'));
-  g.data.bags.porch.plain = 1;
-  g.sell('dez', { porch: { plain: 1, crisp: 0 } });
+  g.data.bags.kush = 1;
+  g.sell('dez', { kush: 1 });
   assert.equal(up, 1);
   assert.ok(g.orders.knows('odette'));
   let n = 7;

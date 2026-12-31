@@ -19,10 +19,10 @@ try {
   const buy = async (name) => { await (await ware(page, name)).click(); await page.waitForTimeout(180); await frames(); };
   const think = () => page.waitForTimeout(550); // the next tier can't be bought by the same double-click
   await buy('Big Can'); await think(); await buy('Shower Can'); await buy('Foot Sealer'); await think(); await buy('Bag-O-Matic'); await buy('Grow light');
-  await buy('3 × 5 empty baggies');
+  await buy('3 × 10 empty baggies');
   let d = await data();
-  assert.equal(d.money, 1167 - 40 - 130 - 90 - 240 - 60 - 15);
-  assert.deepEqual([d.can.level, d.packing, d.lights, d.baggies], [2, 2, 2, 23]);
+  assert.equal(d.money, 1167 - 40 - 130 - 90 - 240 - 60 - 3 * 5);
+  assert.deepEqual([d.can.level, d.packing, d.lights, d.baggies], [2, 2, 2, 50]);
   for (const shelf of ['Growing', 'Packaging']) { await page.locator('.tab', { hasText: shelf }).click(); assert.equal(await page.locator('.ware', { has: page.locator('.done') }).locator('.buy').count(), 0); assert.equal(await page.locator('.done').count(), 1, shelf); }
   log('bought every upgrade, books balance');
   await kb.press('Escape');
@@ -33,8 +33,8 @@ try {
     const s = g.state;
     const l = s.place('light', -22.64, -13, 0).item;
     for (const q of s.freeSlots(l).slice(0, 2)) s.place('pot', q.x, q.z);
-    s.data.seeds.porch = 2;
-    for (const p of s.pots) s.plant(p.id, 'porch');
+    s.data.seeds.kush = 2;
+    for (const p of s.pots) s.plant(p.id, 'kush');
     g.player.place({ x: -22.4, z: -11.9, yaw: 0, pitch: 0 });
   });
   await use(`item:${(await data()).placed[1].id}`);
@@ -76,17 +76,17 @@ try {
   await page.waitForSelector('body[data-ready]');
   await page.click('text=Continue');
   d = await data();
-  assert.equal(d.buds.porch, 0);
+  assert.equal(d.buds.kush, 0);
   assert.equal(await G(() => window.__game.state.pots.filter((p) => window.__game.state.plantInfo(p).mature).length), 2);
   for (const p of d.placed.filter((q) => q.type === 'pot')) { await use(`item:${p.id}`); await work(); }
-  assert.equal((await data()).buds.porch, 8);
+  assert.equal((await data()).buds.kush, 20);
   log('quit mid-harvest: plant kept, then harvested once');
 
   await G(() => window.__game.player.place({ x: -20.3, z: -12.4, yaw: 0, pitch: 0 }));
   await packAll();
   d = await data();
-  assert.equal(d.bags.porch.crisp + d.bags.porch.plain, 8);
-  log('Bag-O-Matic packed 8 bags in rounds of 4');
+  assert.equal(d.bags.kush, 20);
+  log('Bag-O-Matic packed 20 bags in rounds of 10');
 
   await G(() => window.__game.player.place({ x: -18.3, z: 19.8, yaw: 3.1, pitch: 0 }));
   await sellTo('vern');
@@ -95,7 +95,8 @@ try {
   await use('bed', 'dialog');
   await choose('Sleep until');
   await until((n) => window.__game.state.data.clock.day > n, day);
-  assert.equal((await data()).customers.vern.appetite, 12);
+  await until(() => window.__game.panels.kind === 'summary'); await page.keyboard.press('KeyE');
+  assert.equal((await data()).customers.vern.appetite, 30);
   log('slept, customers are hungry again');
   assert.deepEqual(errors, []);
   log('UPGRADES OK');

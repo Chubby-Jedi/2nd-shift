@@ -19,7 +19,7 @@ try {
   // ---- Hotbar ----
   assert.equal(await page.locator('.hotbar .hot').count(), 10);
   assert.deepEqual(await page.locator('.hot kbd').allInnerTexts(), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']);
-  for (const [k, i, h] of [['Digit2', 1, 'scissors'], ['Digit3', 2, 'light'], ['Digit4', 3, 'pot'], ['Digit5', 4, 'seed:porch'], ['Digit0', 9, null], ['Digit1', 0, 'can:0']]) {
+  for (const [k, i, h] of [['Digit2', 1, 'scissors'], ['Digit3', 2, 'light'], ['Digit4', 3, 'pot'], ['Digit5', 4, 'seed:kush'], ['Digit0', 9, null], ['Digit1', 0, 'can:0']]) {
     await kb.press(k);
     assert.equal(await pick(), i, k);
     assert.equal(await page.locator('.hot[aria-pressed="true"]').getAttribute('data-slot'), String(i));
@@ -72,9 +72,9 @@ try {
   await drag(0, 9);
   assert.deepEqual([(await bar())[0], (await bar())[9]], [null, 'canx1']);
   await page.locator('.hot[data-slot="5"]').click({ button: 'right' }); await frames();
-  assert.deepEqual([(await bar())[0], (await bar())[5]], ['baggiesx4', 'baggiesx4'], 'right click splits');
+  assert.deepEqual([(await bar())[0], (await bar())[5]], ['baggiesx10', 'baggiesx10'], 'right click splits');
   await drag(0, 5);
-  assert.deepEqual([(await bar())[0], (await bar())[5]], [null, 'baggiesx8'], 'the same thing combines');
+  assert.deepEqual([(await bar())[0], (await bar())[5]], [null, 'baggiesx20'], 'the same thing combines');
   await drag(1, 3); assert.deepEqual([(await bar())[1], (await bar())[3]], ['potx2', 'scissorsx1'], 'different things swap');
   await page.mouse.move(...await slot(3)); await page.mouse.down(); await page.mouse.move(320, 20, { steps: 4 }); await page.mouse.up(); await frames();
   assert.equal((await bar())[3], 'scissorsx1', 'dropped on nothing goes back');
@@ -82,7 +82,7 @@ try {
   log('drag, combine, split, swap');
 
   // ---- More kinds of thing than slots ----
-  await G(() => { const { state } = window.__game; const d = state.data; for (const s of ['porch', 'couch', 'midnight']) { d.seeds[s] += 2; d.buds[s] += 3; d.bags[s].crisp += 1; d.bags[s].plain += 2; } state.changed(); window.__game.panels.refresh(); });
+  await G(() => { const { state } = window.__game; const d = state.data; for (const s of ['kush', 'couch', 'midnight']) { d.seeds[s] += 2; d.buds[s] += 3; d.bags[s] += 3; } state.changed(); window.__game.panels.refresh(); });
   const rich = await owned();
   assert.ok((await bar()).every(Boolean), 'all ten are full');
   const extra = page.locator('.loose button');
@@ -104,12 +104,12 @@ try {
   await G(() => {
     const g = window.__game; const s = g.state; const d = s.data;
     const { item: l } = s.place('light', -22.4, -13.2, 0); d.pots = 3; for (const f of s.freeSlots(l)) s.place('pot', f.x, f.z);
-    s.pots.forEach((p, i) => { s.plant(p.id, 'porch'); if (i < 2) { p.plant.watered = true; p.plant.water = 1; p.plant.grown = 90; } });
+    s.pots.forEach((p, i) => { s.plant(p.id, 'kush'); if (i < 2) { p.plant.watered = true; p.plant.water = 1; p.plant.grown = 90; } });
     s.changed();
   });
   await creep(-22.5, -11.9, 0.28);
   const [ripe, other, dry] = await G(() => window.__game.state.pots.map((p) => `item:${p.id}`));
-  const start = await owned();
+  const start = await owned(); const buds0 = (await data()).buds.kush;
   const p3 = await at();
   const press = async (id) => { await use(id); await until(() => window.__game.jobs.busy, null, 5000); };
   const back = async () => { await frames(); assert.deepEqual(await G(() => [window.__game.jobs.busy, window.__game.panels.open, window.__game.greenhouse.bare]), [false, false, null]); };
@@ -124,23 +124,25 @@ try {
   assert.ok(await G(() => window.__game.jobs.job.rules.left.size < window.__game.jobs.job.rules.count), 'one is cut');
   await kb.press('Escape'); // the browser gives the mouse back: stops the job, not the game
   await back(); assert.equal(await G(() => window.__game.mode), 'play');
-  assert.equal(await owned(), start, 'harvest called off'); assert.ok(await G((i) => window.__game.state.item(Number(i.slice(5))).plant, ripe));
-  await press(ripe); await kb.press('Tab'); assert.equal(await G(() => window.__game.panels.kind), 'phone', 'Tab leaves the job for the phone'); await kb.press('Tab'); await back(); assert.equal(await owned(), start);
-  await press(ripe); await G(() => window.__game.pause()); await page.click('button:has-text("Resume")'); await back(); assert.equal(await owned(), start);
+  const banked = (await data()).buds.kush - buds0; assert.equal(banked % 2, 0); assert.ok(banked >= 2 && banked < 10, `kept what was cut: ${banked}`);
+  assert.equal(await G((i) => window.__game.state.item(Number(i.slice(5))).plant.cut.toString(2).replace(/0/g, '').length, ripe), banked / 2, 'and the plant knows which');
+  const partly = await owned(); assert.ok(await G((i) => window.__game.state.item(Number(i.slice(5))).plant, ripe));
+  await press(ripe); await kb.press('Tab'); assert.equal(await G(() => window.__game.panels.kind), 'phone', 'Tab leaves the job for the phone'); await kb.press('Tab'); await back(); assert.equal(await owned(), partly);
+  await press(ripe); await G(() => window.__game.pause()); await page.click('button:has-text("Resume")'); await back(); assert.equal(await owned(), partly);
   const p4 = await at(); assert.ok(Math.hypot(p4[0] - p3[0], p4[1] - p3[1]) < 0.01, 'the camera leaning in never moves you');
   log('called off by Q, Escape, Tab and pausing: nothing lost, nothing gained');
 
-  const buds = (await data()).buds.porch;
+  const buds = (await data()).buds.kush;
   await press(ripe);
-  await G(() => { const { state } = window.__game; const real = state.harvest.bind(state); window.__harvests = 0; state.harvest = (id) => { window.__harvests++; return real(id); }; });
-  const hammer = G(() => new Promise((r) => { let n = 0; const t = setInterval(() => { dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' })); window.__game.jobs.job && window.__game.jobs.finish(); if (++n > 40 || !window.__game.jobs.busy) { clearInterval(t); r(); } }, 50); })).catch(() => {});
+  await G(() => { const { state } = window.__game; const real = state.harvest.bind(state); window.__harvests = 0; state.harvest = (...a) => { window.__harvests++; return real(...a); }; });
+  const hammer = G(() => new Promise((r) => { let n = 0; const t = setInterval(() => { dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' })); const { jobs } = window.__game; if (jobs.job) { for (const i of [...jobs.job.rules.left]) jobs.job.rules.snip(i, 0); jobs.finish(); } if (++n > 40 || !window.__game.jobs.busy) { clearInterval(t); r(); } }, 50); })).catch(() => {});
   await hammer; await idle();
   assert.equal(await G(() => window.__harvests), 1, 'finished once, however hard you hammer');
-  assert.ok([3, 4].includes((await data()).buds.porch - buds), 'one plant, one yield');
+  assert.equal((await data()).buds.kush - buds, 10 - banked, 'one plant, ten in all');
   assert.ok(await G((i) => window.__game.state.item(Number(i.slice(5))).plant, other), 'the neighbour was left alone');
-  const got = (await data()).buds.porch;
+  const got = (await data()).buds.kush;
   await use(other); await work();
-  assert.ok([3, 4].includes((await data()).buds.porch - got)); assert.equal(await G((i) => window.__game.state.item(Number(i.slice(5))).plant, other), null);
+  assert.equal((await data()).buds.kush - got, 10); assert.equal(await G((i) => window.__game.state.item(Number(i.slice(5))).plant, other), null);
   const charges = (await data()).can.charges;
   await use(dry); await work();
   assert.equal((await data()).can.charges, charges - 1); assert.ok(await G((i) => window.__game.state.item(Number(i.slice(5))).plant.water > 0.9, dry));
@@ -150,31 +152,30 @@ try {
   await G(() => window.__game.player.place({ x: -20.3, z: -12.4, yaw: -1.5, pitch: -0.3 }));
   await use('bench', 'pack');
   const strain = await G(() => window.__game.packing.strain);
-  const tally = async () => { const d = await data(); return [d.buds[strain], d.baggies, d.bags[strain].crisp, d.bags[strain].plain, d.stats.packed]; };
+  const tally = async () => { const d = await data(); return [d.buds[strain], d.baggies, d.bags[strain], d.stats.packed]; };
   let was = await tally();
   const step = async (by, why) => { const now = await tally(); assert.deepEqual(now, was.map((n, i) => n + by[i]), why); was = now; };
-  await dragBud('.packing h2'); await step([0, 0, 0, 0, 0], 'dropped beside the bag: back on the tray');
-  await dragBud(); await step([-1, -1, 1, 0, 1], 'in the open end: one Crisp');
-  await dragBud('.pack-goal .pack-note'); await step([0, 0, 0, 0, 0], 'under the bag is still a miss');
-  await dragBud('.pack-bag'); await step([-1, -1, 0, 1, 1], 'on the bag: one Plain');
+  await dragBud('.packing h2'); await step([0, 0, 0, 0], 'dropped beside the bag: back on the tray');
+  await dragBud(); await step([-2, -2, 2, 2], 'two at a time from the kitchen table');
+  for (const at of ['.pack-goal .pack-note', '.pack-bag', '.pack-goal']) { await dragBud(at); await step([-2, -2, 2, 2], `${at}: anywhere on the mat will do`); }
   // Leaving with it in your fingers, letting go twice, losing the window
-  const bud = await page.locator('.pack-bud').boundingBox(); const mouth = await page.locator('.pack-mouth').boundingBox();
+  const bud = await page.locator('.pack-bud').boundingBox(); const mouth = await page.locator('.pack-goal').boundingBox();
   const lift = async () => { await page.mouse.move(bud.x + 20, bud.y + 20); await page.mouse.down(); await page.mouse.move(mouth.x + mouth.width / 2, mouth.y + mouth.height / 2, { steps: 3 }); };
-  await lift(); assert.equal(await page.locator('.pack-play.aiming.crisp').count(), 1, 'the target lights up');
-  await G(() => dispatchEvent(new Event('blur'))); await page.mouse.up(); await step([0, 0, 0, 0, 0], 'interrupted: nothing used');
-  await lift(); await kb.press('Escape'); await page.mouse.up(); await frames(); await step([0, 0, 0, 0, 0], 'left halfway: nothing used');
+  await lift(); assert.equal(await page.locator('.pack-play.aiming.over').count(), 1, 'the target lights up');
+  await G(() => dispatchEvent(new Event('blur'))); await page.mouse.up(); await step([0, 0, 0, 0], 'interrupted: nothing used');
+  await lift(); await kb.press('Escape'); await page.mouse.up(); await frames(); await step([0, 0, 0, 0], 'left halfway: nothing used');
   assert.ok(await G(() => window.__game.greenhouse.bench.visible));
   await until(() => window.__game.mode === 'play' && !window.__game.panels.open);
   await use('bench', 'pack');
   // Letting go once is one bag, whatever else arrives with it
   await lift(); await page.mouse.up();
   await G(() => { const p = window.__game.packing; for (let i = 0; i < 9; i++) for (const t of ['pointerup', 'pointercancel']) dispatchEvent(new PointerEvent(t, { pointerId: 1 })); p.letGo(); });
-  await step([-1, -1, 1, 0, 1], 'one drop, one bag');
+  await step([-2, -2, 2, 2], 'one drop, one handful');
   await G(() => { window.__game.state.data.baggies = 1; window.__game.packing.refresh(); }); was = await tally();
-  await kb.press('KeyE'); await page.waitForTimeout(300); await step([-1, -1, 0, 1, 1], 'E stuffs one in');
-  await kb.press('KeyE'); await page.waitForTimeout(300); await kb.press('KeyE'); await step([0, 0, 0, 0, 0], 'no baggies, no bag');
+  await kb.press('KeyE'); await page.waitForTimeout(300); await step([-1, -1, 1, 1], 'E packs too, and one baggie is one bag');
+  await kb.press('KeyE'); await page.waitForTimeout(300); await kb.press('KeyE'); await step([0, 0, 0, 0], 'no baggies, no bag');
   assert.equal(await page.locator('.pack-bud').isVisible(), false); assert.match(await page.locator('.packing .line').innerText(), /Out of baggies/);
-  await kb.press('Escape'); await frames(); await step([0, 0, 0, 0, 0]);
+  await kb.press('Escape'); await frames(); await step([0, 0, 0, 0]);
   assert.equal(await page.locator('.symbol, .ticket, .pad').count(), 0);
   log('packing: drag and drop, a miss costs nothing, and one drop is one bag however it is interrupted');
 

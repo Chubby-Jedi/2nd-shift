@@ -160,8 +160,8 @@ async function tend() {
     await work();
   }
 }
-/** Drag what's on the tray into the open end of the bag. at: a selector to drop it on instead. */
-async function dragBud(at = '.pack-mouth') {
+/** Drag what's on the tray into the bag. at: a selector to drop it on instead. */
+async function dragBud(at = '.pack-goal') {
   const mid = async (q) => { const b = await page.locator(q).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   await page.mouse.move(...await mid('.pack-bud')); await page.mouse.down();
   await page.mouse.move(...await mid(at), { steps: 4 }); await page.mouse.up();

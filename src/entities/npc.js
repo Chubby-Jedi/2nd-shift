@@ -8,7 +8,25 @@ export const PEOPLE = {
   dez: { name: 'Dez', x: 0.2, z: 13.2, face: Math.PI, y: 0.18 },
   pilar: { name: 'Pilar', x: 4.1, z: -12.6, face: -Math.PI / 2, y: 0.16 },
   vern: { name: 'Vern', x: -18.05, z: 22.3, face: Math.PI, y: 0.15, sits: true },
+  // Night Watch. beat: where they walk, up and down the pavement on their side of the street
+  officer1: { name: 'Officer Pell', x: 17, z: -5.75, face: -Math.PI / 2, y: 0.15, beat: [[17, -5.75], [-42, -5.75]] },
+  officer2: { name: 'Officer Budge', x: -40, z: 5.65, face: Math.PI / 2, y: 0.15, beat: [[-40, 5.65], [17, 5.65]] },
 };
+export const OFFICERS = Object.keys(PEOPLE).filter((id) => PEOPLE[id].beat);
+
+/** What a torch throws on the pavement ahead. Paint, not a real light: those cost every surface in the street. */
+function torchPool() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgb(255 240 200 / .8)'); r.addColorStop(0.5, 'rgb(255 232 180 / .32)'); r.addColorStop(1, 'rgb(255 225 160 / 0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 2.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  m.position.set(-0.2, 0.03, 2.1);
+  m.userData.unseen = true;
+  return m;
+}
 
 /** Soft patch of shade that pins someone to the floor, whatever the shadow setting. */
 let blob;
@@ -97,6 +115,12 @@ export class NPC {
     const sit = def.sits;
     this.focus = new THREE.Vector3(def.x, def.y + (sit ? 1.35 : 1.45), def.z);
     if (!sit) this.collider = cols.addAt(def.x, def.z, 0.6, 0.6);
+    this.held = Array.from({ length: 8 }, () => new THREE.Quaternion());
+    if (def.beat) {
+      Object.assign(this, { off: true, gait: 0, rest: 0, leg: 0 });
+      this.model.root.add(torchPool());
+      this.model.root.visible = this.collider.enabled = false;
+    }
     if (id === 'dez') {
       this.ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 3), new THREE.MeshStandardMaterial({ color: '#d8692c', roughness: 0.75 }));
       this.ball.castShadow = true;
@@ -109,6 +133,43 @@ export class NPC {
   }
 
   greet() { this.wave = 1.6; }
+
+  /** On the street or off it. They start each night from the end of their beat. */
+  duty(on) {
+    if (on !== this.off) return;
+    this.off = !on;
+    const { def } = this;
+    if (on) { Object.assign(this, { x: def.x, z: def.z, face: def.face, leg: 1, rest: 0, gait: 0 }); this.place(); }
+    this.model.root.visible = this.collider.enabled = on;
+  }
+
+  /** Body, collision and the spot you look at, all moved together. */
+  place() {
+    this.cols.move(this.collider, this.x, this.z);
+    this.focus.x = this.x; this.focus.z = this.z;
+    this.model.root.position.set(this.x, this.def.y, this.z);
+    this.model.root.rotation.y = this.face;
+  }
+
+  /** Up the street, a look around, and back down it. Stops for anyone in the way. */
+  patrol(dt, player) {
+    const [tx, tz] = this.def.beat[this.leg];
+    const dx = tx - this.x;
+    const dz = tz - this.z;
+    const left = Math.hypot(dx, dz);
+    const near = Math.hypot(player.x - this.x, player.z - this.z);
+    if (left < 0.1 && this.rest <= 0) { this.leg = 1 - this.leg; this.rest = 3 + Math.random() * 3; }
+    this.rest = Math.max(0, this.rest - dt);
+    const step = this.rest <= 0 && left >= 0.1 && near > 1.7 && !(this.said > 0);
+    this.gait += ((step ? 1 : 0) - this.gait) * Math.min(1, dt * 7);
+    const facing = near < 2.6 ? Math.atan2(player.x - this.x, player.z - this.z) : step ? Math.atan2(dx, dz) : this.face;
+    const off = Math.atan2(Math.sin(facing - this.face), Math.cos(facing - this.face));
+    this.face += THREE.MathUtils.clamp(off, -dt * 4, dt * 4);
+    if (step) { const go = Math.min(left, dt * STRIDE * this.gait * Math.max(0, Math.cos(off))); this.x += (dx / left) * go; this.z += (dz / left) * go; }
+    this.place();
+    this.attention(dt, player);
+    this.play(dt, this.gait);
+  }
 
   /** They have something to say: mouth and hands go for about as long as it takes to read. */
   say(text) { this.said = THREE.MathUtils.clamp(String(text).length * 0.045, 1, 5); }
@@ -126,6 +187,7 @@ export class NPC {
     this.said = Math.max(0, this.said - dt);
     this.talk += ((this.said > 0 ? 1 : 0) - this.talk) * Math.min(1, dt * 6);
     if (this.id === 'dez') this.stroll(dt, player);
+    else if (this.def.beat) this.patrol(dt, player);
     else this.idle(dt, player);
   }
 
@@ -235,10 +297,11 @@ export class NPC {
     clips.walk?.setEffectiveWeight(gait * (1 - this.hello));
     clips.idle.setEffectiveWeight((1 - gait) * (1 - this.hello));
     // The mixer skips bones that didn't change, so undo last frame's head turn or it piles up
-    const aimed = [bones.chest, bones.neck, bones.head, bones.upperarmR, bones.forearmR, bones.handR, bones.upperarmL, bones.forearmL];
-    aimed.forEach((b, i) => this.posed && b.quaternion.copy(this.posed[i]));
+    const aimed = (this.aimed ??= [bones.chest, bones.neck, bones.head, bones.upperarmR, bones.forearmR, bones.handR, bones.upperarmL, bones.forearmL]);
+    if (this.posed) aimed.forEach((b, i) => b.quaternion.copy(this.held[i]));
     mixer.update(dt);
-    this.posed = aimed.map((b) => b.quaternion.clone());
+    aimed.forEach((b, i) => this.held[i].copy(b.quaternion));
+    this.posed = true;
     bones.neck.rotateY(this.turn * 0.3);
     bones.head.rotateY(this.turn * 0.45);
     // Weight from one foot to the other, now and then a look down, and a nod when you walk up

@@ -138,7 +138,7 @@ try {
     const box = state.placed.find((p) => p.type === 'lamp'); const at = [box.x, box.z, box.rot];
     const moves = async (n) => { for (let i = 0; i < n; i++) { state.move(box.id, at[0] + (i % 2 ? 0 : 0.6), at[1], at[2]); await wait(1); } await wait(4); return mem(); };
     const [a, b] = [await moves(4), await moves(24)];
-    d.bags.porch.plain = 300; const sales = async (n) => { for (let i = 0; i < n; i++) { d.customers.dez.appetite = 12; g.player.place({ x: 0.2, z: 11.6, yaw: Math.PI, pitch: 0 }); g.sell('dez', state.bestCart('dez')); for (let k = 0; k < 400 && g.panels.kind !== 'receipt'; k++) await wait(1); await wait(2); g.closePanel(); await wait(2); } return mem(); };
+    d.bags.kush = 300; const sales = async (n) => { for (let i = 0; i < n; i++) { d.customers.dez.appetite = 24; g.player.place({ x: 0.2, z: 11.6, yaw: Math.PI, pitch: 0 }); g.sell('dez', state.bestCart('dez')); for (let k = 0; k < 400 && g.panels.kind !== 'receipt'; k++) await wait(1); await wait(2); g.closePanel(); await wait(2); } return mem(); };
     const [c, e] = [await sales(2), await sales(4)];
     return { bare, full, a, b, c, e, kids: g.scene.children.length };
   });

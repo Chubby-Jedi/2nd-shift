@@ -17,7 +17,6 @@ const send = (who, qty, strain, more = false) => G(([who, qty, strain, more]) =>
   data.orders.next = 9999;
   data.orders.list = data.orders.list.filter((o) => o.who !== who);
   const o = { ...orders.offer(), who, qty, strain, more };
-  o.crisp = ['odette', 'fivec'].includes(who);
   o.unit = orders.unit(who, strain);
   data.orders.list = [...data.orders.list.filter((x) => x.id !== o.id), o];
 }, [who, qty, strain, more]);
@@ -61,7 +60,7 @@ try {
   await G(() => { window.__game.state.data.rep = 500; });
   await kb.press('Tab');
   await app('Deliveries');
-  const cancel = page.locator('.phone .taken .reply button');
+  const cancel = page.locator('.phone .taken .reply button:last-child');
   await cancel.click();
   assert.equal(await G(() => window.__game.state.orders.active.length), 1, 'asks first');
   await cancel.click();
@@ -70,15 +69,15 @@ try {
   log('accepted, cancelled, reputation down');
 
   // Every door in the neighborhood, on foot
-  await G(() => { const g = window.__game; g.state.data.orders.list = []; for (const b of Object.values(g.state.data.bags)) Object.assign(b, { crisp: 20, plain: 20 }); });
+  await G(() => { const g = window.__game; g.state.data.orders.list = []; for (const s in g.state.data.bags) g.state.data.bags[s] = 40; });
   await walk([-20.5, -9.6]);
   if (await G(() => !window.__game.city.apartment.door.open)) await use('door');
   const trips = [
-    { who: 'nadine', name: 'Nadine', qty: 2, strain: 'porch', way: [[-20.5, -6.2], [-36.5, -6.3]] },
+    { who: 'nadine', name: 'Nadine', qty: 2, strain: 'kush', way: [[-20.5, -6.2], [-36.5, -6.3]] },
     { who: 'boyd', name: 'Boyd', qty: 3, strain: 'midnight', more: true, way: [[-32.8, -6], [-32.8, 6], [-39.5, 6.3]] },
     { who: 'odette', name: 'Odette', qty: 3, strain: 'couch', way: [[-30, 6.2], [-30, 0], [11.2, 0], [11.2, -5.9], [14.5, -6.3]] },
     { who: 'fivec', name: 'Unit 5C', qty: 6, strain: 'midnight', way: [[15, -6], [40.5, -6.1]] },
-    { who: 'twins', name: 'Kip and Skip', qty: 5, strain: 'porch', way: [[35, -6.2], [35, 6.2], [37.5, 6.3]] },
+    { who: 'twins', name: 'Kip and Skip', qty: 5, strain: 'kush', way: [[35, -6.2], [35, 6.2], [37.5, 6.3]] },
   ];
   for (const t of trips) {
     await send(t.who, t.qty, t.strain, t.more);
@@ -108,7 +107,7 @@ try {
     assert.equal(await props(), things, 'the bag and the cash are put away');
     assert.equal(now.money - was.money, pays, 'paid what the button said, once');
     assert.equal(now.stats.delivered - was.stats.delivered, 1);
-    const count = (d) => d.bags[t.strain].crisp + d.bags[t.strain].plain;
+    const count = (d) => d.bags[t.strain];
     assert.equal(count(was) - count(now), n);
     assert.equal(now.clients[t.who].hearts, 1);
     assert.equal(await G(() => JSON.parse(localStorage.getItem('2nd-shift/save')).money), now.money, 'saved straight away');
@@ -123,7 +122,7 @@ try {
   assert.equal(await page.locator('.choice').count(), 1);
   await kb.press('KeyE');
   await send('twins', 6, 'couch');
-  await G(() => Object.assign(window.__game.state.data.bags.couch, { crisp: 1, plain: 2 }));
+  await G(() => { window.__game.state.data.bags.couch = 3; });
   await kb.press('Tab'); await app('Messages'); await say('Kip and Skip'); await kb.press('Tab');
   await use('door:twins', 'dialog');
   assert.match(await page.locator('.line').innerText(), /You have 3/);

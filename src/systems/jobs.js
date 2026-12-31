@@ -56,6 +56,7 @@ export class Jobs {
   end() {
     const { job } = this;
     this.job = null;
+    this.last = job;
     this.ring.visible = false;
     this.water.count = this.marks.count = 0;
     if (!job) return;
@@ -101,7 +102,7 @@ export class Jobs {
       this.point();
       const [dx, dy] = input.takeLook();
       const keys = dt * 1.5;
-      if (input.locked) { this.cursor.x += dx * k / camera.aspect * 1.2; this.cursor.y -= dy * k; }
+      if (input.steering) { this.cursor.x += dx * k / camera.aspect * 1.2; this.cursor.y -= dy * k; }
       this.cursor.x += ((input.held('KeyD') || input.held('ArrowRight')) - (input.held('KeyA') || input.held('ArrowLeft'))) * keys;
       this.cursor.y += ((input.held('KeyW') || input.held('ArrowUp')) - (input.held('KeyS') || input.held('ArrowDown'))) * keys;
       this.cursor.x = Math.max(-0.95, Math.min(0.95, this.cursor.x));
@@ -118,7 +119,7 @@ export class Jobs {
   /** Without a captured mouse, the job follows the real pointer. */
   point() {
     const { input } = this.game;
-    if (input.locked || !input.moved) return;
+    if (input.steering || !input.moved) return;
     input.moved = false;
     this.cursor.x = (input.px / innerWidth) * 2 - 1;
     this.cursor.y = 1 - (input.py / innerHeight) * 2;
@@ -283,10 +284,10 @@ export class Jobs {
 
   // ---- Harvesting ----
   /** view: the greenhouse's record of this pot, for the plant's exact pose. */
-  startHarvest(view, strain, count, colours, done) {
+  startHarvest(view, strain, count, taken, colours, done) {
     const { game } = this;
     const { sound, settings } = game;
-    const rules = new HarvestJob(count);
+    const rules = new HarvestJob(count, taken);
     const pot = view.it;
     const { dir, far } = this.approach(pot.x, pot.z, 0.98, game.state.lightFor(pot));
     const side = new THREE.Vector3(dir.z, 0, -dir.x);
@@ -335,13 +336,15 @@ export class Jobs {
       sound.play('snip');
       sound.pluck(rules.count - rules.left.size + Math.min(3, streak - 1));
     };
+    for (const [i, b] of buds.entries()) if (!rules.left.has(i)) b.g.visible = false; // cut on an earlier visit
     game.greenhouse.bare = pot.id;
     this.begin({
       kind: 'harvest', pot: pot.id, title: 'Harvest', hint: 'Click each bud, or hold and sweep across them', props: [right, left, ...buds.map((b) => b.g)], outro: 0.45,
       eye: base.clone().addScaledVector(dir, far).add(v.set(0, 0.72, 0)), look: base.clone().add(v.set(0, 0.42, 0)),
       progress: () => rules.progress, rules, buds,
-      tidy: () => { game.greenhouse.bare = null; },
-      done: () => { done(); this.burst(palm.clone().add(v.set(0, 0.08, 0)), colours, 16, 1.2); },
+      // Stopping early keeps what you cut: the rest waits on the plant
+      tidy: () => { game.greenhouse.bare = null; if (!this.last.finished && rules.cut.length) done(rules.cut); },
+      done: () => { done(rules.cut); this.burst(palm.clone().add(v.set(0, 0.08, 0)), colours, 16, 1.2); },
       step: (dt) => {
         const { job } = this;
         const lift = ease(Math.min(1, job.t / LEAN));

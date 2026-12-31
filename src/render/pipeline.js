@@ -32,6 +32,7 @@ export class Pipeline {
     this.panes = new THREE.Box3(new THREE.Vector3(-7.4, 0.85, -8.1), new THREE.Vector3(5.4, 2.85, -7.9));
     this.view = new THREE.Frustum();
     this.makeGlass();
+    this.makeSmooth();
     this.prev = new THREE.Matrix4();
     this.now = new THREE.Matrix4();
 
@@ -117,6 +118,41 @@ export class Pipeline {
     });
   }
 
+  /** Softens stair-steps in the finished picture. The scene is smoothed too, but in raw light, where a bright edge against a dark one stays jagged. */
+  makeSmooth() {
+    this.smooth = pass(`varying vec2 uv0; uniform sampler2D src; uniform vec2 px;
+      float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+      vec3 at(vec2 o) { return texture2D(src, uv0 + o * px).rgb; }
+      void main() {
+        vec3 m = at(vec2(0)); float M = lum(m);
+        float n = lum(at(vec2(0, 1))), s = lum(at(vec2(0, -1))), e = lum(at(vec2(1, 0))), w = lum(at(vec2(-1, 0)));
+        float hi = max(M, max(max(n, s), max(e, w))), lo = min(M, min(min(n, s), min(e, w)));
+        if (hi - lo < max(0.045, hi * 0.11)) { gl_FragColor = vec4(m, 1.0); return; }
+        float ne = lum(at(vec2(1, 1))), nw = lum(at(vec2(-1, 1))), se = lum(at(vec2(1, -1))), sw = lum(at(vec2(-1, -1)));
+        // Which way does the edge run, and which side of it is the bigger step?
+        float flatness = abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * M) + abs(sw + se - 2.0 * s);
+        float upright = abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * M) + abs(ne + se - 2.0 * e);
+        bool across = upright >= flatness; // the edge runs left to right
+        float a = across ? s : w, b = across ? n : e, ga = abs(a - M), gb = abs(b - M);
+        vec2 side = (across ? vec2(0, 1) : vec2(1, 0)) * (ga > gb ? -1.0 : 1.0), run = across ? vec2(1, 0) : vec2(0, 1);
+        float edge = 0.5 * (M + (ga > gb ? a : b)), g = max(ga, gb) * 0.25;
+        // Walk both ways to find where the step ends; the nearer the end, the more of the neighbour this pixel should be
+        float d1 = 0.0, d2 = 0.0, l1 = 0.0, l2 = 0.0; bool end1 = false, end2 = false; float go = 1.0;
+        for (int i = 0; i < 7; i++) {
+          if (!end1) { d1 += go; l1 = lum(at(side * 0.5 - run * d1)) - edge; end1 = abs(l1) >= g; }
+          if (!end2) { d2 += go; l2 = lum(at(side * 0.5 + run * d2)) - edge; end2 = abs(l2) >= g; }
+          if (end1 && end2) break;
+          go = i < 2 ? 1.0 : i < 4 ? 2.0 : 4.0;
+        }
+        float near = min(d1, d2), l = d1 < d2 ? l1 : l2;
+        float shift = (l < 0.0) == (M - edge < 0.0) ? 0.0 : 0.5 - near / (d1 + d2);
+        // Specks smaller than a pixel: lean toward the neighbourhood
+        float mean = (2.0 * (n + s + e + w) + ne + nw + se + sw) / 12.0, k = smoothstep(0.0, 1.0, clamp(abs(mean - M) / (hi - lo), 0.0, 1.0));
+        gl_FragColor = vec4(at(side * max(shift, k * k * 0.6)), 1.0);
+      }`, { src: v(null), px: v(new THREE.Vector2()) });
+    this.picture = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+  }
+
   /** Panes for the shop front. They were open holes before. */
   makeGlass() {
     this.paneMat = new THREE.ShaderMaterial({
@@ -146,6 +182,7 @@ export class Pipeline {
     if (!gfx.post) return;
     const depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType);
     this.hdr = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: gfx.samples, depthTexture });
+    this.picture.setSize(size.x, size.y);
     for (const t of [this.ao, this.ao2]) t.setSize(size.x >> 1, size.y >> 1);
     this.mips.forEach((t, i) => t.setSize(Math.max(1, size.x >> (i + 1)), Math.max(1, size.y >> (i + 1))));
     this.ups.forEach((t, i) => t.setSize(Math.max(1, size.x >> (i + 1)), Math.max(1, size.y >> (i + 1))));
@@ -232,7 +269,9 @@ export class Pipeline {
     f.night.value = sky.night;
     sky.city.lampLights.forEach((l, i) => { if (i < LAMPS) { f.lampPos.value[i].copy(l.position); f.lampOn.value[i] = sky.night * sky.flicker[l.userData.lamp]; } });
     this.grade(f, sky, weather, 1 - 0.6 * f.indoors.value);
-    this.run(this.final, null);
+    this.run(this.final, this.picture);
+    this.smooth.uniforms.src.value = this.picture.texture; this.smooth.uniforms.px.value.set(1 / w, 1 / h);
+    this.run(this.smooth, null);
   }
 
   /** Each time of day has its own film stock. */

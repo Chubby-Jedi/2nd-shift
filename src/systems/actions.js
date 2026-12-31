@@ -10,7 +10,7 @@ const v = new THREE.Vector3();
 export class Actions {
   constructor(scene, camera, sound, dressUp) {
     Object.assign(this, { scene, camera, sound, dressUp, current: null, props: new Map() });
-    this.prop('cash'); this.prop('porch:plain'); // here from the start, so their shaders are compiled along with everything else
+    this.prop('cash'); this.prop('kush'); // here from the start, so their shaders are compiled along with everything else
   }
 
   get busy() { return !!this.current; }
@@ -18,9 +18,8 @@ export class Actions {
   /** Bags and cash are made once and kept, out of sight, for the next deal. */
   prop(key) {
     if (!this.props.has(key)) {
-      const [strain, grade] = key.split(':');
-      const o = grade ? model(bagParts, strain, grade === 'crisp') : model(cashParts);
-      o.scale.setScalar(grade ? 1.3 : 1.4);
+      const o = key === 'cash' ? model(cashParts) : model(bagParts, key);
+      o.scale.setScalar(key === 'cash' ? 1.4 : 1.3);
       o.visible = false;
       o.traverse((m) => { m.frustumCulled = false; });
       this.scene.add(o);
@@ -59,8 +58,8 @@ export class Actions {
   }
 
   /** Bags go one way, cash comes back. */
-  trade(focus, { strain, grade }, done) {
-    const bag = this.prop(`${strain}:${grade}`);
+  trade(focus, { strain }, done) {
+    const bag = this.prop(strain);
     const cash = this.prop('cash');
     const them = new THREE.Vector3().copy(focus);
     them.y -= 0.42;

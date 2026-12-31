@@ -11,7 +11,7 @@ export async function launch(port, viewport = { width: 640, height: 360 }, init 
   const page = await browser.newPage({ viewport });
   if (init) await page.addInitScript(init);
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('pageerror', (e) => errors.push(e.stack?.split('\n').slice(0, 4).join(' | ') ?? e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   const url = server ? `http://127.0.0.1:${server.config.server.port}/?debug` : `${process.env.SITE}?debug`;
   await page.goto(url);

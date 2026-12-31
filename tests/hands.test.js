@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { GameState, newData } from '../src/core/state.js';
 import { sanitize, pack, loadSettings } from '../src/core/save.js';
 import { SLOTS, keyFor, settle, loose, selected, pick, scroll, reach, move, split, swapIn, countOf } from '../src/core/hotbar.js';
-import { WaterJob, HarvestJob, landing, mouthSize, MOUTH } from '../src/core/jobs.js';
+import { WaterJob, HarvestJob } from '../src/core/jobs.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const ids = (d) => d.bar.slots.map((s) => s && `${s.id}×${s.n}`);
@@ -19,14 +19,14 @@ function whole(d) {
 function hoarder() {
   const g = new GameState();
   const d = g.data;
-  for (const s of Object.keys(d.seeds)) { d.seeds[s] = 3; d.buds[s] = 4; d.bags[s] = { crisp: 5, plain: 6 }; }
+  for (const s of Object.keys(d.seeds)) { d.seeds[s] = 3; d.buds[s] = 4; d.bags[s] = 11; }
   g.changed();
   return g;
 }
 
 test('a new game has its things in the slots, tools first', () => {
   const d = newData();
-  assert.deepEqual(ids(d), ['can×1', 'scissors×1', 'light×1', 'pot×2', 'seed:porch×2', 'baggies×8', null, null, null, null]);
+  assert.deepEqual(ids(d), ['can×1', 'scissors×1', 'light×1', 'pot×2', 'seed:kush×2', 'baggies×20', null, null, null, null]);
   assert.equal(selected(d), 'can');
   assert.deepEqual([keyFor(0), keyFor(8), keyFor(9)], ['1', '9', '0']);
 });
@@ -39,14 +39,14 @@ test('picking slots by number, wheel and by what you need', () => {
   for (const bad of [-1, 10, 1.5, undefined, NaN]) pick(d, bad);
   assert.equal(d.bar.pick, 9, 'nonsense is ignored');
   assert.ok(reach(d, 'scissors')); assert.equal(selected(d), 'scissors');
-  assert.equal(reach(d, 'bud:porch'), false); assert.equal(selected(d), 'scissors');
+  assert.equal(reach(d, 'bud:kush'), false); assert.equal(selected(d), 'scissors');
 });
 
 test('things you get and use keep the slots up to date', () => {
   const g = new GameState();
   const d = g.data;
   d.money = 100;
-  g.buy('seed:porch', 3);
+  g.buy('seed:kush', 3);
   assert.equal(d.bar.slots[4].n, 5, 'joins the stack that is there');
   g.buy('seed:couch');
   assert.deepEqual(d.bar.slots[6], { id: 'seed:couch', n: 1 }, 'a new kind takes the first empty slot');
@@ -58,12 +58,12 @@ test('things you get and use keep the slots up to date', () => {
 test('dragging: move, swap, split and combine', () => {
   const d = newData();
   assert.equal(move(d, 4, 9), 'moved');
-  assert.deepEqual([d.bar.slots[4], d.bar.slots[9]], [null, { id: 'seed:porch', n: 2 }]);
-  assert.equal(move(d, 9, 0), 'swapped'); assert.equal(d.bar.slots[0].id, 'seed:porch');
-  assert.ok(split(d, 5)); assert.deepEqual([d.bar.slots[5].n, d.bar.slots[4]], [4, { id: 'baggies', n: 4 }]);
+  assert.deepEqual([d.bar.slots[4], d.bar.slots[9]], [null, { id: 'seed:kush', n: 2 }]);
+  assert.equal(move(d, 9, 0), 'swapped'); assert.equal(d.bar.slots[0].id, 'seed:kush');
+  assert.ok(split(d, 5)); assert.deepEqual([d.bar.slots[5].n, d.bar.slots[4]], [10, { id: 'baggies', n: 10 }]);
   assert.equal(split(d, 9), false, 'one can is one can');
   whole(d);
-  assert.equal(move(d, 4, 5), 'combined'); assert.deepEqual([d.bar.slots[4], d.bar.slots[5].n], [null, 8]);
+  assert.equal(move(d, 4, 5), 'combined'); assert.deepEqual([d.bar.slots[4], d.bar.slots[5].n], [null, 20]);
   assert.equal(move(d, 4, 5), null); assert.equal(move(d, 5, 5), null); assert.equal(move(d, 5, 12), null);
   whole(d);
 });
@@ -89,11 +89,11 @@ test('full slots never delete anything, and loose things move in when there is r
   assert.ok(loose(d).some((s) => s.id === out.id), 'what was there is loose now');
   whole(d);
   g.changed(); assert.deepEqual(d.bar.slots[3], want, 'and it stays where you put it');
-  d.baggies = 0; d.seeds.porch = 0; g.changed();
+  d.baggies = 0; d.seeds.kush = 0; g.changed();
   assert.equal(d.bar.slots.filter(Boolean).length, SLOTS, 'freed slots fill up again');
   whole(d);
   // Loose things still count everywhere
-  assert.ok(g.quote('dez', { midnight: { plain: 6 } }).ok);
+  assert.ok(g.quote('dez', { midnight: 6 }).ok);
 });
 
 test('saves: the arrangement survives, old saves get slots, broken ones are repaired', () => {
@@ -103,10 +103,10 @@ test('saves: the arrangement survives, old saves get slots, broken ones are repa
   assert.deepEqual(back.bar, g.data.bar);
   const old = clone(pack(newData())); delete old.bar;
   assert.deepEqual(sanitize(old).bar, newData().bar);
-  assert.equal(old.version, 3, 'same save version, so the live game can still read it');
+  assert.equal(old.version, 4);
   for (const bar of [7, {}, { slots: 'x' }, { slots: [{ id: 'gold', n: 9 }, { id: 'baggies', n: 999 }, { id: 'can', n: 4 }, { id: 'pot', n: -2 }, null], pick: 44 }]) {
     const d = sanitize({ ...clone(pack(newData())), bar });
-    whole(d); assert.equal(d.baggies, 8); assert.equal(d.bar.slots.length, SLOTS); assert.ok(d.bar.pick >= 0 && d.bar.pick < SLOTS);
+    whole(d); assert.equal(d.baggies, 20); assert.equal(d.bar.slots.length, SLOTS); assert.ok(d.bar.pick >= 0 && d.bar.pick < SLOTS);
   }
 });
 
@@ -156,12 +156,11 @@ test('the ring goes all the way round the pot, and holding still never fills the
   assert.ok(t < 1.5, `following it takes ${t}`);
 });
 
-test('packing: the open end makes Crisp, the rest of the bag Plain, and a miss goes back', () => {
-  assert.equal(landing(0, MOUTH, 0.07), 'crisp'); assert.equal(landing(0, 0.8, 0.07), 'plain');
-  for (const [x, y] of [[-3, 0], [0, 3], [2, 2], [0, -2.5]]) assert.equal(landing(x, y, 0.07), null);
-  assert.ok(mouthSize(0.105) > mouthSize(0.07), 'a better station opens wider');
-  assert.equal(landing(0, 0.8, 0.07, true), 'crisp', 'easier aiming: anywhere on the bag');
-  assert.equal(landing(-3, 0, 0.07, true), null);
+test('a plant you left half cut remembers which buds are gone', () => {
+  const j = new HarvestJob(5, 0b00101);
+  assert.deepEqual([...j.left], [1, 3, 4]); assert.equal(j.snip(0, 0), 0, 'already gone');
+  j.snip(3, 0); j.snip(1, 1); assert.deepEqual(j.cut, [3, 1]); assert.equal(j.done, false);
+  j.snip(4, 2); assert.ok(j.done);
 });
 
 test('the old no-timing switch no longer stops the watering ring', () => {
@@ -191,11 +190,11 @@ test('the HUD and the Journal always name the same next step, by hand or from ab
   assert.deepEqual([journal(g).findIndex((x) => !x.done), g.step], [2, 2]); assert.match(g.objective().text, /grow light/);
   const { item: lamp } = g.place('light', -22, -12, 0); const f = g.freeSlots(lamp)[0];
   const { item: home } = g.place('pot', f.x, f.z); same(2);
-  g.plant(home.id, 'porch'); same(3);
+  g.plant(home.id, 'kush'); same(3);
   g.data.can.charges = 0; assert.match(g.objective().text, /sink/); g.fillCan();
   g.water(home.id); same(4);
   home.plant.grown = 90; g.harvest(home.id); same(5);
-  g.pack('porch', 'crisp'); same(6);
+  g.pack('kush'); same(6);
   g.sell('dez', g.bestCart('dez')); assert.equal(g.step, 7);
   assert.deepEqual(heard, [1, 2, 3, 4, 5, 6, 7]);
   // It is in the save, and an old save works it out
@@ -215,7 +214,7 @@ test('the journal ticks things off as they are true, in any order', async () => 
   const s = g.freeSlots(light)[0];
   const { item: pot } = g.place('pot', s.x, s.z);
   assert.equal(done(), '11000000');
-  g.plant(pot.id, 'porch'); g.water(pot.id);
+  g.plant(pot.id, 'kush'); g.water(pot.id);
   assert.equal(done(), '11110000');
   pot.plant.grown = 90; g.harvest(pot.id);
   assert.equal(done(), '11111000', 'an empty pot after harvesting does not untick planting');
@@ -233,7 +232,7 @@ test('what a plant says and what you can do to it agree at every water level', (
   const { item: light } = g.place('light', -22, -12, 0);
   const s = g.freeSlots(light)[0];
   const { item: pot } = g.place('pot', s.x, s.z);
-  g.plant(pot.id, 'porch'); g.water(pot.id);
+  g.plant(pot.id, 'kush'); g.water(pot.id);
   for (let w = 0; w <= 1.0001; w += 0.05) {
     pot.plant.water = Math.min(1, w);
     const { status } = g.plantInfo(pot);

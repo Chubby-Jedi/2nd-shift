@@ -5,9 +5,9 @@ import { sanitize, pack } from '../src/core/save.js';
 import { Plan, PROPERTIES, planOf, problem, nearest, snap, centre, squares, reachable, clashes, floorSpace, sizeText, OUTSIDE } from '../src/core/grid.js';
 import { Colliders } from '../src/world/collision.js';
 import { breeze, boosts, shelfAtBench } from '../src/core/layout.js';
-import { STRAINS, PLANT, CANS, DEMAND, STAGES, GEAR } from '../src/config.js';
+import { STRAINS, PLANT, CANS, DEMAND, STAGES, GEAR, SHIFT, NIGHT_WATCH } from '../src/config.js';
 
-import { detect, resolve, below, rescue, trimmed, Governor, PRESETS } from '../src/render/quality.js';
+import { detect, resolve, below, rescue, trimmed, measured, Governor, PRESETS } from '../src/render/quality.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -33,25 +33,25 @@ function grow(g, pot, { careless = false } = {}) {
 test('starting kit completes a full cycle with exact books at every step', () => {
   const { g, pots } = setUp();
   const d = g.data;
-  assert.deepEqual([d.money, d.seeds.porch, d.baggies, d.pots, d.lights], [30, 2, 8, 0, 0]);
-  for (const p of pots) assert.ok(g.plant(p.id, 'porch').ok);
-  assert.equal(d.seeds.porch, 0);
+  assert.deepEqual([d.money, d.seeds.kush, d.baggies, d.pots, d.lights], [30, 2, 20, 0, 0]);
+  for (const p of pots) assert.ok(g.plant(p.id, 'kush').ok);
+  assert.equal(d.seeds.kush, 0);
   assert.equal(g.harvest(pots[0].id).ok, false);
   g.water(pots[0].id); g.water(pots[1].id);
   assert.equal(d.can.charges, CANS[0].charges - 2);
   for (const p of pots) grow(g, p);
   for (const p of pots) { const r = g.harvest(p.id); assert.ok(r.ok); assert.equal(p.plant, null); }
-  assert.ok(d.buds.porch >= 6);
-  const buds = d.buds.porch;
-  while (g.pack('porch', 'crisp').ok);
-  assert.equal(d.bags.porch.crisp, buds);
-  assert.equal(d.baggies, 8 - buds);
+  assert.equal(d.buds.kush, 20, 'ten from each plant');
+  const buds = d.buds.kush;
+  while (g.pack('kush').ok);
+  assert.equal(d.bags.kush, buds);
+  assert.equal(d.baggies, 20 - buds);
   const cart = g.bestCart('dez');
   const q = g.quote('dez', cart);
   const r = g.sell('dez', cart);
   assert.equal(r.total, q.total);
   assert.equal(d.money, 30 + r.total);
-  assert.equal(r.lines.reduce((n, l) => n + l.qty * l.unit, 0), r.total);
+  assert.equal(r.lines.reduce((n, l) => n + l.total, 0), r.total);
   assert.equal(g.bagTotal, 0);
   assert.ok(d.money >= 90, `first cycle ends with $${d.money}`);
   assert.ok(g.buy('light').ok || g.buy('pot').ok, 'can reinvest after one cycle');
@@ -59,7 +59,7 @@ test('starting kit completes a full cycle with exact books at every step', () =>
 
 test('plants need light and water, and stop without them', () => {
   const { g, light, pots: [pot] } = setUp();
-  g.plant(pot.id, 'porch');
+  g.plant(pot.id, 'kush');
   g.tick(30);
   assert.equal(pot.plant.grown, 0, 'dry');
   g.water(pot.id);
@@ -74,17 +74,24 @@ test('plants need light and water, and stop without them', () => {
   g.tick(500); // one huge step can only grow as far as the water lasted
   assert.equal(Math.round(pot.plant.grown), 10 + PLANT.waterSeconds - 15);
   assert.equal(g.plantInfo(pot).need, 'water');
-  assert.ok(pot.plant.dried);
 });
 
-test('care pays: a never-dry plant gives a bonus bud', () => {
+test('every plant gives exactly ten, however it was looked after and however many goes it takes', () => {
   for (const careless of [false, true]) {
     const { g, pots: [pot] } = setUp();
-    g.plant(pot.id, 'porch');
+    g.plant(pot.id, 'kush');
     g.water(pot.id);
     const seconds = grow(g, pot, { careless });
-    assert.ok(seconds >= STRAINS.porch.seconds && seconds < STRAINS.porch.seconds + 10);
-    assert.equal(g.harvest(pot.id).count, STRAINS.porch.yield + (careless ? 0 : PLANT.careBonus));
+    assert.ok(seconds >= STRAINS.kush.seconds && seconds < STRAINS.kush.seconds + 10);
+    assert.equal(g.harvest(pot.id).count, 10);
+  }
+  for (const s of Object.keys(STRAINS)) for (const goes of [[[0], [1], [2], [3], [4]], [[4, 0], [0, 1, 2, 3]], [[2, 2, 2], [9, -1, 1], [0, 3, 4]], [[1], []]]) {
+    const { g, pots: [pot] } = setUp();
+    g.data.seeds[s] = 1; g.plant(pot.id, s); pot.plant.grown = 9999;
+    let got = 0;
+    for (const cuts of goes) { const r = g.harvest(pot.id, cuts); if (r.ok) { got += r.count; assert.equal(r.left, 10 - got); assert.equal(g.data.buds[s], got); } }
+    if (pot.plant) got += g.harvest(pot.id).count;
+    assert.equal(got, 10); assert.equal(pot.plant, null); assert.equal(g.harvest(pot.id).ok, false, 'and not one more');
   }
 });
 
@@ -103,33 +110,34 @@ test('no action can overspend, oversell, over-pack or double-dip', () => {
   const { g, light, pots: [pot] } = setUp();
   const before = clone(g.data);
   for (const r of [
-    g.buy('light'), g.buy('seed:porch', -1), g.buy('seed:porch', 1.5), g.buy('nope'), g.buy('can', 2), g.place('pot', 0, 0), g.plant(pot.id, 'couch'),
-    g.water(pot.id), g.harvest(pot.id), g.fillCan(), g.pack('porch', 'plain'), g.pack('porch', 'gold'), g.stow(light.id),
-    g.sell('dez', { porch: { crisp: 1 } }), g.sell('dez', { porch: { crisp: -1 } }), g.sell('dez', {}),
+    g.buy('light'), g.buy('seed:kush', -1), g.buy('seed:kush', 1.5), g.buy('nope'), g.buy('can', 2), g.place('pot', 0, 0), g.plant(pot.id, 'couch'),
+    g.water(pot.id), g.harvest(pot.id), g.fillCan(), g.pack('kush'), g.pack('gold'), g.stow(light.id),
+    g.sell('dez', { kush: 1 }), g.sell('dez', { kush: -1 }), g.sell('dez', {}),
   ]) assert.equal(r.ok, false);
   assert.deepEqual(clone(g.data), before);
-  g.plant(pot.id, 'porch');
-  assert.equal(g.plant(pot.id, 'porch').ok, false);
+  g.plant(pot.id, 'kush');
+  assert.equal(g.plant(pot.id, 'kush').ok, false);
   assert.equal(g.stow(pot.id).ok, false);
 });
 
 test('customers have limits, cravings pay extra, appetite comes back', () => {
   const { g } = setUp();
-  g.data.bags.porch.plain = 30;
+  g.data.bags.kush = 50;
+  const { left } = g.data.customers.dez.craving;
   const r = g.sell('dez', g.bestCart('dez'));
   assert.equal(r.count, DEMAND.appetite);
-  assert.deepEqual(r.lines.map((l) => [l.craved, l.qty]), [[true, 4], [false, 8]]);
+  assert.deepEqual(r.lines.map((l) => [l.craved, l.qty]), [[true, left], [false, DEMAND.appetite - left]]);
   assert.ok(r.lines[0].unit > r.lines[1].unit);
-  assert.notEqual(g.data.customers.dez.craving.strain, 'porch');
+  assert.notEqual(g.data.customers.dez.craving.strain, 'kush');
   assert.ok(g.data.customers.dez.craving.left > 0);
-  assert.equal(g.sell('dez', { porch: { plain: 1 } }).ok, false);
+  assert.equal(g.sell('dez', { kush: 1 }).ok, false);
   g.tick(DEMAND.regenSeconds * 3);
   assert.equal(g.data.customers.dez.appetite, 3);
 });
 
 test('moving a light carries its pots; rotation maths round-trips', () => {
   const { g, light, pots } = setUp();
-  g.plant(pots[0].id, 'porch');
+  g.plant(pots[0].id, 'kush');
   g.move(light.id, -24, -12.6, 2);
   assert.equal(g.potsUnder(light).length, 2);
   for (let rot = 0; rot < 4; rot++) {
@@ -143,10 +151,10 @@ test('moving a light carries its pots; rotation maths round-trips', () => {
 test('nobody can get permanently stuck', () => {
   const { g } = setUp();
   assert.equal(g.takeHandout().ok, false);
-  g.data.money = 0; g.data.seeds.porch = 0;
+  g.data.money = 0; g.data.seeds.kush = 0;
   assert.equal(g.takeHandout().what, 'seed');
   assert.equal(g.takeHandout().ok, false);
-  g.data.seeds.porch = 0; g.data.buds.porch = 3; g.data.baggies = 0;
+  g.data.seeds.kush = 0; g.data.buds.kush = 3; g.data.baggies = 0;
   assert.equal(g.takeHandout().what, 'baggies');
 });
 
@@ -155,28 +163,28 @@ test('better gear does what it says', () => {
   g.data.money = 1000;
   g.buy('can'); g.buy('can');
   assert.equal(g.buy('can').ok, false);
-  for (const p of pots) g.plant(p.id, 'porch');
+  for (const p of pots) g.plant(p.id, 'kush');
   assert.equal(g.water(pots[0].id).count, 2);
   g.buy('packing'); g.buy('packing');
-  g.data.buds.porch = 6; g.data.baggies = 5;
-  assert.equal(g.pack('porch', 'crisp').count, 4);
-  assert.equal(g.pack('porch', 'crisp').count, 1);
-  assert.equal(g.data.buds.porch, 1);
+  g.data.buds.kush = 16; g.data.baggies = 12;
+  assert.equal(g.pack('kush').count, 10);
+  assert.equal(g.pack('kush').count, 2, 'as many as there are baggies');
+  assert.equal(g.data.buds.kush, 4);
 });
 
 test('saves round-trip mid-growth; damaged ones are repaired; phase 1 saves are paid out', () => {
   const { g, pots } = setUp();
-  g.plant(pots[0].id, 'porch'); g.water(pots[0].id); g.tick(17.25);
-  g.data.bags.couch.crisp = 2; g.data.player = { x: 1, z: 2, yaw: 0, pitch: 0 };
+  g.plant(pots[0].id, 'kush'); g.water(pots[0].id); g.tick(17.25);
+  g.data.bags.couch = 2; g.data.player = { x: 1, z: 2, yaw: 0, pitch: 0 };
   assert.deepEqual(sanitize(clone(pack(g.data))), clone(g.data));
   assert.equal(sanitize(null), null);
   assert.equal(sanitize({ version: 99 }), null);
-  const bad = sanitize({ version: 2, money: 'lots', seeds: { porch: -3 }, can: { level: 9 }, placed: [null, { type: 'toString', x: 0, z: 0 }, { type: 'pot', x: 1, z: 1, plant: { strain: 'constructor' } }, { type: 'pot', x: 'a', z: 1 }] });
-  assert.deepEqual([bad.money, bad.seeds.porch, bad.can.level, gear(bad).length, gear(bad)[0].plant, bad.lights], [0, 0, 2, 1, null, 1]);
+  const bad = sanitize({ version: 2, money: 'lots', seeds: { kush: -3 }, can: { level: 9 }, placed: [null, { type: 'toString', x: 0, z: 0 }, { type: 'pot', x: 1, z: 1, plant: { strain: 'constructor' } }, { type: 'pot', x: 'a', z: 1 }] });
+  assert.deepEqual([bad.money, bad.seeds.kush, bad.can.level, gear(bad).length, gear(bad)[0].plant, bad.lights], [0, 0, 2, 1, null, 1]);
   const old = sanitize({ version: 1, money: 50, jars: 2, hum: { flat: 0, clean: 1, resonant: 2 }, station: { level: 1, status: 'idle' }, clock: { day: 4, minutes: 1000 } });
   assert.equal(old.money, 50 + 8 + 11 + 34 + 70);
   assert.equal(old.clock.day, 4);
-  assert.equal(old.seeds.porch, 2);
+  assert.equal(old.seeds.kush, 2);
 });
 
 test('a version 2 save keeps every light, pot and plant when it moves onto the grid', () => {
@@ -189,15 +197,15 @@ test('a version 2 save keeps every light, pot and plant when it moves onto the g
     for (let i = 0; i < lights; i++) {
       const l = { id: i + 1, type: 'light', x: -27 + rnd() * 8, z: -13.5 + rnd() * 4.5, rot: Math.floor(rnd() * 4) };
       placed.push(l);
-      for (const lx of [-0.6, 0, 0.6]) if (rnd() < 0.7) placed.push({ id: 10 + pots++, type: 'pot', ...toWorld(l, lx, 0), rot: 0, plant: rnd() < 0.8 ? { strain: 'porch', grown: 40, water: 0.5, watered: true, dried: false } : null });
+      for (const lx of [-0.6, 0, 0.6]) if (rnd() < 0.7) placed.push({ id: 10 + pots++, type: 'pot', ...toWorld(l, lx, 0), rot: 0, plant: rnd() < 0.8 ? { strain: 'kush', grown: 40, water: 0.5, watered: true, dried: false } : null });
     }
     const loose = Math.min(2, 12 - pots);
     for (let i = 0; i < loose; i++, pots++) placed.push({ id: 40 + i, type: 'pot', x: -27 + rnd() * 8, z: -13.5 + rnd() * 4.5, rot: 0, plant: null });
     const plants = placed.filter((p) => p.plant).length;
-    const d = sanitize({ version: 2, money: 5, seeds: { porch: 0 }, placed, pots: 0, lights: 0 });
+    const d = sanitize({ version: 2, money: 5, seeds: { kush: 0 }, placed, pots: 0, lights: 0 });
     const now = gear(d);
     const has = (t) => now.filter((p) => p.type === t).length;
-    assert.deepEqual([has('light') + d.lights, has('pot') + d.pots, now.filter((p) => p.plant).length + d.seeds.porch], [lights, pots, plants]);
+    assert.deepEqual([has('light') + d.lights, has('pot') + d.pots, now.filter((p) => p.plant).length + d.seeds.kush], [lights, pots, plants]);
     assert.equal(d.properties.apartment.placed.length - now.length + Object.values(d.stored).reduce((a, b) => a + b), planOf('apartment').def.start.length);
     const g = new GameState(d);
     for (const item of g.onGrid()) assert.equal(problem(g.plan, g.onGrid().filter((o) => o.col !== item.col || o.row !== item.row || o.type !== item.type), item), '');
@@ -282,7 +290,7 @@ function bare(...gear) {
   const put = (type, col, row, rot = 0) => { const at = centre(g.plan, { type, col, row, rot }); g.addStock(type, 1); return g.place(type, at.x, at.z, rot).item; };
   const light = put('light', 6, 5);
   for (const s of g.freeSlots(light).slice(0, 2)) g.place('pot', s.x, s.z);
-  for (const p of g.pots) { g.plant(p.id, 'porch'); g.water(p.id); }
+  for (const p of g.pots) { g.plant(p.id, 'kush'); g.water(p.id); }
   gear.forEach((a) => put(...a));
   return { g, put, light, pots: g.pots };
 }
@@ -331,27 +339,27 @@ test('a barrel keeps nearby pots wet twice as long, and two do not stack', () =>
   assert.deepEqual([used(plain), used(near), used(two), used(away)], [0.4, 0.2, 0.2, 0.4]);
 });
 
-test('barrel and fan together: one drink takes a Porch Light all the way', () => {
+test('barrel and fan together: one drink takes a Kush all the way', () => {
   const both = bare(['fan', 3, 5, 1], ['barrel', 7, 7]);
   const fan = bare(['fan', 3, 5, 1]);
   for (const x of [both, fan]) x.g.tick(200);
-  assert.deepEqual([both.g.plantInfo(both.pots[0]).mature, both.pots[0].plant.dried], [true, false]);
+  assert.deepEqual(both.g.plantInfo(both.pots[0]).mature, true);
   assert.equal(fan.g.plantInfo(fan.pots[0]).mature, false);
 });
 
-test('the shelf adds a bag per fill only when it touches the workbench', () => {
+test('the shelf adds bags to a fill only when it touches the workbench', () => {
   const { g, put } = bare();
   put('bench', 14, 3);
   const shelf = put('shelf', 12, 1);
-  assert.equal(g.perFill, 1, 'corner to corner is not touching');
+  assert.equal(g.perFill, 2, 'corner to corner is not touching');
   const at = centre(g.plan, { type: 'shelf', col: 14, row: 1, rot: 0 });
   g.move(shelf.id, at.x, at.z, 0);
-  assert.equal(g.perFill, 1, 'a gap');
+  assert.equal(g.perFill, 2, 'a gap');
   const flush = centre(g.plan, { type: 'shelf', col: 14, row: 2, rot: 0 });
   g.move(shelf.id, flush.x, flush.z, 0);
   assert.equal(shelfAtBench(g.plan, g.placed), true);
-  g.data.buds.porch = 5; g.data.baggies = 9;
-  assert.equal(g.pack('porch', 'crisp').count, 2);
+  g.data.buds.kush = 5; g.data.baggies = 9;
+  assert.equal(g.pack('kush').count, 2 + GEAR.shelf.bags);
 });
 
 test('gear: buying, limits, saving and advice', () => {
@@ -377,15 +385,15 @@ test('gear: buying, limits, saving and advice', () => {
   assert.deepEqual([rich.stored.barrel, rich.stored.fan], [2, 1]);
 });
 
-test('sleeping lands on the next 4 PM', () => {
+test('sleeping lands on the next morning, whichever side of midnight you go to bed', () => {
   const g = new GameState();
   g.sleep();
-  assert.deepEqual(g.data.clock, { day: 2, minutes: 960 });
-  g.data.clock.minutes = 60;
+  assert.deepEqual(g.data.clock, { day: 2, minutes: SHIFT.start });
+  g.data.clock.minutes = 60; // still day 2's shift
   g.sleep();
-  assert.deepEqual(g.data.clock, { day: 2, minutes: 960 });
+  assert.deepEqual(g.data.clock, { day: 3, minutes: SHIFT.start });
   assert.equal(formatClock(0), '12:00 AM');
-  assert.equal(formatClock(963), '4:00 PM');
+  assert.equal(formatClock(SHIFT.start), '8:00 AM');
 });
 
 test('objectives walk a new player through the whole loop', () => {
@@ -395,7 +403,7 @@ test('objectives walk a new player through the whole loop', () => {
   const { item: light } = g.place('light', -22, -12, 0); says(/pot in your hotbar/);
   while (g.data.pots) { const s = g.freeSlots(light)[0]; g.place('pot', s.x, s.z); }
   says(/Plant a seed/);
-  for (const p of g.pots) g.plant(p.id, 'porch');
+  for (const p of g.pots) g.plant(p.id, 'kush');
   says(/Water/);
   g.data.can.charges = 0; says(/sink/); g.fillCan();
   for (const p of g.pots) g.water(p.id);
@@ -404,7 +412,7 @@ test('objectives walk a new player through the whole loop', () => {
   says(/Harvest/);
   for (const p of g.pots) g.harvest(p.id);
   says(/Pack/);
-  while (g.pack('porch', 'plain').ok);
+  while (g.pack('kush').ok);
   says(/Sell your bags to Dez/);
   g.sell('dez', g.bestCart('dez'));
   says(/Buy seeds/);
@@ -446,26 +454,41 @@ test('graphics presets: detection, choices, overrides', () => {
 test('the governor waits out hiccups and only acts on real slowness', () => {
   const run = (g, ms, seconds) => { for (let t = 0; t < seconds * 1000; t += ms) { const v = g.feed(ms); if (v) return v; } return null; };
   assert.equal(run(new Governor(), 33.4, 60), null, 'a steady 30 FPS is fine');
-  assert.equal(run(new Governor(), 50, 60), 'slow');
+  assert.equal(run(new Governor(), 50, 60), 'soft', 'close: fewer pixels first');
+  assert.equal(run(new Governor(), 80, 60), 'slow');
   assert.equal(run(new Governor(), 400, 60), 'dire');
+  assert.equal(run(new Governor(), 16, 60), 'fast');
+  assert.equal(run(new Governor(), 2600, 30), 'dire', 'frames longer than two seconds count too');
   const g = new Governor();
-  assert.equal(run(g, 200, 2), null, 'shaders compiling');
-  for (let i = 0; i < 20; i++) { assert.equal(run(g, 16, 4), null); assert.equal(g.feed(900), null); }
-  assert.equal(new Governor().feed(60000), null);
+  assert.equal(run(g, 200, 1.6), null, 'shaders compiling');
+  for (let i = 0; i < 20; i++) { assert.notEqual(run(g, 20, 4), 'slow'); assert.equal(g.feed(900), null); }
+});
+
+test('opening your phone every few seconds does not hide a slow machine', () => {
+  const g = new Governor();
+  let played = 0;
+  let verdict = null;
+  while (!verdict && played < 60000) { g.hush(400); for (let i = 0; i < 6 && !verdict; i++) { verdict = g.feed(450); played += 450; } }
+  assert.equal(verdict, 'dire'); assert.ok(played < 12000, `took ${played} ms of play`);
+});
+
+test('the start-up measurement picks something the machine can run, and leaves fast ones alone', () => {
+  assert.deepEqual([3, 14, 35, 60, 110, 300, 900].map((ms) => measured('medium', ms)), ['medium', 'medium', 'medium', 'low', 'low', 'basic', 'basic']);
+  assert.deepEqual([measured('low', 20), measured('low', 60), measured('basic', 900), measured('medium', NaN)], ['low', 'basic', 'basic', 'medium']);
 });
 
 test('undo and redo', () => {
   const { g, light, pots } = setUp();
   const at = () => clone(g.placed.map(({ id, x, z, rot }) => ({ id, x, z, rot })).sort((a, b) => a.id - b.id));
-  g.data.seeds.porch = 2;
+  g.data.seeds.kush = 2;
   const first = at();
   assert.ok(g.move(light.id, light.x, light.z + 0.6, 1).ok);
   const moved = at();
-  assert.ok(g.plant(pots[0].id, 'porch').ok);
+  assert.ok(g.plant(pots[0].id, 'kush').ok);
   const money = (g.data.money = 500);
   assert.ok(g.undo().ok);
   assert.deepEqual(at(), first, 'the pots ride back with the light');
-  assert.deepEqual([g.item(pots[0].id).plant.strain, g.data.money], ['porch', money], 'and nothing else changes');
+  assert.deepEqual([g.item(pots[0].id).plant.strain, g.data.money], ['kush', money], 'and nothing else changes');
   assert.ok(g.redo().ok);
   assert.deepEqual(at(), moved);
   assert.ok(g.undo().ok);
@@ -527,11 +550,11 @@ test('buying: exact money, limits, and nothing on a refusal', () => {
 
 test('a sale pays what was agreed, once', () => {
   const g = new GameState(newData(), () => 0.5);
-  g.data.bags.porch.plain = 2;
-  g.data.clock.minutes = 19 * 60 + 59;
+  g.data.bags.kush = 2;
+  g.data.clock.minutes = NIGHT_WATCH.from - 1;
   const cart = g.bestCart('dez');
   const q = g.quote('dez', cart);
-  g.data.clock.minutes = 20 * 60 + 1; // the night rate starts while the bag changes hands
+  g.data.clock.minutes = NIGHT_WATCH.from + 1; // the night rate starts while the bag changes hands
   const was = g.data.money;
   const r = g.sell('dez', cart, q);
   assert.deepEqual([r.total, g.data.money - was, g.bagTotal, r.balance], [q.total, q.total, 0, g.data.money]);

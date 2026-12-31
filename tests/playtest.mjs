@@ -14,7 +14,7 @@ const { page, kb, G, data, log, walk, creep, use, choose, frames, until, idle, g
 const began = Date.now();
 const left = () => minutes * 60000 - (Date.now() - began);
 const SPOT = [-22.5, -11.9];
-const tally = { sales: 0, purchases: 0, harvests: 0, moves: 0, undos: 0, reloads: 0, pauses: 0, promised: 0, deliveries: 0 };
+const tally = { sales: 0, purchases: 0, harvests: 0, moves: 0, undos: 0, reloads: 0, pauses: 0, nights: 0, promised: 0, deliveries: 0 };
 let cash = 30; // what the player should have, going only by what the screen said
 const books = async (when) => assert.equal((await data()).money, cash, `the books don't balance after ${when}`);
 const picture = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
@@ -42,7 +42,7 @@ const placePots = async () => {
 const plantAll = async () => {
   for (const p of (await data()).placed.filter((q) => q.type === 'pot' && !q.plant)) {
     const seeds = (await data()).seeds;
-    const strain = seeds.couch ? 'Couch Tax' : seeds.porch ? 'Porch Light' : null;
+    const strain = seeds.couch ? 'Couch Tax' : seeds.kush ? 'Kush' : null;
     if (!strain) return;
     await use(`item:${p.id}`, 'dialog');
     await choose(strain);
@@ -61,6 +61,24 @@ const reload = async () => {
   for (const k of ['money', 'seeds', 'baggies', 'buds', 'bags', 'can', 'stats', 'rep', 'clients', 'stored', 'pots', 'lights']) assert.deepEqual(is[k], was[k], `${k} changed across a reload`);
   assert.equal(is.placed.length, was.placed.length);
   tally.reloads++;
+};
+/** At 3 AM everything waits for you to sleep, so do what a player has to. From anywhere at home. */
+const bedtime = async () => {
+  if (!(await G(() => window.__game.state.shiftOver))) return;
+  const was = await data();
+  assert.equal(was.clock.minutes, 180);
+  await walk([-24.4, -11.4], [-24.4, -12.7]);
+  await use('bed', 'dialog');
+  await choose('Sleep until');
+  await until(() => window.__game.panels.kind === 'summary');
+  const is = await data();
+  assert.deepEqual([is.clock.day, is.clock.minutes, is.xp, is.shift.xp], [was.clock.day + 1, 480, was.xp + was.shift.xp, 0]);
+  await page.waitForTimeout(3500);
+  await picture(`night-${tally.nights + 1}`);
+  log(`slept: ${(await page.locator('.shift-end').innerText()).replace(/\s+/g, ' ')}`);
+  await kb.press('KeyE'); await frames();
+  tally.nights++;
+  await walk([-24.4, -11.4], SPOT); await creep(...SPOT, 0.28);
 };
 /** The building view: turn the couch, move the boxes, change our mind, change it back. */
 const redecorate = async () => {
@@ -182,7 +200,7 @@ try {
     if (round === 1) for (const p of laps) await lap(p);
     await walk([-20.5, -9.4], SPOT); await creep(...SPOT, 0.28);
     await reload();
-    while (await G(() => { const s = window.__game.state; return s.pots.some((p) => p.plant && !s.plantInfo(p).mature); })) { await during('apartment', tend); await page.waitForTimeout(500); }
+    while (await G(() => { const s = window.__game.state; return s.pots.some((p) => p.plant && !s.plantInfo(p).mature); })) { await bedtime(); await during('apartment', tend); await page.waitForTimeout(500); }
     for (const p of (await data()).placed.filter((q) => q.plant)) {
       await use(`item:${p.id}`);
       await during('harvesting', work);
@@ -195,13 +213,13 @@ try {
     await answerTexts();
     await during('street, auto', deliverAll);
     await during('street, auto', () => go.dez(false));
-    if (await G(() => { const s = window.__game.state; return Object.values(s.bestCart('dez')).some((b) => b.crisp + b.plain > 0); })) { cash += await sellTo('dez'); tally.sales++; await books('selling to Dez'); }
+    if (await G(() => { const s = window.__game.state; return Object.values(s.bestCart('dez')).some((n) => n > 0); })) { cash += await sellTo('dez'); tally.sales++; await books('selling to Dez'); }
     await go.pilarFromCourt();
     await use('pilar', 'shop');
     await during('shop open', async () => {
       const wants = (await data()).placed.filter((p) => p.type === 'pot').length + 1;
-      for (let i = 0; i < wants; i++) await buy('Porch Light seed');
-      while ((await data()).baggies < wants * 4 && await buy('5 empty baggies'));
+      for (let i = 0; i < wants; i++) await buy('Kush seed');
+      while ((await data()).baggies < wants * 10 && await buy('10 empty baggies'));
       if ((await slots()).length > (await data()).pots) await buy('Planting pot');
       await buy('Big Can');
     });
@@ -211,6 +229,7 @@ try {
     await placePots();
     log(`round ${round}: $${cash} in hand, ${JSON.stringify(tally)}`);
   }
+  assert.ok(tally.nights > 0, 'never saw 3 AM');
   assert.ok(tally.deliveries > 0, 'nobody ever ordered anything we could deliver');
   await reload();
   await books('the last reload');

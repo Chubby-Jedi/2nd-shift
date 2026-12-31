@@ -59,7 +59,7 @@ try {
   await point(9, 9.5);
   assert.match(await says(), /Not touching/);
   await point(15, 2.5);
-  assert.match(await says(), /Side by side: \+1 bag per fill/);
+  assert.match(await says(), /Side by side: \+2 bags per fill/);
   await click();
   console.log('bought and placed the gear, with the right advice at each spot');
 
@@ -78,7 +78,7 @@ try {
   // Plants really grow at that rate while you play
   const rate = await G(async () => {
     const { state } = window.__game;
-    for (const p of state.pots) { state.data.seeds.porch = 5; state.plant(p.id, 'porch'); p.plant.water = 1; p.plant.watered = true; }
+    for (const p of state.pots) { state.data.seeds.kush = 5; state.plant(p.id, 'kush'); p.plant.water = 1; p.plant.watered = true; }
     const p = state.pots[0].plant;
     const [g, w, t] = [p.grown, p.water, state.data.clock.minutes];
     await new Promise((r) => { setTimeout(r, 4000); });
@@ -102,16 +102,16 @@ try {
   await page.waitForFunction(() => /Barrel: stays wet 2×.*Breeze: grows 35% faster/.test(document.querySelector('.plant .help')?.innerText ?? ''), null, { timeout: 5000 });
   console.log('growth, water and refilling all match the label');
 
-  // One fill, two bags
-  await G(() => { window.__game.state.data.buds.porch = 4; });
+  // One fill, two bags and two more from the shelf
+  await G(() => { window.__game.state.data.buds.kush = 4; });
   const [wx, wz] = await at('bench');
   await stand(wx - 1.5, wz, wx, wz, -0.2);
   await page.waitForTimeout(400); // E is ignored for a moment after a job, in case you're still holding it
   await kb.press('KeyE');
   await page.waitForFunction(() => window.__game.panels.kind === 'pack', null, { timeout: 5000 });
-  assert.match(await page.locator('.card').innerText(), /2 bags at a time, 1 thanks to the shelf/);
+  assert.match(await page.locator('.card').innerText(), /4 bags at a time, 2 of them thanks to the shelf/);
   await kb.press('KeyE');
-  await page.waitForFunction(() => window.__game.state.data.stats.packed === 2, null, { timeout: 20000 }); // nobody stamps anything: still packed, just plain
+  await page.waitForFunction(() => window.__game.state.data.stats.packed === 4, null, { timeout: 20000 });
   await kb.press('Escape');
 
   const layout = () => G(() => window.__game.state.placed.map((p) => [p.type, p.x, p.z, p.rot].join()).sort());
@@ -121,7 +121,7 @@ try {
   await page.click('text=Continue');
   await frames();
   assert.deepEqual(await layout(), before);
-  assert.deepEqual(await G(() => { const s = window.__game.state; return [s.perFill, s.plantInfo(s.pots[0]).help]; }), [2, { barrel: true, fan: true }]);
+  assert.deepEqual(await G(() => { const s = window.__game.state; return [s.perFill, s.plantInfo(s.pots[0]).help]; }), [4, { barrel: true, fan: true }]);
   assert.deepEqual(errors, []);
   console.log('LAYOUT OK');
 } catch (e) {

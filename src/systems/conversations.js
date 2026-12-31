@@ -1,10 +1,11 @@
 // What each person says and what you can do about it.
-import { STRAINS, STRAIN_IDS, CLIENTS } from '../config.js';
+import { STRAINS, STRAIN_IDS, CLIENTS, PLANT, SHIFT } from '../config.js';
+import { formatClock } from '../core/state.js';
 
 const pick = (list, n) => list[n % list.length];
 
 export class Conversations {
-  constructor(game) { this.game = game; this.count = { dez: 0, pilar: 0, vern: 0, door: 0 }; }
+  constructor(game) { this.game = game; this.count = { dez: 0, pilar: 0, vern: 0, door: 0, officer: 0 }; }
 
   talk(id) { this.count[id]++; this[id](); }
 
@@ -45,10 +46,17 @@ export class Conversations {
 
   vern() {
     this.customer('vern', {
-      idle: ['Forty years a night watchman. Never saw a thing. That was the job.', "A plant that never runs dry gives an extra bud. Same can't be said for me.", 'Dez and I like different things. Check with both of us before you unload it all.'],
+      idle: ['Forty years a night watchman. Never saw a thing. That was the job.', "Night Watch starts at nine. I trained half of them. The slow half.", 'Dez and I like different things. Check with both of us before you unload it all.'],
       selling: ['Ah. My medicine cabinet has legs.', 'Sit down. Or stand. I only have the one bench.', 'I pay cash. I also pay in stories, but nobody takes those.'],
       full: "Plenty for now. Come back in a bit, I'm not going anywhere. Obviously.",
     });
+  }
+
+  /** Night Watch. All talk, for now. */
+  officer(npc) {
+    this.game.panels.dialog(npc.name, pick([
+      'Evening. Night Watch. We watch the night. So far it has not done anything.', 'Nice hoodie. Very hoodie.', 'If you see anything unusual, no you did not. The form is nine pages.',
+      'I walk to the end of the street, then I walk back. They gave me a hat for it.', 'Shift ends at three. Yours too, by the look of you.'], this.count.officer++), [this.bye('Good night, officer')]);
   }
 
   // ---- Front doors ----
@@ -74,9 +82,9 @@ export class Conversations {
       g.panels.dialog(c.name, waiting ? '"I texted you. Answer the text. That is how texting works."' : pick(c.idle, n), [this.bye()]);
       return;
     }
-    const what = `${o.qty} ${o.crisp ? 'Crisp ' : ''}${STRAINS[o.strain].name}`;
+    const what = `${o.qty} ${STRAINS[o.strain].name}`;
     if (!orders.ready(o)) { g.panels.dialog(c.name, `"${what}, we said. You have ${orders.carrying(o)}. I can count through a door."`, [this.bye('Be right back')]); return; }
-    const icon = `bag:${o.strain}:${o.crisp ? 'crisp' : 'plain'}`;
+    const icon = `bag:${o.strain}`;
     const bill = orders.bill(o);
     const extra = o.more && orders.bill(o, true);
     const pays = (b) => (b.quick + b.regular ? `$${b.total}, tip included` : `$${b.total}`);
@@ -93,15 +101,17 @@ export class Conversations {
     const { state } = g;
     if (!state.seedTotal) { g.panels.dialog('Empty pot', 'You have no seeds. Pilar sells them at Mostly Open.', [this.bye('Okay')]); return; }
     g.panels.dialog('Plant a seed', 'Which one?', [
-      ...STRAIN_IDS.filter((s) => state.data.seeds[s]).map((s) => ({ label: `${STRAINS[s].name} (${state.data.seeds[s]})`, icon: `seed:${s}`, note: `${STRAINS[s].seconds}s, ${STRAINS[s].yield}+ buds`, act: () => g.plant(pot, s) })),
+      ...STRAIN_IDS.filter((s) => state.data.seeds[s]).map((s) => ({ label: `${STRAINS[s].name} (${state.data.seeds[s]})`, icon: `seed:${s}`, note: `${STRAINS[s].seconds}s, gives ${PLANT.units}`, act: () => g.plant(pot, s) })),
       this.bye('Not now'),
     ]);
   }
 
   bed() {
     const g = this.game;
-    g.panels.dialog('Your bed', "Sleep until 4:00 PM? Customers will be hungry again, but plants only grow until their water runs out.", [
-      { label: 'Sleep until 4 PM', act: () => g.sleep() }, this.bye('Stay up'),
+    const { shift } = g.state.data;
+    const until = formatClock(SHIFT.start);
+    g.panels.dialog('Your bed', `Call it a night? The next shift starts at ${until}. ${shift.xp ? `You have ${shift.xp} XP waiting, and it counts once you sleep.` : 'Plants only grow until their water runs out.'}`, [
+      { label: `Sleep until ${until}`, note: shift.xp ? `+${shift.xp} XP` : '', act: () => g.sleep() }, this.bye('Stay up'),
     ]);
   }
 }
