@@ -121,19 +121,20 @@ def tree(kind=0, s=1.0, pit=False, seed=0):
         for i in range(9): ball(rng.uniform(-.45, .45), .02, rng.uniform(-.45, .45), rng.uniform(.03, .06), '#8d8270', sub=1, flat=True)
     with at(0, 0, 0, rng.uniform(0, 6), s=s):
         lean = rng.uniform(-.1, .1)
-        tube([(0, -.05, 0), (.02, .5, .0), (lean * .5, 1.2, .03), (lean, 2.0, 0), (lean * 1.4, 2.7, .02)], .2, bark, n=9, r_end=.07, jit=.07)
+        up = max(0, 2.2 / s - 1.58)  # a longer trunk where needed, so no leaves hang at eye level
+        tube([(0, -.05, 0), (.02, .5, .0), (lean * .5, 1.2 + up * .5, .03), (lean, 2.0 + up, 0), (lean * 1.4, 2.7 + up, .02)], .2, bark, n=9, r_end=.07, jit=.07)
         for i in range(5):
             a = i / 5 * math.tau + .3
             tube([(math.cos(a) * .12, .16, math.sin(a) * .12), (math.cos(a) * .25, .03, math.sin(a) * .25), (math.cos(a) * .4, -.05, math.sin(a) * .4)], .07, bark, n=5, r_end=.02)
-        blobs = [(0, 2.95, 0, 1.0)]
+        blobs = [(0, 2.95 + up, 0, 1.0)]
         for i in range(5):
             a = i / 5 * math.tau + rng.uniform(-.3, .3)
-            y = 2.35 + (i % 2) * .35 + rng.uniform(-.1, .1)
+            y = up + 2.35 + (i % 2) * .35 + rng.uniform(-.1, .1)
             d = rng.uniform(.75, .95)
             blobs.append((math.cos(a) * d, y, math.sin(a) * d, rng.uniform(.6, .78)))
-            tube([(lean, 1.65 + (i % 3) * .15, 0), (math.cos(a) * d * .5, y - .35, math.sin(a) * d * .5), (math.cos(a) * d * .85, y - .05, math.sin(a) * d * .85)], .06, bark, n=5, r_end=.03)
-        blobs += [(rng.uniform(-.2, .2), 3.65, rng.uniform(-.2, .2), .66), (.45, 3.3, -.3, .6)]
-        col = grad(lo, hi, 1.8, 4.1, .16)
+            tube([(lean, up + 1.65 + (i % 3) * .15, 0), (math.cos(a) * d * .5, y - .35, math.sin(a) * d * .5), (math.cos(a) * d * .85, y - .05, math.sin(a) * d * .85)], .06, bark, n=5, r_end=.03)
+        blobs += [(rng.uniform(-.2, .2), 3.65 + up, rng.uniform(-.2, .2), .66), (.45, 3.3 + up, -.3, .6)]
+        col = grad(lo, hi, 1.8 + up, 4.1 + up, .16)
         for x, y, z, r in blobs:
             ball(x, y, z, r, col, 'foliage', sub=3, scale=(1, .86, 1), noise=.04, flat=True, jit=.09)
         for i in range(46):  # loose leaf tufts break up the outline

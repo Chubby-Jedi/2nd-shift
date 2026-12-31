@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Polish
-- Bare minimum draws about a third fewer triangles and works out light, colour and fog at corners instead of at every pixel: roughly half the time per frame on a machine without a graphics card.
+- Bare minimum draws 16 to 42% fewer triangles and works out light, colour and fog at corners instead of at every pixel. Measured without a graphics card, a frame takes 24 to 49% less time: 20 FPS outdoors became 30, 30 indoors became 60.
 - Changing graphics settings keeps the last picture up until the new one is ready, instead of going solid blue.
 - The preset that turned out to run well is remembered, so a reload doesn't start slow all over again. Graphics has a button to try the higher one again.
 - Walking, timers and hands-on jobs run at the same speed at 5 FPS as at 60.
@@ -15,6 +15,7 @@
 - Compass, and waypoints for Home, the shop, Dez, Vern and every building. Pick them on the phone's map.
 - Neighbours blink, raise their brows, move their mouths and use their hands when they talk. They wave beside their head now, not through it.
 - Hanging signs for every building and the shop, and a pavement board outside it. Brighter nights and no more dark patches on walls on the lighter presets.
+- Street trees no longer hang leaves at eye level.
 - About 6000 overlapping surfaces in the city were moved apart, so edges no longer flicker.
 
 ### Speed without a graphics card, and sound
