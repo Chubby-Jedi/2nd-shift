@@ -9,6 +9,11 @@ const REST = new THREE.Vector3(0.27, -0.25, -0.56);
 const LOW = new THREE.Vector3(0.3, -0.62, -0.5);
 const ease = (t) => t * t * (3 - 2 * t);
 
+/** Draw something in front of the room without shrinking it: its own depth still sorts itself out, but nothing in the room can cut through it. */
+const nearer = (renderer) => renderer.getContext().depthRange(0, 0.12);
+const asBefore = (renderer) => renderer.getContext().depthRange(0, 1);
+export function upFront(o) { o.traverse((m) => { if (m.isMesh) Object.assign(m, { onBeforeRender: nearer, onAfterRender: asBefore }); }); return o; }
+
 export class Hands {
   /** parts: from the city model. dressUp: puts new models on the current graphics preset's materials. */
   constructor(camera, parts, furniture, dressUp) {

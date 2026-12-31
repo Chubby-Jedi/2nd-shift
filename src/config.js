@@ -43,15 +43,15 @@ export const CANS = [
   { name: 'Shower Can', charges: 16, cost: 130, wide: true, blurb: 'One pour waters every pot under the same light.' },
 ];
 
-// zone: half-width of the sweet spot on the fill gauge (0..1).
+// zone: how big the open end of the bag is to aim for. The sums are in core/jobs.js.
 export const PACKING = [
   { name: 'Folding Table Method', perFill: 1, zone: 0.07, cost: 0, blurb: 'You, a scoop, and optimism.' },
-  { name: 'Foot Sealer', perFill: 2, zone: 0.085, cost: 90, blurb: 'Two bags per fill, bigger sweet spot.' },
-  { name: 'Bag-O-Matic', perFill: 4, zone: 0.105, cost: 240, blurb: 'Four bags per fill. Rattles the neighbors.' },
+  { name: 'Foot Sealer', perFill: 2, zone: 0.085, cost: 90, blurb: 'Two bags per fill, and they open wider.' },
+  { name: 'Bag-O-Matic', perFill: 4, zone: 0.105, cost: 240, blurb: 'Four bags per fill, wide open. Rattles the neighbors.' },
 ];
 // Gear that only helps from the right spot. The rules are in core/layout.js. Distances in metres.
 export const GEAR = {
-  barrel: { price: 45, max: 2, reach: 1.5, wet: 2, blurb: 'Pots close by stay wet twice as long. Refill your can from it, too.' },
+  barrel: { price: 45, max: 2, reach: 2.2, wet: 2, blurb: 'Pots close by stay wet twice as long. Refill your can from it, too.' },
   fan: { price: 70, max: 2, reach: 4.2, width: 1.6, grow: 1.35, dry: 1.4, blurb: 'Plants in the breeze grow 35% faster but dry out quicker. Point it, and keep furniture out of the way.' },
   shelf: { price: 60, max: 1, bags: 1, blurb: 'Stand it against the workbench: one more bag in every fill.' },
 };

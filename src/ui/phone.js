@@ -102,7 +102,7 @@ export class Phone {
   // ---- Apps ----
   journal() {
     const steps = journal(this.game.state);
-    const now = steps.findIndex((s) => !s.done);
+    const now = this.game.state.step;
     return [
       el('div.todo', {}, el('h4', {}, 'Right now'), el('p.big', {}, this.game.goal?.text ?? '')),
       el('div', {}, el('h4', {}, `First shift, ${steps.filter((s) => s.done).length} of ${steps.length}`),
@@ -238,6 +238,7 @@ export class Phone {
         el('div', {}, el('h4', {}, 'Your hotbar'), el('p.sub', {}, 'Drag to rearrange. Drop a stack on the same thing to combine it. Right-click splits a stack in half.')),
         extra.length > 0 && el('div', {}, el('h4', {}, 'No slot for these'), el('p.sub', {}, `Still yours, and still counted when you plant, pack or sell. Slot ${keyFor(slot)} is picked${there ? ` (${describe(d, there.id).name})` : ''}.`),
           el('div.loose', {}, extra.map((x) => { const i = describe(d, x.id); return el('button', { onclick: () => hotbar.act(() => swapIn(d, d.bar.pick, x.id)), title: `Put in slot ${keyFor(slot)}`, ariaLabel: `Put ${i.name} in slot ${keyFor(slot)}` }, panels.icon(i.icon), el('span', {}, i.name), el('b', {}, String(x.n))); }))),
-        el('button', { onclick: () => { g.closePanel(); g.startBuilding(); } }, 'Rearrange the apartment from above ', el('kbd', {}, 'B'))));
+        el('div.rearrange', {}, el('button', { disabled: !g.atHome, onclick: () => { if (!g.atHome) return; g.closePanel(); g.startBuilding(); } }, 'Rearrange the apartment from above ', el('kbd', {}, 'B')),
+          !g.atHome && el('p.sub', {}, "You're not home. Moving furniture only works from inside the apartment."))));
   }
 }

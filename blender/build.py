@@ -183,7 +183,7 @@ def bake(k):
     for f, ns in zip(o.faces, NORMALS[k]):
         row = []
         mid = sum((o.verts[v] for v in f), Vector()) / len(f)
-        if mid.y < -.02 and ns[0].y < -.7 or not (ns[0].y > .5 and (o.group == 'ground' or 'loor' in o.name)) and look(mid, ns[0]) and all(look(o.verts[v].lerp(mid, .12), ns[0]) for v in f):
+        if mid.y < -.02 and ns[0].y < -.7 or not (ns[0].y > .5 and (o.group in ('ground', 'seams') or 'loor' in o.name)) and look(mid, ns[0]) and all(look(o.verts[v].lerp(mid, .12), ns[0]) for v in f):
             out.append(None); continue  # buried inside something else
         for v, n in zip(f, ns):
             p = o.verts[v]

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { WaterJob, HarvestJob } from '../core/jobs.js';
 import { model, budCluster, budSpot, POT_TOP } from '../world/growmodels.js';
+import { upFront } from './hands.js';
 import { SINK } from '../world/apartment.js';
 
 const LEAN = 0.32; // seconds for the camera to move in, and a bit less to move out
@@ -47,6 +48,7 @@ export class Jobs {
     for (const p of this.job.props) this.game.scene.add(p);
     this.cursor.x = this.cursor.y = 0;
     this.game.input.takeLook();
+    this.game.input.takePresses();
     this.hud.open(this.job);
   }
 
@@ -90,9 +92,14 @@ export class Jobs {
       camera.updateMatrixWorld();
     }
     if (job) {
+      const k = 1.7 / Math.max(360, innerHeight) * game.settings.sensitivity;
+      const was = (job.was ??= { x: 0, y: 0 });
+      was.x = this.cursor.x; was.y = this.cursor.y;
+      // Where the cursor was at the moment of each click, not where it has got to by the time the picture catches up
+      job.clicks = input.takePresses().map((p) => (p.locked
+        ? { x: was.x + p.dx * k / camera.aspect * 1.2, y: was.y - p.dy * k } : p.mouse ? { x: (p.px / innerWidth) * 2 - 1, y: 1 - (p.py / innerHeight) * 2 } : { x: was.x, y: was.y }));
       this.point();
       const [dx, dy] = input.takeLook();
-      const k = 1.7 / Math.max(360, innerHeight) * game.settings.sensitivity;
       const keys = dt * 1.5;
       if (input.locked) { this.cursor.x += dx * k / camera.aspect * 1.2; this.cursor.y -= dy * k; }
       this.cursor.x += ((input.held('KeyD') || input.held('ArrowRight')) - (input.held('KeyA') || input.held('ArrowLeft'))) * keys;
@@ -193,12 +200,12 @@ export class Jobs {
     const { game } = this;
     const { state, settings, sound } = game;
     const { level } = state.data.can;
-    const rules = new WaterJob({ wide: !!state.can.wide, easy: settings.easy });
+    const rules = new WaterJob({ wide: !!state.can.wide, steady: settings.steady });
     const y = state.plan.floor + POT_TOP + (state.lightFor(pot) ? 0.085 : 0) + 0.03;
     const soil = new THREE.Vector3(pot.x, y, pot.z);
     const { dir, far } = this.approach(pot.x, pot.z, 1.0, state.lightFor(pot));
     const side = new THREE.Vector3(dir.z, 0, -dir.x); // your right
-    const can = game.hands.can(level);
+    const can = upFront(game.hands.can(level));
     const rose = game.hands.rose(level);
     const REACH = 0.3; // metres per unit of aim
     const hit = soil.clone();
@@ -206,7 +213,7 @@ export class Jobs {
     let tilt = 0;
     let loud = 0;
     this.begin({
-      kind: 'water', pot: pot.id, title: 'Water', hint: settings.easy ? 'Hold the mouse button or E over the ring' : 'Hold the mouse button or E, and stay on the ring', props: [can],
+      kind: 'water', pot: pot.id, title: 'Water', hint: settings.steady ? 'Hold the mouse button or E over the ring' : 'Hold the mouse button or E, and follow the ring round the pot', props: [can],
       eye: soil.clone().addScaledVector(dir, far).add(v.set(0, 0.78, 0)), look: soil.clone().add(v.set(0, 0.12, 0)),
       progress: () => rules.fill, rules,
       done: () => { done(rules.verdict); this.burst(soil, ['#8fd4ff', '#ffffff', '#7fe0a4'], 14); },
@@ -245,7 +252,7 @@ export class Jobs {
   startFill(barrel, done) {
     const { game } = this;
     const { level } = game.state.data.can;
-    const can = game.hands.can(level);
+    const can = upFront(game.hands.can(level));
     const s = game.hands.canSize(level);
     const at = barrel ? new THREE.Vector3(barrel.x, game.state.plan.floor + 0.98, barrel.z) : new THREE.Vector3(SINK.spout.x, SINK.spout.y - 0.27, SINK.spout.z);
     const { dir, far } = barrel ? this.approach(barrel.x, barrel.z, 0.95) : { dir: new THREE.Vector3(0.1, 0, 1).normalize(), far: 0.9 };
@@ -284,8 +291,8 @@ export class Jobs {
     const { dir, far } = this.approach(pot.x, pot.z, 0.98, game.state.lightFor(pot));
     const side = new THREE.Vector3(dir.z, 0, -dir.x);
     const base = new THREE.Vector3(pot.x, game.state.plan.floor + POT_TOP + (game.state.lightFor(pot) ? 0.085 : 0), pot.z);
-    const right = game.hands.scissors();
-    const left = game.hands.hand('palm', true);
+    const right = upFront(game.hands.scissors());
+    const left = upFront(game.hands.hand('palm', true));
     const buds = Array.from({ length: count }, (_, i) => {
       const spot = budSpot(i);
       const obj = model((b) => budCluster(b, 0, -0.35, 0, 1, strain));
@@ -299,6 +306,35 @@ export class Jobs {
     const goal = new THREE.Vector3();
     let near = -1;
     let snap = 0;
+    let waiting = []; // clicks that haven't found a bud yet: they get a moment, since the cursor may still be arriving
+    const wide = settings.steady ? 0.42 : 0.2;
+    const aspect = () => game.camera.aspect;
+    /** The bud closest to the line a-b on screen, within reach. */
+    const closest = (a, b, reach) => {
+      let best = reach, found = -1;
+      const [lx, ly] = [(b.x - a.x) * aspect(), b.y - a.y];
+      const long = lx * lx + ly * ly;
+      for (const i of rules.left) {
+        const p = buds[i].at;
+        const [px, py] = [(p.x - a.x) * aspect(), p.y - a.y];
+        const k = long ? Math.max(0, Math.min(1, (px * lx + py * ly) / long)) : 0;
+        const d = Math.hypot(px - lx * k, py - ly * k);
+        if (d < best) { best = d; found = i; }
+      }
+      return found;
+    };
+    const cut = (i) => {
+      const { job } = this;
+      const streak = rules.snip(i, job.t);
+      if (!streak) return;
+      const b = buds[i];
+      b.cut = job.t; b.from.copy(b.home);
+      upFront(b.g);
+      snap = 1;
+      this.burst(b.home, colours, 7, 0.8);
+      sound.play('snip');
+      sound.pluck(rules.count - rules.left.size + Math.min(3, streak - 1));
+    };
     game.greenhouse.bare = pot.id;
     this.begin({
       kind: 'harvest', pot: pot.id, title: 'Harvest', hint: 'Click each bud, or hold and sweep across them', props: [right, left, ...buds.map((b) => b.g)], outro: 0.45,
@@ -312,31 +348,36 @@ export class Jobs {
         const pose = view.plant;
         pose?.updateWorldMatrix(true, false);
         const ready = job.t > LEAN * 0.8 && !job.finished;
-        // Nearest bud to the cursor, if it's close enough to mean it
-        near = -1;
-        let best = settings.easy ? 0.42 : 0.2;
         for (const i of rules.left) {
           const b = buds[i];
           if (pose) b.home.set(b.spot.x, b.spot.y, b.spot.z).applyMatrix4(pose.matrixWorld);
-          const p = this.onScreen(b.home);
-          const d = Math.hypot((p.x - this.cursor.x) * game.camera.aspect, p.y - this.cursor.y);
-          if (d < best) { best = d; near = i; }
+          b.at = this.onScreen(b.home);
         }
+        const lit = near; // the one that was highlighted in the picture you were looking at when you clicked
+        waiting.push(...job.clicks.map((c) => ({ ...c, lit, t: job.t })));
+        if (ready) {
+          waiting = waiting.filter((c) => {
+            let i = closest(c, c, wide);
+            // Clicked while that one was glowing, near enough: it's the one you meant
+            if (rules.left.has(c.lit) && Math.hypot((buds[c.lit].at.x - c.x) * aspect(), buds[c.lit].at.y - c.y) < wide * 1.35) i = c.lit;
+            if (i < 0) i = closest(this.cursor, this.cursor, wide);
+            if (i >= 0) { cut(i); job.lastCut = job.t; return false; }
+            return job.t - c.t < 0.2;
+          });
+          // Holding and sweeping: everything the cursor passed on its way here, however far it got in one frame
+          if (this.holding && job.t - (job.lastCut ?? -1) > 0.13) {
+            for (let n = Math.max(1, Math.floor(dt / 0.13)); n > 0; n--) {
+              const i = closest(job.was, this.cursor, wide);
+              if (i < 0) break;
+              cut(i);
+              job.lastCut = job.t;
+            }
+          }
+        }
+        near = closest(this.cursor, this.cursor, wide);
         palm.copy(base).addScaledVector(dir, 0.3).addScaledVector(side, -0.3).add(v.set(0, 0.2 - (1 - lift) * 0.4, 0));
         left.position.copy(palm);
         left.rotation.set(0.12, Math.atan2(dir.x, dir.z) - 0.35, 0, 'YXZ');
-        if (ready && near >= 0 && (this.holding && job.t - (job.lastCut ?? -1) > 0.13)) {
-          const streak = rules.snip(near, job.t);
-          if (streak) {
-            const b = buds[near];
-            b.cut = job.t; b.from.copy(b.home);
-            job.lastCut = job.t;
-            snap = 1;
-            this.burst(b.home, colours, 7, 0.8);
-            sound.play('snip');
-            sound.pluck(rules.count - rules.left.size + Math.min(3, streak - 1));
-          }
-        }
         snap = Math.max(0, snap - dt * 7);
         const pulse = 1 + Math.sin(job.t * 7) * 0.05;
         buds.forEach((b, i) => {

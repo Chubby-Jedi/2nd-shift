@@ -9,7 +9,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 const bot = await makeBot(5241);
 const { page, kb, G, data, log, walk, use, frames, until, errors, close } = bot;
 const picture = async (name) => { if (!shots) return; await page.setViewportSize({ width: 1280, height: 720 }); await page.waitForTimeout(700); await page.screenshot({ path: `${shots}/${name}.png` }); await page.setViewportSize({ width: 640, height: 360 }); await page.waitForTimeout(300); };
-const props = () => G(() => window.__game.scene.children.length);
+const props = () => G(() => window.__game.scene.children.filter((o) => o.visible).length);
 const kind = () => G(() => window.__game.panels.kind);
 /** Put a certain text on the phone. Everything after that is done by hand. */
 const send = (who, qty, strain, more = false) => G(([who, qty, strain, more]) => {

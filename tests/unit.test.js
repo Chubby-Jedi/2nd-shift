@@ -362,7 +362,7 @@ test('gear: buying, limits, saving and advice', () => {
   assert.ok(g.buy('gear:fan').ok && g.buy('gear:shelf').ok);
   assert.equal(g.data.money, 1000 - 90 - 70 - 60);
   const say = (type, col, row, rot = 0) => g.advice({ type, rot, ...centre(g.plan, { type, col, row, rot }) });
-  assert.equal(say('barrel', 7, 7), 'Reaches 3 of 3 plant spots');
+  assert.equal(say('barrel', 7, 7), 'Reaches 3 of 3 plant spots, 2 of 2 pots');
   assert.match(say('barrel', 13, 11), /Too far/);
   assert.equal(say('fan', 3, 5, 1), 'Breeze reaches 3 of 3 plant spots');
   assert.match(say('fan', 3, 5, 3), /No plant spots|in its face/);
@@ -399,7 +399,7 @@ test('objectives walk a new player through the whole loop', () => {
   says(/Water/);
   g.data.can.charges = 0; says(/sink/); g.fillCan();
   for (const p of g.pots) g.water(p.id);
-  says(/Growing/);
+  says(/^Harvest a plant. Growing/);
   for (const p of g.pots) p.plant.grown = 90;
   says(/Harvest/);
   for (const p of g.pots) g.harvest(p.id);

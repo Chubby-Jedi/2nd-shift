@@ -75,7 +75,9 @@ export function advice(plan, placed, item, before) {
   const of = (n) => `${n} of ${now.spots} plant spots`;
   if (item.type === 'barrel') {
     const n = plantSpots(placed).filter((s) => boosts(plan, [item], s).barrel).length;
-    return n ? `Reaches ${of(n)}` : 'Too far from your lights to help';
+    const pots = placed.filter((o) => o.type === 'pot');
+    const wet = pots.filter((s) => boosts(plan, [item], s).barrel).length;
+    return n || wet ? `Reaches ${n ? of(n) : 'no plant spots'}${pots.length ? `, ${wet} of ${pots.length} pot${pots.length > 1 ? 's' : ''}` : ''}` : 'Too far from your lights to help';
   }
   if (item.type === 'fan') {
     const n = plantSpots(placed).filter((s) => boosts(plan, placed.filter((o) => o.type !== 'fan' || o === item), s).fan).length;

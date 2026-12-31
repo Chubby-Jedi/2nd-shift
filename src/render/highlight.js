@@ -21,10 +21,11 @@ export class Highlight {
     if (!box) { this.t = 0; return; }
     this.t = Math.min(1, this.t + dt * 7);
     this.mat.color.set(ready ? '#ffc145' : '#fff6e3');
-    this.mat.opacity = (ready ? 0.95 : 0.55) * this.t;
+    this.time = (this.time ?? 0) + dt;
+    this.mat.opacity = (ready ? 0.78 + 0.12 * Math.sin(this.time * 3.2) : 0.45) * this.t;
     const grow = 0.03 + (1 - this.t) * 0.08;
     const [a, b] = [box.min, box.max];
-    const T = 0.011;
+    const T = 0.009;
     let i = 0;
     for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [0, 1]) {
       const c = [x ? b.x + grow : a.x - grow, y ? b.y + grow : a.y - grow, z ? b.z + grow : a.z - grow];

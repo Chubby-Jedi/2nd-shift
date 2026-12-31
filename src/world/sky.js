@@ -71,6 +71,7 @@ export class Sky {
     this.dome.frustumCulled = false;
 
     // What shiny things reflect and what fills the shade: the same sky over a plain street, captured into a light probe
+    this.renderer = renderer;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.probe = new THREE.Scene();
     this.probe.add(new THREE.Mesh(this.dome.geometry, this.dome.material));
@@ -188,16 +189,56 @@ export class Sky {
 
   /** Recapture the light probe when the sky has moved on. Call outside of drawing the frame. */
   capture(minutes) {
-    if (!this.rich) { this.scene.environment = null; return; }
+    if (!this.rich) { this.scene.environment = null; this.steps?.return(); this.steps = null; return; }
     const key = `${Math.floor(minutes / 12)}:${Math.round(this.uniforms.cloud.value * 8)}`;
-    if (key === this.envKey) return;
+    if (key === this.envKey) { if (this.steps) this.refine(); return; }
+    if (!this.envKey) { this.steps?.return(); this.steps = null; this.env?.dispose(); this.env = null; }
+    if (this.steps) { this.refine(); return; } // finish this one first, or a slow machine would never get to the end
     this.envKey = key;
+    // The first one, or after a change of preset, can't wait. After that the light only drifts, so the work is spread over the next few frames.
+    this.steps = this.recapture();
+    if (!this.env) while (this.steps) this.refine();
+  }
+
+  /** One small piece of the new probe. */
+  refine() { if (this.steps?.next().done) this.steps = null; }
+
+  *recapture() {
+    const { pmrem } = this;
     const { disc } = this.uniforms;
     const was = disc.value;
     disc.value = 0; // the sun is already a light; twice would be too much
     this.floor.material.color.set('#6f6a66').multiply(this.c.horizon).multiplyScalar(0.75);
-    const next = this.pmrem.fromScene(this.probe, 0, 0.1, 260, { size: 128 });
-    disc.value = was;
+    // three.js photographs the sky and blurs it for every roughness in one go, which is a visible hitch. Take the photograph
+    // now, but write the blurring down and do one level at a time.
+    const passes = [];
+    const { _cubeMapGenerator: painter } = pmrem;
+    const { render } = painter;
+    painter.render = (target, level, material) => passes.push([target, level, material, Object.fromEntries(Object.entries(material.uniforms).map(([k, u]) => [k, u.value]))]);
+    let next;
+    try { next = pmrem.fromScene(this.probe, 0, 0.1, 260, { size: 128 }); } finally { painter.render = render; disc.value = was; }
+    let whole = false;
+    let only = 0;
+    const { renderer } = this;
+    // The painter always goes round all six faces. Let it, but only draw the one whose turn it is.
+    const paint = (...args) => {
+      const real = renderer.render;
+      let face = 0;
+      renderer.render = (scene, camera) => { if (only < 0 || face++ === only) real.call(renderer, scene, camera); };
+      try { render.apply(painter, args); } finally { renderer.render = real; }
+    };
+    try {
+      for (const [target, level, material, values] of passes) {
+        const big = level > 0 && target.width >> level >= 32; // the slow ones, a face at a time
+        for (let face = 0; face < (big ? 6 : 1); face++) {
+          yield;
+          for (const [k, value] of Object.entries(values)) material.uniforms[k].value = value;
+          only = big ? face : -1;
+          paint(target, level, material);
+        }
+      }
+      whole = true;
+    } finally { if (!whole) next.dispose(); } // overtaken by a newer one
     this.env?.dispose();
     this.env = next;
     this.scene.environment = next.texture;

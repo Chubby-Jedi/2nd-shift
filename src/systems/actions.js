@@ -8,16 +8,32 @@ const hump = (t) => Math.sin(Math.min(1, Math.max(0, t)) * Math.PI);
 const v = new THREE.Vector3();
 
 export class Actions {
-  constructor(scene, camera, sound) {
-    Object.assign(this, { scene, camera, sound, current: null });
+  constructor(scene, camera, sound, dressUp) {
+    Object.assign(this, { scene, camera, sound, dressUp, current: null, props: new Map() });
+    this.prop('cash'); this.prop('porch:plain'); // here from the start, so their shaders are compiled along with everything else
   }
 
   get busy() { return !!this.current; }
 
+  /** Bags and cash are made once and kept, out of sight, for the next deal. */
+  prop(key) {
+    if (!this.props.has(key)) {
+      const [strain, grade] = key.split(':');
+      const o = grade ? model(bagParts, strain, grade === 'crisp') : model(cashParts);
+      o.scale.setScalar(grade ? 1.3 : 1.4);
+      o.visible = false;
+      o.traverse((m) => { m.frustumCulled = false; });
+      this.scene.add(o);
+      this.props.set(key, o);
+    }
+    const o = this.props.get(key);
+    this.dressUp(o);
+    return o;
+  }
+
   run(seconds, frame, done, props = []) {
     this.clear(); // never leave an earlier one's props hanging in the air
     this.current = { t: 0, seconds, frame, done, props, cues: new Set() };
-    for (const p of props) this.scene.add(p.obj);
     frame(0, 0);
   }
 
@@ -31,7 +47,7 @@ export class Actions {
   clear() {
     const c = this.current;
     this.current = null;
-    for (const p of c?.props ?? []) { p.obj.removeFromParent(); p.obj.traverse((o) => o.geometry?.dispose()); }
+    for (const p of c?.props ?? []) p.visible = false;
   }
 
   update(dt) {
@@ -44,10 +60,8 @@ export class Actions {
 
   /** Bags go one way, cash comes back. */
   trade(focus, { strain, grade }, done) {
-    const bag = model(bagParts, strain, grade === 'crisp');
-    const cash = model(cashParts);
-    bag.scale.setScalar(1.3);
-    cash.scale.setScalar(1.4);
+    const bag = this.prop(`${strain}:${grade}`);
+    const cash = this.prop('cash');
     const them = new THREE.Vector3().copy(focus);
     them.y -= 0.42;
     them.lerp(this.camera.position, 0.22);
@@ -66,6 +80,6 @@ export class Actions {
       cash.rotation.set(0.9, this.camera.rotation.y + b * 6.28, 0);
       this.cue(0.02, t, 'click');
       this.cue(0.9, t, 'cash');
-    }, done, [{ obj: bag }, { obj: cash }]);
+    }, done, [bag, cash]);
   }
 }

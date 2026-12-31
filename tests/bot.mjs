@@ -159,20 +159,21 @@ async function tend() {
     await work();
   }
 }
-/** Pack everything of one strain, stamping each token as it crosses the line. */
+/** Drag what's on the tray into the open end of the bag. at: a selector to drop it on instead. */
+async function dragBud(at = '.pack-mouth') {
+  const mid = async (q) => { const b = await page.locator(q).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  await page.mouse.move(...await mid('.pack-bud')); await page.mouse.down();
+  await page.mouse.move(...await mid(at), { steps: 4 }); await page.mouse.up();
+}
+/** Pack everything of one strain, by hand. */
 async function packAll() {
   await use('bench', 'pack');
   while (await G(() => { const d = window.__game.state.data; return d.baggies > 0 && window.__game.state.budTotal > 0; })) {
+    if (!await G(() => window.__game.packing.count)) await page.locator('.packing .tab').filter({ hasNotText: /0$/ }).first().click();
     const before = (await data()).stats.packed;
-    await page.waitForTimeout(360); // E right after a round is taken for the end of it
-    await kb.press('KeyE');
-    await until(() => window.__game.packing.job, null, 5000);
-    for (;;) {
-      const want = await G(() => { const { job } = window.__game.packing; return job && !job.done ? job.want : -1; });
-      if (want < 0) break;
-      await kb.press(`Digit${want + 1}`);
-    }
+    await dragBud();
     await until((n) => window.__game.state.data.stats.packed > n, before);
+    await page.waitForTimeout(240);
   }
   await kb.press('Escape');
 }
@@ -189,5 +190,5 @@ async function sellTo(id) {
   await kb.press('KeyE');
   return shown;
 }
-return { page, kb, G, data, log, face, walk, creep, use, choose, frames, until, idle, go, putDown, hold, carry, work, mouse, tend, packAll, sellTo, errors, close };
+return { page, kb, G, data, log, face, walk, creep, use, choose, frames, until, idle, go, putDown, hold, carry, work, mouse, tend, dragBud, packAll, sellTo, errors, close };
 }

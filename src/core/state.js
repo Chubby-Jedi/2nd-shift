@@ -7,6 +7,7 @@ import {
 import { ITEMS, FURNITURE, isItem, planOf, snap, centre } from './grid.js';
 import { settle } from './hotbar.js';
 import { OrderBook, newOrders, newClients } from './orders.js';
+import { STEPS, stepsDone, nextStep, LIGHT_UP, POT_UNDER, PLANT as PLANTED, WATER, HARVEST, PACK, SELL } from './journal.js';
 import { toWorld, toLocal, boosts, growSpeed, drySpeed, shelfAtBench, advice, tally } from './layout.js';
 
 export { toWorld, toLocal };
@@ -46,6 +47,7 @@ export function newData() {
     orders: newOrders(),
     clients: newClients(),
     stats: { sold: 0, earned: 0, harvested: 0, packed: 0, delivered: 0 },
+    steps: 0, // the first shift: one bit for each step that has ever been done
   };
   settle(d); // what's in which hotbar slot
   return d;
@@ -59,9 +61,22 @@ export class GameState extends EventTarget {
     this.history = new History(this);
     this.orders = new OrderBook(this);
     this.news = null; // the order the last 'text' or 'missed' event was about
+    if (data.stats) data.steps = stepsDone(this);
   }
 
-  changed(type = 'change') { if (type === 'change') settle(this.data); this.dispatchEvent(new Event(type)); }
+  /** Everything that happens ends up here, whether it was done by hand, from the building view or on the phone. */
+  changed(type = 'change') {
+    if (type === 'change') settle(this.data);
+    this.dispatchEvent(new Event(type));
+    if (type !== 'change') return;
+    const steps = stepsDone(this);
+    if (steps === this.data.steps) return;
+    this.data.steps = steps;
+    this.dispatchEvent(new Event('step'));
+  }
+
+  /** The first step of the first shift that isn't done, or -1. */
+  get step() { return nextStep(this); }
 
   // ---- Lookups ----
   get plan() { return planOf(this.data.home); }
@@ -458,6 +473,42 @@ export class GameState extends EventTarget {
       return id ? go(`Sell your bags to ${CUSTOMERS[id].name} ${id === 'dez' ? 'at the basketball court' : 'in the park'}.`, id) : null;
     };
     const selling = sell();
+
+    // The first shift goes in order, and only ever forward. If the next step needs something back that was put away, it says so.
+    const empty = pots.find(({ info }) => info.empty && info.lit);
+    const astray = light && pots.find(({ info }) => info.empty && !info.lit);
+    const first = (k) => { const l = lessons[k](); return l && { ...l, first: true }; };
+    const lessons = {
+      [LIGHT_UP]: () => d.lights && go('Pick the grow light in your hotbar and press E to put it down. Or press B to place it from above.', 'room'),
+      [POT_UNDER]: () => (!this.lights.length ? d.lights && go('Your pot needs the grow light. Pick the light in your hotbar and press E.', 'room')
+        : d.pots && light ? go('Pick a pot in your hotbar and press E to put it under the light.', `item:${light.id}`)
+          : astray && go('That pot gets no light. Look at it and press F to move it under the grow light.', at(astray.pot))),
+      [PLANTED]: () => (empty && this.seedTotal ? go('Plant a seed in the empty pot.', at(empty.pot)) : !this.seedTotal ? go('Buy seeds from Pilar at Mostly Open.', 'pilar') : first(POT_UNDER)),
+      [WATER]: () => {
+        const dry = needs('water');
+        if (!dry) return first(PLANTED);
+        return d.can.charges < 1 ? go('A plant is thirsty and the can is empty. Fill it at the kitchen sink.', 'sink') : go(`Water the ${dry.info.name}.`, at(dry.pot));
+      },
+      [HARVEST]: () => {
+        const ripe = needs('harvest');
+        if (ripe) return go(`Your ${ripe.info.name} is ready. Harvest it.`, at(ripe.pot));
+        if (needs('water')) return first(WATER);
+        const dark = needs('light');
+        if (dark) return this.lights.length ? go('A plant is in the dark. Look at it and press F to move it.', at(dark.pot)) : first(POT_UNDER);
+        const left = pots.filter(({ info }) => !info.empty).map(({ info }) => info.left);
+        if (!left.length) return first(PLANTED);
+        const wait = `Harvest a plant. Growing, ${Math.min(...left)}s to go.`;
+        if (empty && this.seedTotal) return go(`${wait} Plant another while you wait.`, at(empty.pot));
+        if (d.pots && light) return go(`${wait} Put another pot under the light while you wait.`, `item:${light.id}`);
+        return go(wait, 'room');
+      },
+      [PACK]: () => (!this.budTotal ? first(HARVEST) : d.baggies ? go('Pack your buds at the workbench.', 'bench') : go('You need baggies. Pilar sells them at Mostly Open.', 'pilar')),
+      [SELL]: () => selling ?? (STRAIN_IDS.some(has) ? go('Dez and Vern have all they want for now. Give them a minute.', 'dez') : first(PACK)),
+    };
+    const { step } = this;
+    const lesson = lessons[step]?.();
+    if (lesson) return { text: lesson.first ? `${STEPS[step][0]}. First: ${lesson.text}` : lesson.text, target: lesson.target, step };
+
     if (away && selling) return selling; // finish the trip before nagging about chores at home
 
     if (!this.lights.length && d.lights) return go('Pick the grow light in your hotbar and press E to put it down.', 'room');
@@ -468,11 +519,9 @@ export class GameState extends EventTarget {
     if (dry) return go(`Water the ${dry.info.name}.`, at(dry.pot));
     const dark = needs('light');
     if (dark) return go('A plant is in the dark. Look at it and press F to move it.', at(dark.pot));
-    if (d.pots && light) return go('Pick a pot in your hotbar and press E to put it under the light.', `item:${light.id}`);
-    const astray = light && pots.find(({ info }) => info.empty && !info.lit);
     if (astray && this.seedTotal && !pots.some(({ info }) => info.lit)) return go('That pot gets no light. Look at it and press F to move it under the grow light.', at(astray.pot));
-    const empty = pots.find(({ info }) => info.empty && info.lit);
     if (empty && this.seedTotal) return go('Plant a seed in the empty pot.', at(empty.pot));
+    if (d.pots && light) return go('Pick a pot in your hotbar and press E to put it under the light.', `item:${light.id}`);
     if (this.budTotal && d.baggies) return go('Pack your buds at the workbench.', 'bench');
     if (deliver) return deliver;
     if (!d.stats.delivered && orders.offers.length && !orders.active.length) return go('Someone texted you. Press Tab for your phone.', 'room');

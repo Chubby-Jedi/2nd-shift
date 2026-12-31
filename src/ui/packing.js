@@ -1,293 +1,187 @@
-// The packing station: a row of symbols on each label, a rule for the order, four stamps. Rules in core/jobs.js.
-// The bench, the bag and your hand are 3D. Everything you have to read is drawn by the page, so it stays sharp and quick on any preset.
+// The packing station: drag a bud into a bag, and the bag closes. That's all of it.
+// The rule for where it lands is in core/jobs.js. The page draws everything you touch, so it follows the mouse at full speed on any preset.
 import * as THREE from 'three';
 import { el } from './dom.js';
-import { Batch } from '../world/kit.js';
-import { model, bagParts } from '../world/growmodels.js';
-import { LabelJob, SYMBOLS, RULES } from '../core/jobs.js';
+import { landing, mouthSize, MOUTH } from '../core/jobs.js';
 import { STRAINS, STRAIN_IDS, CRISP_BONUS } from '../config.js';
 
-const COLOURS = ['#5b6fd6', '#e39a1f', '#d5493d', '#23918a'];
-const ART = [
-  '<path d="M15.500 2.500a9.700 9.700 0 1 0 6 14.200A8.200 8.200 0 0 1 15.500 2.500z"/>',
-  '<path d="m12 1.800 3.100 6.600 7.200.9-5.300 5 1.400 7.100L12 17.900l-6.400 3.500L7 14.300l-5.300-5 7.200-.9z"/>',
-  '<path d="M14.500 1 4 13.500h6.200L8.500 23 20 9.500h-6.500z"/>',
-  '<path d="M12 1.500c4 5.200 7 9 7 13a7 7 0 0 1-14 0c0-4 3-7.800 7-13z"/>',
-];
-const KEYS = [['1', 'KeyA', 'ArrowLeft'], ['2', 'KeyS', 'ArrowDown'], ['3', 'KeyD', 'ArrowUp'], ['4', 'KeyF', 'ArrowRight']];
-const WORD = { perfect: 'Perfect', good: 'Sealed', late: 'Too slow' };
-const NOTE = { perfect: 'Clean and quick', good: 'It will do', late: 'Ran out of time' };
-const v = new THREE.Vector3();
-const art = (i) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ART[i]}</svg>`;
-
-/** Play a CSS animation from the start. */
-const replay = (node, name) => { node.classList.remove(name); void node.offsetWidth; node.classList.add(name); };
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const HALF = 0.32; // half the width of the bag in its picture, as a part of the whole
+const MID = 0.52; // and how far down its middle is
 
 export class Packing {
-  constructor(game) { this.game = game; }
-
-  build() {
-    const b = new Batch();
-    b.rbox(0, 0, 0, 0.68, 0.03, 0.66, 0.012, '#2c3a52');
-    b.box(0, 0.028, 0, 0.6, 0.004, 0.58, '#3d4d6b');
-    COLOURS.forEach((c, i) => b.cyl((i - 1.5) * 0.13, 0.03, 0.22, 0.045, 0.045, 0.006, c, 'solid', {}, 20)); // ink pads
-    this.stage = new THREE.Group();
-    this.stage.add(b.build());
-    // Your hand, with a stamp in it
-    this.hand = this.game.hands.hand('grip');
-    const s = new Batch();
-    s.cyl(0, -0.075, 0, 0.013, 0.013, 0.13, '#8a5a3c', 'solid', {}, 10); s.cyl(0, -0.105, 0, 0.056, 0.058, 0.032, '#d94f43', 'solid', {}, 20); s.cyl(0, 0.045, 0, 0.026, 0.02, 0.03, '#a8703f', 'solid', {}, 12);
-    const stamp = s.build();
-    stamp.rotation.x = 0.28; // flat on the mat, with the arm level above the bench
-    this.hand.add(stamp);
-    this.hand.rotation.set(-0.28, 0.35, 0);
-    this.stage.add(this.hand);
-    this.bag = new THREE.Group();
-    this.bag.position.set(0, 0.03, -0.2);
-    this.bag.rotation.set(-0.35, 0, 0);
-    this.stage.add(this.bag);
-    this.game.hands.dressUp(this.stage);
+  constructor(game) {
+    this.game = game;
+    this.drag = null; // { id, x, y }: the pointer holding a bud, and where it took hold
+    addEventListener('blur', () => this.letGo());
+    addEventListener('pointermove', (e) => this.move(e));
+    addEventListener('pointerup', (e) => this.release(e));
+    addEventListener('pointercancel', (e) => { if (e.pointerId === this.drag?.id) this.letGo(); });
   }
 
-  get can() { const d = this.game.state.data; return d.buds[this.strain] > 0 && d.baggies > 0; }
+  /** How many bags the next one makes. */
+  get count() { const { state } = this.game; const d = state.data; return Math.min(state.perFill, d.buds[this.strain], d.baggies); }
+  get steady() { return !!this.game.settings.steady; }
 
   open(strain) {
-    const g = this.game;
-    const { state, panels, settings } = g;
+    const { state, panels } = this.game;
     const d = state.data;
     if (!strain || !d.buds[strain]) strain = [...STRAIN_IDS].sort((a, b) => d.buds[b] - d.buds[a])[0];
     this.strain = strain;
-    this.job = null;
-    if (!this.stage) this.build();
-    const bench = g.greenhouse.bench;
-    this.stage.position.copy(bench.position);
-    this.stage.rotation.copy(bench.rotation);
-    bench.parent.add(this.stage);
-    bench.visible = false;
-    this.bag.clear();
-    this.bag.add(model(bagParts, strain, false));
-    g.hands.dressUp(this.bag);
+    const big = (key, cls) => el(`img.${cls}`, { src: this.game.icons[`big:${key}`], alt: '', draggable: false });
 
-    this.say = el('p.line');
-    this.go = el('button.primary', { onclick: () => this.start() }, 'Start', el('kbd', {}, 'E'));
-    this.stock = el('div.stock');
-    this.tabs = el('div.tabs');
     this.per = el('p.sub');
-    const easy = el('input', { type: 'checkbox', checked: !!settings.easy, onchange: (e) => { g.setSetting('easy', e.target.checked); e.target.blur(); this.stop(); this.idle(); } });
+    this.tabs = el('div.tabs');
+    this.stock = el('div.stock');
+    this.say = el('p.line', { role: 'status' });
+    this.quick = el('button', { onclick: () => this.toss() });
     this.card = el('section.card.packing', { role: 'dialog', ariaLabel: 'Packing station' },
-      el('header', {}, el('div', {}, el('h2', {}, 'Packing'), this.per), panels.closeButton()),
-      this.tabs, this.stock, this.say, this.go,
-      el('label.check', {}, easy, 'No timing, and point at the next one'));
+      el('header', {}, el('div', {}, el('h2', {}, 'Packing'), this.per), panels.closeButton()), this.tabs, this.stock, this.say, this.quick);
 
-    // The part you play with
-    this.count = el('span');
-    this.combo = el('b.combo');
-    this.rule = el('p.rule', { ariaLive: 'polite' });
-    this.row = el('div.symbols');
-    this.clock = el('i');
-    this.ticket = el('div.ticket', {}, this.rule, this.row, el('div.meter', { ariaHidden: 'true' }, this.clock));
+    this.bud = el('button.pack-bud', { tabIndex: -1, ariaLabel: `${STRAINS[strain].name}: drag into the bag`, onpointerdown: (e) => this.grab(e) });
+    this.bag = el('div.pack-bag', {}, el('i.pack-hole'), big(`bag:${strain}:plain`, 'body'), this.top = big(`bag:${strain}:plain`, 'top'), this.mouth = el('i.pack-mouth'));
+    this.trayNote = el('span.pack-note');
+    this.note = el('span.pack-note');
     this.pop = el('b.pop');
-    this.results = el('div.results', { role: 'status' });
-    this.pads = KEYS.map(([name], i) => {
-      const n = el('button.pad', { tabIndex: -1, ariaLabel: `${SYMBOLS[i]}, key ${name}`, style: `--c:${COLOURS[i]}` });
-      n.innerHTML = `${art(i)}<kbd>${name}</kbd>`;
-      n.onpointerdown = (e) => { e.preventDefault(); this.press(i, e); };
-      return n;
-    });
-    this.play = el('div.press', {}, el('div.press-top', {}, this.count, this.combo), el('div.press-mid', {}, this.ticket, this.results, this.pop), el('div.pads', {}, this.pads));
+    const size = mouthSize(state.packing.zone) * HALF * 100;
+    Object.assign(this.mouth.style, { left: `${50 - size}%`, width: `${size * 2}%`, top: `${(MID + MOUTH * HALF) * 100 - size}%`, height: `${size * 2}%` });
+    this.play = el('div.pack-play', {}, el('div.pack-mat.pack-tray', {}, el('div.pack-slot', {}, this.bud), this.trayNote), el('div.pack-mat.pack-goal', {}, this.bag, this.note, this.pop));
 
-    const keys = { KeyE: (e) => { if (!e?.repeat) this.start(); }, Space: (e) => { e?.preventDefault?.(); if (!e?.repeat) this.start(); } };
-    KEYS.forEach(([digit, ...codes], i) => [`Digit${digit}`, `Numpad${digit}`, ...codes].forEach((c) => { keys[c] = (e) => { if (!e?.repeat) this.press(i, e); }; }));
-    panels.show('pack', el('div.pack-view', {}, this.play, this.card), keys);
-    panels.frame = (dt) => this.frame(dt);
+    const toss = (e) => { e?.preventDefault?.(); if (!e?.repeat) this.toss(); };
+    panels.show('pack', el('div.pack-view', {}, this.play, this.card), { KeyE: toss, Space: toss });
+    panels.frame = () => { if (this.width !== innerWidth + innerHeight) this.aim(); };
     panels.gone = () => this.close();
     this.aim();
-    this.strike = { x: 0, z: 0.22, t: 9 };
-    this.hop = 0;
-    this.t = 0;
     this.refresh();
     this.idle();
   }
 
-  /** Forget the round without packing anything. */
-  stop() { this.job = null; this.over = 0; this.play.className = 'press'; }
+  /** Whatever was in your fingers goes back on the tray. Bags that closed were yours the moment you let go. */
+  close() { this.letGo(); clearTimeout(this.shutting); this.game.jobs.shot = null; }
 
-  /** Put the bench back the way it was. A round that wasn't finished never happened. */
-  close() {
-    this.job = null;
-    this.stage.removeFromParent();
-    this.game.greenhouse.bench.visible = true;
-    this.game.jobs.shot = null;
-    this.bag.traverse((o) => o.geometry?.dispose());
-  }
-
-  /** Lean over the bench, with the mat in the part of the window the card leaves free. */
+  /** Lean over the bench, with the middle of it in the part of the window the card leaves free. */
   aim() {
-    const { stage, game } = this;
-    stage.updateWorldMatrix(true, false);
+    const { bench } = this.game.greenhouse;
+    bench.updateWorldMatrix(true, false);
     const free = this.card.getBoundingClientRect().left / innerWidth;
     this.play.style.width = `${free * 100}vw`;
-    const { camera } = game;
+    const { camera } = this.game;
     const wide = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
     const back = free > 0.35 ? Math.max(0.92, 0.42 / (wide * free)) : 1.3;
     const off = free > 0.35 ? (1 - free) * wide * back : 0;
-    game.jobs.shot = { eye: stage.localToWorld(new THREE.Vector3(off, back * 0.8, back * 0.6 + 0.02)), look: stage.localToWorld(new THREE.Vector3(off, 0, 0.0)) };
+    this.game.jobs.shot = { eye: bench.localToWorld(new THREE.Vector3(off, back * 0.8, back * 0.6 + 0.02)), look: bench.localToWorld(new THREE.Vector3(off, 0, 0)) };
     this.width = innerWidth + innerHeight;
   }
 
   idle() {
     const d = this.game.state.data;
-    this.go.hidden = false;
-    this.go.disabled = !this.can;
-    const n = Math.min(this.game.state.perFill, d.buds[this.strain], d.baggies);
-    this.go.firstChild.textContent = this.can ? `Pack ${n > 1 ? `${n} bags` : 'a bag'}` : d.baggies ? 'No buds to pack' : 'Out of baggies';
-    if (!this.sealed) this.say.textContent = this.can ? 'Three labels. Read the rule, then stamp the symbols in that order.' : d.baggies ? 'Nothing to pack. Harvest something first.' : 'Pilar sells baggies at Mostly Open.';
-    this.sealed = false;
+    this.say.textContent = this.count ? (this.steady ? 'Drag the bud onto the bag.' : 'Drag the bud into the open end of the bag for a Crisp one. Anywhere else on the bag makes it Plain.')
+      : d.baggies ? 'Nothing to pack. Harvest something first.' : 'Out of baggies. Pilar sells them at Mostly Open.';
   }
 
-  refresh() {
+  refresh(got = '') {
     const g = this.game;
     const { state } = g;
     const d = state.data;
     const s = this.strain;
-    const cell = (icon, n, label) => el(`div${n ? '' : '.none'}`, {}, g.panels.icon(icon), el('b', {}, String(n)), el('span', {}, label));
+    const cell = (icon, n, label) => el(`div${n ? '' : '.none'}${label === got ? '.got' : ''}`, {}, g.panels.icon(icon), el('b', {}, String(n)), el('span', {}, label));
     this.stock.replaceChildren(cell(`bud:${s}`, d.buds[s], 'buds'), el('i.plus', {}, '+'), cell('baggies', d.baggies, 'baggies'), el('i.plus', {}, '='), cell(`bag:${s}:crisp`, d.bags[s].crisp, 'crisp'), cell(`bag:${s}:plain`, d.bags[s].plain, 'plain'));
-    this.tabs.replaceChildren(...STRAIN_IDS.filter((x) => d.buds[x] || x === s).map((x) => el('button.tab', { onclick: () => { if (!this.job) { this.close(); this.open(x); } }, ariaPressed: String(x === s) }, STRAINS[x].name, el('em', {}, String(d.buds[x])))));
-    this.per.textContent = `${state.packing.name}: ${state.perFill} bag${state.perFill > 1 ? 's' : ''} per round${state.shelfHelps ? ', 1 thanks to the shelf' : ''}`;
+    this.tabs.replaceChildren(...STRAIN_IDS.filter((x) => d.buds[x] || x === s).map((x) => el('button.tab', { onclick: () => { if (!this.drag) this.open(x); }, ariaPressed: String(x === s) }, STRAINS[x].name, el('em', {}, String(d.buds[x])))));
+    this.per.textContent = `${state.packing.name}: ${state.perFill} bag${state.perFill > 1 ? 's' : ''} at a time${state.shelfHelps ? ', 1 thanks to the shelf' : ''}`;
+    const n = this.count;
+    this.bud.hidden = !n;
+    this.bud.replaceChildren(...Array.from({ length: n }, () => el('img', { src: g.icons[`big:bud:${s}`], alt: '', draggable: false })));
+    this.trayNote.textContent = n ? (n > 1 ? `${n} buds, ${n} bags` : 'Drag me') : d.baggies ? 'No buds' : 'No baggies';
+    this.quick.disabled = !n;
+    this.quick.replaceChildren(this.steady ? 'Pack without dragging ' : 'Just stuff it in (Plain) ', el('kbd', {}, 'E'));
   }
 
-  start() {
-    // Still hammering keys from the round that just ended? That isn't asking for another one
+  // ---- Dragging ----
+  /** Where the bud would land right now: 'crisp', 'plain' or null. */
+  over(e) {
+    const r = this.bag.getBoundingClientRect();
+    const half = r.width * HALF;
+    return landing((e.clientX - r.left - r.width / 2) / half, (e.clientY - r.top - r.height * MID) / half, this.game.state.packing.zone, this.steady);
+  }
+
+  grab(e) {
+    if (this.drag || e.button > 0 || !this.count) return;
+    e.preventDefault();
+    this.bud.getAnimations().forEach((a) => a.cancel());
+    const r = this.bud.getBoundingClientRect();
+    this.drag = { id: e.pointerId, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    this.bud.classList.add('held');
+    this.game.sound.play('rustle');
+    this.move(e);
+  }
+
+  move(e) {
+    const { drag } = this;
+    if (e.pointerId !== drag?.id) return;
+    if (e.type === 'pointermove' && e.pointerType === 'mouse' && !(e.buttons & 1)) { this.letGo(); return; } // let go of outside the window, where nobody told us
+    this.bud.style.transform = `translate(${e.clientX - drag.x}px, ${e.clientY - drag.y}px)`; // held by its middle, so what you point at is where it goes
+    const spot = this.over(e);
+    if (spot === drag.spot) return;
+    if (spot && !drag.spot) this.game.sound.play('pick');
+    drag.spot = spot;
+    this.play.className = `pack-play aiming ${spot ?? ''}`;
+    this.note.textContent = spot === 'crisp' ? 'Drop it: Crisp' : spot === 'plain' ? 'Drop it: Plain' : 'Into the bag';
+  }
+
+  release(e) {
+    if (e.pointerId !== this.drag?.id) return;
+    this.move(e);
+    const { spot } = this.drag;
+    if (spot) this.pack(spot); else { this.game.sound.play('tap'); this.letGo(); }
+  }
+
+  /** Back to the tray it goes, and nothing happened. */
+  letGo() {
+    if (!this.drag) return;
+    this.drag = null;
+    this.rest(true);
+  }
+
+  rest(glide) {
+    const from = this.bud.style.transform;
+    this.bud.style.transform = '';
+    this.bud.classList.remove('held');
+    this.play.classList.remove('aiming', 'crisp', 'plain');
+    this.note.textContent = '';
+    if (glide && from && !calm.matches) this.bud.animate([{ transform: from }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+  }
+
+  /** The quick way, and the way without a mouse. */
+  toss() {
     const now = performance.now();
-    const mashing = now - (this.endedAt ?? -999) < 350 || now - (this.asked ?? -999) < 200;
-    this.asked = now;
-    if (this.job || mashing) return;
-    if (!this.can) { this.game.sound.play('deny'); return; }
-    const { state, settings, sound } = this.game;
-    this.job = new LabelJob({ zone: state.packing.zone, easy: settings.easy, avoid: this.before });
-    this.before = this.job.rules;
-    this.t = 0;
-    this.over = 0;
-    this.go.hidden = true;
-    this.combo.textContent = '';
-    this.say.textContent = settings.easy ? 'Follow the pointer. No hurry.' : 'A wrong stamp costs you a little. Running out of time costs more.';
-    this.play.className = `press on${settings.easy ? ' easy' : ''}`;
-    this.deal();
-    sound.play('rustle');
+    if (this.drag || now - (this.tossed ?? -999) < 220) return; // hammering it doesn't use up the lot by accident
+    this.tossed = now;
+    if (!this.count) { this.game.sound.play('deny'); return; }
+    this.pack(this.steady ? 'crisp' : 'plain');
   }
 
-  /** Put the current label on the mat. */
-  deal() {
-    const { job } = this;
-    const { label } = job;
-    this.count.textContent = `Label ${job.at + 1} of ${job.labels.length}`;
-    this.rule.textContent = RULES[label.rule];
-    this.rule.dataset.rule = label.rule;
-    this.row.className = `symbols ${label.rule}`;
-    this.row.setAttribute('role', 'img');
-    this.row.setAttribute('aria-label', `${label.symbols.map((s, i) => SYMBOLS[s] + (i === label.mark ? (label.rule === 'skip' ? ' (crossed out)' : ' (twice)') : '')).join(', ')}. ${RULES[label.rule]}.`);
-    this.cells = label.symbols.map((s, i) => { const n = el(`i.symbol${i === label.mark ? '.marked' : ''}`, { style: `--c:${COLOURS[s]}` }); n.innerHTML = art(s); return n; });
-    this.row.replaceChildren(...this.cells);
-    replay(this.ticket, 'deal');
-    this.point();
-  }
-
-  /** What's stamped, and (with no timing) what's next. */
-  point() {
-    const { label } = this.job;
-    if (!label) return;
-    const done = label.order.slice(0, label.step);
-    this.cells.forEach((n, i) => {
-      n.classList.toggle('inked', done.includes(i) && !label.order.slice(label.step).includes(i));
-      n.classList.toggle('half', done.includes(i) && label.order.slice(label.step).includes(i));
-      n.classList.toggle('next', this.job.easy && i === this.job.place);
-    });
-  }
-
-  press(symbol, e) {
-    const { job, game } = this;
-    replay(this.pads[symbol], 'hit');
-    this.strike = { x: (symbol - 1.5) * 0.13, z: 0.22, t: 0 };
-    if (!job || job.done) return;
-    // When the key went down, not when the picture caught up: slow machines lose nothing
-    const late = e?.timeStamp ? Math.max(0, Math.min(0.1, (e.timeStamp - this.drawn) / 1000)) : 0;
-    const r = job.press(symbol, this.t + late);
-    if (!r) return;
-    if (!r.ok) {
-      game.sound.play('miss');
-      this.combo.textContent = '';
-      this.shout('Wrong one', 'miss');
-      replay(this.ticket, 'shake');
-      return;
-    }
-    game.sound.pluck(r.combo - 1);
-    if (r.combo > 2) { this.combo.textContent = `${r.combo} in a row`; replay(this.combo, 'bump'); }
-    replay(this.cells[r.place], 'thump');
-    if (r.sealed) this.seal(r.label); else this.point();
-  }
-
-  shout(text, tone) { this.pop.textContent = text; this.pop.className = 'pop'; void this.pop.offsetWidth; this.pop.className = `pop ${tone}`; }
-
-  /** A label is finished: it flies onto the bag, and the next one is there at once, so fast fingers never hit nothing. */
-  seal(label) {
-    const { game, job } = this;
-    const { result } = label;
-    this.shout(WORD[result], result === 'late' ? 'miss' : result);
-    const gone = this.ticket.cloneNode(true);
-    gone.className = 'ticket gone';
-    this.ticket.after(gone);
-    setTimeout(() => gone.remove(), 320);
-    this.hop = 1;
-    this.strike = { x: 0, z: -0.1, t: 0 };
-    const flat = result === 'late', clean = result === 'perfect';
-    game.sound.play(flat ? 'miss' : clean ? 'perfect' : 'tap');
-    if (!flat) game.jobs.burst(this.bag.getWorldPosition(v).clone().add(new THREE.Vector3(0, 0.1, 0)), result === 'perfect' ? [COLOURS[job.at % 4], '#ffffff', '#ffc145'] : ['#dcecf0'], result === 'perfect' ? 10 : 4, 0.8);
-    if (!job.done) this.deal(); else { this.ticket.classList.remove('deal'); this.play.classList.add('over'); }
-  }
-
-  finish() {
-    const { job, game } = this;
-    const { grade, best, score } = job;
-    this.job = null;
-    this.endedAt = performance.now();
-    const r = game.state.pack(this.strain, grade); // the only place anything changes hands, and before the show, so leaving early loses nothing
-    if (!r.ok) { this.stop(); this.say.textContent = r.reason; game.sound.play('deny'); this.refresh(); this.idle(); return; }
+  /** The only place anything changes hands: once per bud let go of, and before the show, so leaving early loses nothing. */
+  pack(grade) {
+    const { state, sound } = this.game;
+    this.drag = null;
+    const r = state.pack(this.strain, grade);
+    this.rest(false);
+    if (!r.ok) { sound.play('deny'); this.refresh(); this.say.textContent = r.reason; return; }
     const crisp = grade === 'crisp';
-    game.sound.play(crisp ? 'perfect' : 'good');
-    const pct = Math.round(score * 100);
-    this.results.replaceChildren(
-      el('div.sheet', {}, job.labels.map((l, i) => el(`div.score.${l.result}`, { style: `animation-delay:${i * 0.12}s` }, el('i', { ariaHidden: 'true' }, l.result === 'late' ? '✕' : '✓'), el('b', {}, WORD[l.result]), el('span', {}, l.wrong ? `${l.wrong} wrong stamp${l.wrong > 1 ? 's' : ''}` : NOTE[l.result])))),
-      el(`div.verdict${crisp ? '.crisp' : ''}`, {}, el('b', {}, crisp ? 'Crisp' : 'Plain'), el('span', {}, `${pct}%${best > 2 ? `, best streak ${best}` : ''}`)));
-    this.play.className = 'press results-on';
-    this.say.textContent = `+${r.count} ${crisp ? 'Crisp' : 'Plain'}. ${crisp ? `Sells for ${Math.round((CRISP_BONUS - 1) * 100)}% more.` : '70% makes it Crisp.'}`;
-    this.hop = 1.6;
-    game.jobs.burst(this.bag.getWorldPosition(v).clone().add(new THREE.Vector3(0, 0.15, 0)), crisp ? ['#ffc145', '#ffffff', STRAINS[this.strain].bud] : ['#dcecf0'], crisp ? 18 : 8, 1.1);
-    this.sealed = true;
-    this.refresh();
-    this.idle();
-  }
-
-  frame(dt) {
-    const { job } = this;
-    this.drawn = performance.now();
-    if (this.width !== innerWidth + innerHeight) this.aim();
-    if (job) {
-      this.t += dt;
-      const late = job.update(this.t, Math.min(0.25, dt)); // a slow picture earns some forgiveness
-      if (late) this.seal(late);
-      const left = job.left(this.t);
-      this.clock.style.transform = `scaleX(${left.toFixed(3)})`;
-      this.ticket.classList.toggle('hurry', left < 0.3 && !job.easy && !job.done);
-      if (job.done && (this.over += dt) > 0.3) this.finish();
-    }
-    // Hand: waits near you, thumps down on the pad you pressed
-    const st = this.strike;
-    st.t += dt;
-    const down = Math.max(0, 1 - st.t / 0.17);
-    this.hand.position.x += ((down ? st.x : 0.4) - this.hand.position.x) * (down ? 1 : Math.min(1, dt * 9)); // out of the way between hits
-    this.hand.position.y = 0.21 - down * 0.075;
-    this.hand.position.z = st.z + 0.09 - down * 0.055;
-    this.hop = Math.max(0, this.hop - dt * 4);
-    this.bag.scale.setScalar(1.25 + Math.sin(Math.min(1, this.hop) * Math.PI) * 0.16);
+    this.top.src = this.game.icons[`big:bag:${this.strain}:${grade}`];
+    // Close it, and have the next one open before you're back with another bud
+    this.play.classList.remove('closing');
+    void this.play.offsetWidth;
+    this.play.classList.add('closing');
+    clearTimeout(this.shutting);
+    this.shutting = setTimeout(() => this.play.classList.remove('closing'), 620);
+    this.pop.textContent = `+${r.count} ${crisp ? 'Crisp' : 'Plain'}`;
+    this.pop.className = 'pop'; void this.pop.offsetWidth; this.pop.className = `pop ${grade}`;
+    sound.play('zip');
+    sound.play(crisp ? 'perfect' : 'good');
+    this.refresh(grade);
+    if (!calm.matches) this.bud.animate([{ opacity: 0, transform: 'translateY(-18%) scale(.7)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' });
+    if (this.count) this.say.textContent = crisp ? `Crisp sells for ${Math.round((CRISP_BONUS - 1) * 100)}% more.` : 'Plain. Aim for the open end next time.';
+    else this.idle();
   }
 }

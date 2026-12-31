@@ -30,6 +30,14 @@ function badge(draw, bg) {
   return new THREE.SpriteMaterial({ map, depthTest: false, toneMapped: false, fog: false });
 }
 
+// Lights and pots all look alike, so each kind is modelled once and shared
+const kept = new Map();
+function again(key, make) {
+  if (!kept.has(key)) kept.set(key, make());
+  return kept.get(key).clone();
+}
+const soilShape = new THREE.CylinderGeometry(0.19, 0.19, 0.035, 12);
+
 export class Greenhouse {
   constructor(scene, colliders, state, shapes) {
     Object.assign(this, { scene, colliders, state, shapes, views: new Map(), time: 0 });
@@ -57,63 +65,81 @@ export class Greenhouse {
     this.sync();
   }
 
-  /** Rebuild after anything was placed, moved, put away or loaded. */
+  /** Match the room to the save after anything was placed, moved, put away or loaded. What was already standing is moved, not made again. */
   sync() {
-    for (const v of this.views.values()) {
-      this.scene.remove(v.group);
-      if (v.collider) this.colliders.remove(v.collider);
-    }
-    this.views.clear();
     const { floor } = this.state.plan;
+    const old = this.views;
+    this.views = new Map();
     for (const it of this.state.placed) {
-      const group = new THREE.Group();
-      const v = { it, group, collider: null, plant: null, key: '' };
-      const lit = it.type === 'pot' && this.state.lightFor(it);
-      group.position.set(it.x, floor + (lit ? TRAY : 0), it.z);
-      group.rotation.y = (it.rot * Math.PI) / 2;
-      if (it.type === 'light') {
-        group.add((v.solid = model(lightParts, 'base')), (v.top = model(lightParts, 'top')));
-        const beam = new THREE.Mesh(this.beamGeo, this.beamMat);
-        beam.scale.set(0.98, 1.36, 0.46);
-        beam.position.y = 0.09;
-        const pool = new THREE.Mesh(this.poolGeo, this.poolMat);
-        pool.scale.set(1.9, 1, 0.95);
-        pool.position.y = 0.098;
-        v.glow = new THREE.Group();
-        v.glow.name = 'effects';
-        v.glow.add(beam, pool);
-        v.outline = new THREE.LineSegments(this.wireGeo, this.wireMat);
-        v.outline.visible = false;
-        group.add(v.glow, v.outline);
-        v.collider = this.colliders.addAt(it.x, it.z, ...realSize('light', it.rot));
-      } else if (it.type !== 'pot') {
-        group.add(this.shapes[it.type](it.rot % 2 === 1));
-        if (it.type === 'bench') group.add(this.bench);
-        if (it.type === 'fan') v.blades = group.getObjectByName('blades');
-        if (!ITEMS[it.type].flat) v.collider = this.colliders.addAt(it.x, it.z, ...realSize(it.type, it.rot));
-      } else {
-        group.add(model(potParts, null));
-        v.soil = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.035, 12), dress(new THREE.MeshStandardMaterial({ roughness: 1 })));
-        v.soil.position.y = POT_TOP + 0.005;
-        v.soil.receiveShadow = true;
-        v.mat = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), { thin: 0.5 });
-        v.holder = new THREE.Group();
-        v.holder.position.y = POT_TOP + 0.015;
-        v.badge = new THREE.Sprite(this.badges.water);
-        v.badge.scale.setScalar(0.2);
-        v.badge.renderOrder = 9;
-        group.add(v.soil, v.holder, v.badge);
-        if (!lit) v.collider = this.colliders.addAt(it.x, it.z, ...realSize('pot'));
-      }
-      v.collider && (v.collider.itemId = it.id);
-      this.scene.add(group);
+      const grain = it.type === 'light' || it.type === 'pot' ? 0 : it.rot % 2; // boards keep running along their length, so a quarter turn wears another model
+      const was = old.get(it.id);
+      const same = was?.it.type === it.type && was.grain === grain;
+      const v = same ? was : this.make(it, grain);
+      v.it = it; // undo hands back copies
+      if (same) old.delete(it.id);
+      const lit = it.type === 'pot' && !!this.state.lightFor(it);
+      v.group.position.set(it.x, floor + (lit ? TRAY : 0), it.z);
+      v.group.rotation.y = (it.rot * Math.PI) / 2;
+      const [w, d] = realSize(it.type, it.rot);
+      const reach = Math.max(w, d) / 2 + 0.3; // leaves and badges stick out a bit
+      v.box.min.set(it.x - reach, floor - 0.05, it.z - reach);
+      v.box.max.set(it.x + reach, floor + 2.3, it.z + reach);
+      if (v.collider) this.colliders.remove(v.collider);
+      v.collider = ITEMS[it.type].flat || lit ? null : this.colliders.addAt(it.x, it.z, w, d);
+      if (v.collider) v.collider.itemId = it.id;
       this.views.set(it.id, v);
+      if (!same) { this.scene.add(v.group); this.dress?.(v.group); this.onAdd?.(v); }
     }
+    for (const v of old.values()) this.drop(v);
     for (const v of this.views.values()) if (v.it.type === 'pot') v.airy = boosts(this.state.plan, this.state.placed, v.it).fan;
-    this.onSync?.();
     const first = this.state.lights[0];
     this.lamp.intensity = first ? 2 : 0;
     if (first) this.lamp.position.set(first.x, 1.45, first.z);
+  }
+
+  /** Gone for good: hand back what was only made for this one. */
+  drop(v) {
+    this.scene.remove(v.group);
+    if (v.collider) this.colliders.remove(v.collider);
+    this.onDrop?.(v);
+    if (v.soil) for (const m of new Set([v.soil.material, paintOf(v.soil), v.mat, v.plant?.material])) m?.dispose();
+  }
+
+  make(it, grain) {
+    const group = new THREE.Group();
+    const v = { it, group, grain, collider: null, plant: null, key: '', box: new THREE.Box3() };
+    if (it.type === 'light') {
+      group.add((v.solid = again('base', () => model(lightParts, 'base'))), (v.top = again('top', () => model(lightParts, 'top'))));
+      const beam = new THREE.Mesh(this.beamGeo, this.beamMat);
+      beam.scale.set(0.98, 1.36, 0.46);
+      beam.position.y = 0.09;
+      const pool = new THREE.Mesh(this.poolGeo, this.poolMat);
+      pool.scale.set(1.9, 1, 0.95);
+      pool.position.y = 0.098;
+      v.glow = new THREE.Group();
+      v.glow.name = 'effects';
+      v.glow.add(beam, pool);
+      v.outline = new THREE.LineSegments(this.wireGeo, this.wireMat);
+      v.outline.visible = false;
+      group.add(v.glow, v.outline);
+    } else if (it.type !== 'pot') {
+      group.add(this.shapes[it.type](it.rot % 2 === 1));
+      if (it.type === 'bench') group.add(this.bench);
+      if (it.type === 'fan') v.blades = group.getObjectByName('blades');
+    } else {
+      group.add(again('pot', () => model(potParts, null)));
+      v.soil = new THREE.Mesh(soilShape, dress(new THREE.MeshStandardMaterial({ roughness: 1 })));
+      v.soil.position.y = POT_TOP + 0.005;
+      v.soil.receiveShadow = true;
+      v.mat = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), { thin: 0.5 });
+      v.holder = new THREE.Group();
+      v.holder.position.y = POT_TOP + 0.015;
+      v.badge = new THREE.Sprite(this.badges.water);
+      v.badge.scale.setScalar(0.2);
+      v.badge.renderOrder = 9;
+      group.add(v.soil, v.holder, v.badge);
+    }
+    return v;
   }
 
   updateBench() {
@@ -139,7 +165,7 @@ export class Greenhouse {
   update(dt, hidden = null, busy = null) {
     this.busy = busy;
     this.time += dt;
-    this.updateBench();
+    if (this.close !== false) this.updateBench(); // from down the street nobody can count the bags on it
     for (const v of this.views.values()) if (v.blades) v.blades.rotation.z -= dt * 16;
     this.beamMat.uniforms.power.value = 1 + Math.sin(this.time * 1.7) * 0.08;
     const carried = hidden && this.state.item(hidden);

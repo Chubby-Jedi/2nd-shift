@@ -62,6 +62,8 @@ const drops = (t, count, spread, low, high, gain) => { for (let i = 0; i < count
 /** name: [seconds, takes, how to make it]. Several takes keep repeated sounds from being identical. */
 const RECIPES = {
   step: [0.16, 4, (t, i) => t.knock(78 + i * 5, 0.002, 0.7, 0.028).air(150, 900, 0, 0.07, 1.5).air(300, 1600, 0.045, 0.06, 0.7).done(0.13)],
+  land: [0.2, 2, (t, i) => t.knock(66 + i * 5, 0.002, 1, 0.04).air(140, 800, 0, 0.09, 1.3).air(300, 1300, 0.03, 0.08, 0.5).done(0.16)],
+  zip: [0.3, 2, (t, i) => { for (let k = 0; k < 13; k++) t.knock(900 + k * 65 + i * 40, 0.004 + k * 0.014, 0.35, 0.006); return t.air(1800, 5200, 0, 0.2, 0.7, { swell: 0.4, power: 1 }).knock(230, 0.2, 0.7, 0.02).done(0.15); }],
   click: [0.07, 1, (t) => t.knock(620, 0.001, 0.6, 0.009).air(700, 3000, 0, 0.02, 0.5).done(0.1)],
   pick: [0.09, 2, (t, i) => t.air(400, 2200, 0, 0.07, 1).knock(340 + i * 25, 0.012, 0.4, 0.012).done(0.12)],
   open: [0.26, 1, (t) => t.air(500, 2600, 0, 0.12, 0.5, { swell: 0.5 }).bar(12, 0.05, 0.5, 0.05).done(0.14)],

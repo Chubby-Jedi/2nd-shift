@@ -25,6 +25,7 @@ import { Hotbar } from './ui/hotbar.js';
 import { Packing } from './ui/packing.js';
 import { Compass } from './ui/compass.js';
 import { places } from './world/places.js';
+import { STEPS } from './core/journal.js';
 import { Highlight } from './render/highlight.js';
 import { Clocks, powerLines } from './world/details.js';
 import { selected, pick, scroll, reach, loose, describe, isPlaceable } from './core/hotbar.js';
@@ -101,10 +102,11 @@ export class Game {
     this.npcs = Object.fromEntries(['dez', 'pilar', 'vern'].map((id) => [id, new NPC(id, this.scene, this.city.colliders, model.people[id])]));
     this.player = new Player(this.camera, this.input, this.city.colliders);
     this.player.onStep = () => this.sound.play('step');
+    this.player.onLand = () => this.sound.play('land');
 
     this.greenhouse = new Greenhouse(this.scene, this.city.colliders, this.state, furniture);
     this.placement = new Placement(this.scene, this.camera, this.state, this.player, { ...furniture, light: () => build(lightParts), pot: () => build(potParts) });
-    this.actions = new Actions(this.scene, this.camera, this.sound);
+    this.actions = new Actions(this.scene, this.camera, this.sound, (o) => wear(o, this.gfx?.look ?? 'normal'));
 
     this.fade = el('div.fade');
     ui.append(this.fade);
@@ -163,6 +165,12 @@ export class Game {
   bindState() {
     this.state.addEventListener('ripe', () => { this.hud.toast('A plant is ready to harvest', 'gain'); this.sound.play('ready'); });
     this.state.addEventListener('text', () => { const { who } = this.state.news; if (this.panels.kind !== 'phone') this.hud.toast(`${CLIENTS[who].name} texted you. Press Tab.`); this.sound.play('text'); });
+    this.state.addEventListener('step', () => {
+      const { step } = this.state;
+      if (step < 0) this.hud.toast('First shift done. The city is yours.', 'gain', 5000);
+      else if (step > 0) this.hud.toast(`✓ ${STEPS[step - 1][0]}`, 'gain');
+      if (step !== 0) this.sound.play('good');
+    });
     this.state.addEventListener('missed', () => { const { who } = this.state.news; this.hud.toast(`You left ${CLIENTS[who].name} waiting too long. Word gets around.`, '', 5000); this.sound.play('miss'); });
     this.state.addEventListener('rank', () => { this.promoted = true; });
     this.state.addEventListener('layout', () => { this.greenhouse.sync(); this.syncInteractions(); });
@@ -266,6 +274,9 @@ export class Game {
   }
 
   target(name) {
+    // Something in a room you're not in: go to that room's door, not to the wall nearest to it
+    const indoors = name === 'pilar' ? 'shop' : ['dez', 'vern'].includes(name) || name.startsWith('door:') ? null : 'home';
+    if (indoors && Sight.place(this.player) !== indoors) { const { x, z } = this.places[indoors].at(); return new THREE.Vector3(x, 1.25, z); }
     const m = /^item:(\d+)$/.exec(name);
     const item = m ? this.state.item(Number(m[1])) : name === 'bench' && this.state.placed.find((p) => p.type === 'bench');
     return item ? new THREE.Vector3(item.x, item.type === 'light' ? 1.3 : 0.9, item.z) : this.targets[name] ?? this.targets.room;
@@ -273,7 +284,7 @@ export class Game {
 
   setupInput(canvas) {
     // The browser eats Esc while the mouse is captured. During a job it means "stop this", not "pause"
-    this.input.onLockLost = () => { if (this.jobs.busy) this.jobs.cancel(); else this.pause(); };
+    this.input.onLockLost = () => { if (this.jobs.busy) { this.jobs.cancel(); this.input.lock(); } else this.pause(); };
     this.input.onWheel = (dy) => { if (this.canPick) { scroll(this.state.data, dy); this.picked(); } };
     this.input.onKey = (code, e) => {
       this.sound.wake();
@@ -305,6 +316,7 @@ export class Game {
       const digit = /^(?:Digit|Numpad)(\d)$/.exec(code);
       if (digit && this.canPick) { pick(this.state.data, (Number(digit[1]) + 9) % 10); this.picked(); return; }
       if (this.actions.busy || this.asleep) return;
+      if (code === 'Space') { this.player.jump(); return; }
       if (this.placement.active) { this.placingKey(code); return; }
       if (code === 'KeyB') { this.startBuilding(); return; }
       const hit = this.interactions.current;
@@ -317,7 +329,7 @@ export class Game {
       if (code === 'KeyF' && hit?.itemId) this.startPlacing(this.state.item(hit.itemId).type, hit.itemId);
     };
     this.input.onKeyUp = (code) => { if (this.panels.open) this.panels.keyUp(code); };
-    canvas.addEventListener('click', () => { this.sound.wake(); if (this.mode !== 'play' || this.panels.open || this.builder.on) return; if (this.input.locked && this.placement.active) this.putDown(); this.input.lock(); });
+    canvas.addEventListener('click', () => { this.sound.wake(); if (this.mode !== 'play' || this.panels.open || this.builder.on || this.actions.busy || this.asleep) return; if (this.input.locked && this.placement.active) this.putDown(); this.input.lock(); });
     addEventListener('pointerdown', () => this.sound.wake());
   }
 
@@ -334,7 +346,7 @@ export class Game {
     this.mode = 'play';
     this.governor.reset();
     this.panels.clear();
-    this.input.clear();
+    this.input.settle();
     this.input.lock();
     document.body.classList.add('playing');
     if (this.welcome) { this.hud.toast(this.welcome, 'gain', 9000); this.welcome = null; }
@@ -388,7 +400,7 @@ export class Game {
     if (this.builder.on || this.asleep || this.actions.busy || this.jobs.busy) return;
     if (!this.atHome) { this.refuse({ reason: 'You can only rearrange a place while you are in it' }); return; }
     this.placement.stop();
-    this.input.clear();
+    this.input.settle();
     this.input.unlock();
     this.builder.enter();
     this.sound.play('click');
@@ -397,7 +409,7 @@ export class Game {
   stopBuilding() {
     this.placement.stop();
     this.builder.dispose();
-    this.input.clear();
+    this.input.settle();
     this.input.lock();
     this.save();
   }
@@ -431,11 +443,11 @@ export class Game {
     if (r.ok) this.sound.play('collect'); else this.refuse(r);
   }
 
-  openPanel(show) { this.input.clear(); this.input.unlock(); show(); }
+  openPanel(show) { this.input.settle(); this.input.unlock(); show(); }
 
   closePanel() {
     this.panels.clear();
-    this.input.clear();
+    this.input.settle();
     this.input.lock();
   }
 
@@ -537,7 +549,7 @@ export class Game {
     this.actions.trade(npc.focus, q.lines[0], () => {
       const r = this.state.sell(id, cart, q);
       if (!r.ok) { this.refuse(r); this.closePanel(); return; }
-      this.panels.receipt(npc.name, r);
+      this.openPanel(() => this.panels.receipt(npc.name, r)); // lets go of the mouse again, in case a click caught it meanwhile
       this.celebrate();
     });
   }
@@ -553,7 +565,7 @@ export class Game {
     this.actions.trade(this.doors.list[order.who].slot, bill.lines[0], () => {
       const r = orders.deliver(order.id, more, bill);
       if (!r.ok) { this.refuse(r); this.closePanel(); return; }
-      this.panels.receipt(name, r, thanks[(this.state.data.clients[order.who].done - 1) % thanks.length]);
+      this.openPanel(() => this.panels.receipt(name, r, thanks[(this.state.data.clients[order.who].done - 1) % thanks.length]));
       this.celebrate();
     });
   }
@@ -635,7 +647,6 @@ export class Game {
     this.sky.setWisps(gfx.look !== 'simple');
     this.sky.envKey = '';
     wear(this.scene, gfx.look);
-    this.greenhouse.onSync = () => wear(this.scene, this.gfx.look);
     this.greenhouse.dress = (o) => wear(o, this.gfx.look);
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     if (this.last && this.mode !== 'title') this.hold();
@@ -709,6 +720,7 @@ export class Game {
     this.doors.update(this.state.orders, now / 1000);
     this.zones.update(this.mode === 'pause' ? 0 : dt, this.placement.active, this.builder.on);
     this.city.apartment.door.update(dt);
+    this.greenhouse.close = this.mode !== 'play' || Math.hypot(this.player.x + 23, this.player.z + 11.7) < 16;
     this.greenhouse.update(this.mode === 'pause' ? 0 : dt, this.placement.active?.id ?? null, this.jobs.job?.pot ?? null);
     this.clocks.update(this.state.data.clock.minutes);
     const near = Math.min(9, ...this.state.lights.map((l) => Math.hypot(this.player.x - l.x, this.player.z - l.z)));
@@ -781,6 +793,11 @@ export class Game {
       const { position: p } = n.model.root;
       sight.add(n.model.root, n.id === 'pilar' ? 'shop' : 'out', { box: () => box.set(box.min.set(p.x - 0.8, p.y, p.z - 0.8), box.max.set(p.x + 0.8, p.y + 2.1, p.z + 0.8)), moves: true });
     }
+    // The player's own things. Leaving these out meant drawing the whole room through the wall whenever you faced home
+    const own = (v) => sight.add(v.group, 'home', { box: v.box });
+    for (const v of this.greenhouse.views.values()) own(v);
+    this.greenhouse.onAdd = own;
+    this.greenhouse.onDrop = (v) => sight.drop(v.group);
     for (const c of this.sky.clouds.children) sight.add(c, 'out', { box: new THREE.Box3(new THREE.Vector3(-150, 25, -150), new THREE.Vector3(150, 70, 150)) });
     sight.add(this.city.pigeons.mesh, 'out', { box: new THREE.Box3(new THREE.Vector3(-46, 0, -12), new THREE.Vector3(10, 14, 32)), moves: true, fine: true });
     // Signs, posters and the like: each is one small thing in one place
@@ -882,7 +899,7 @@ export class Game {
     const pace = Math.min(1, Math.hypot(this.player.vx, this.player.vz) / 3.6);
     this.hands.update(dt, this.state, selected(this.state.data), !free || !!carrying || this.jobs.lean > 0.3, pace);
 
-    const away = this.player.z > -8 || this.player.x > -18;
+    const away = !this.atHome;
     const goal = (this.goal = this.state.objective(away));
     const pos = this.target(goal.target);
     const dist = Math.hypot(pos.x - this.player.x, pos.z - this.player.z);
