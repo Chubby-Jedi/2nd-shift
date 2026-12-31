@@ -147,7 +147,7 @@ async function play() {
   await page.click('button:has-text("Show on map")'); await frames();
   assert.equal(await G(() => window.__game.phone.app), 'map'); assert.equal(await page.locator('.places button[aria-pressed=true]').count(), 1); assert.match(await page.locator('.places button[aria-pressed=true]').innerText(), /Nadine/);
   await picture('7-map', true);
-  await kb.press('Tab'); await frames(); assert.match(await page.locator('.compass p').innerText(), /Nadine/);
+  await kb.press('Tab'); await frames(); assert.match(await page.locator('.compass p').innerText(), /Marigold/, 'the compass names her building'); assert.ok(await G(() => { const g = window.__game, to = g.places[g.waypoint].at(); return Math.hypot(g.marker.position.x - to.x, g.marker.position.z - to.z) < 1; }), 'and the marker stands there');
   assert.deepEqual(errors, []);
   log('SHIFT OK');
 }
