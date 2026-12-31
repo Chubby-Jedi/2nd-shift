@@ -245,3 +245,12 @@ test('a pot standing in the dark is pointed out', () => {
   g.data.pots = 0; // the other one is gone
   assert.match(g.objective().text, /gets no light/);
 });
+
+test('compass: north is up on the map, and it knows which way to turn', async () => {
+  const { bearing, heading, turnTo } = await import('../src/core/bearing.js');
+  const near = (a, b) => assert.ok(Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 1e-9, `${a} ${b}`);
+  const o = { x: 0, z: 0 }, q = Math.PI / 2;
+  near(bearing(o, { x: 0, z: -5 }), 0); near(bearing(o, { x: 5, z: 0 }), q); near(bearing(o, { x: 0, z: 5 }), 2 * q); near(bearing(o, { x: -5, z: 0 }), -q);
+  near(heading(0), 0); near(heading(-q), q); // turning right lowers yaw
+  near(turnTo(o, 0, { x: 5, z: 0 }), q); near(turnTo(o, -q, { x: 5, z: 0 }), 0); near(turnTo(o, 9 * q, { x: -5, z: 0 }), 0);
+});

@@ -208,7 +208,8 @@ export class Panels {
       this.noCard(),
       el('div.stack', {}, el('button.primary', { onclick: () => g.play() }, 'Resume'), save, el('button', { onclick: () => this.graphics() }, 'Graphics'), el('button', { onclick: () => g.toTitle() }, 'Save and quit to title')),
       slider('Mouse speed', 'sensitivity', 0.2, 3, 0.1), slider('Volume', 'volume', 0, 1, 0.05),
-      el('label.set', {}, el('span', {}, 'Minigames'), el('span.check', {}, el('input', { type: 'checkbox', checked: !!s.easy, onchange: (e) => g.setSetting('easy', e.target.checked) }), 'No timing, easier aiming')), this.controls()), {});
+      el('label.set', {}, el('span', {}, 'Minigames'), el('span.check', {}, el('input', { type: 'checkbox', checked: !!s.easy, onchange: (e) => g.setSetting('easy', e.target.checked) }), 'No timing, easier aiming')),
+      el('label.set', {}, el('span', {}, 'Compass'), el('span.check', {}, el('input', { type: 'checkbox', checked: s.compass, onchange: (e) => g.setSetting('compass', e.target.checked) }), 'Along the top of the screen')), this.controls()), {});
   }
 
   graphics() {

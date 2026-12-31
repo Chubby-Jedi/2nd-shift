@@ -102,6 +102,22 @@ const box = await page.locator('.back').boundingBox();
 await page.mouse.move(box.x + 8, box.y + 8); await page.mouse.down(); await G(() => window.__game.panels.refresh()); await page.mouse.up();
 assert.equal(await G(() => window.__game.phone.app), null, 'a redraw between press and release still counts as a click');
 await page.keyboard.press('Tab');
+
+// ---- Waypoints: pick on the map, follow, arrive or clear ----
+const marker = () => G(() => { const m = window.__game.marker; return [m.position.x, m.position.z].map((n) => Math.round(n)); });
+const goalAt = await marker();
+await G(() => { const g = window.__game; g.openPanel(() => g.phone.open('phone', 'map')); });
+await page.click('.places button:has-text("Shop")'); await frames();
+assert.equal(await page.locator('.places button[aria-pressed=true]').count(), 1);
+assert.deepEqual(await marker(), [-1, -7]);
+await page.click('.guide button:has-text("Clear")'); await frames();
+assert.deepEqual(await marker(), goalAt, 'back to the next job'); assert.equal(await page.locator('.compass p').isVisible(), false);
+await page.locator('.map .spot', { hasText: 'Shop' }).click(); await page.keyboard.press('Tab'); await frames(); assert.match(await page.locator('.compass p').innerText(), /^Shop, \d+ m$/);
+await G(() => window.__game.player.place({ x: -1, z: 4, yaw: 0, pitch: 0 })); await frames();
+assert.ok(await G(() => Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('.way-mark')).transform).e) < 2), 'straight ahead is the middle of the strip');
+await page.screenshot({ path: process.env.SHOT ?? 'node_modules/.cache/polish.png' });
+await G(() => window.__game.player.place({ x: -1, z: -6, yaw: 0, pitch: 0 })); await frames();
+assert.equal(await G(() => window.__game.waypoint), null, 'arrived');
 assert.deepEqual(errors, []);
 console.log('shop and phone hold still');
 console.log('POLISH OK');

@@ -5,6 +5,7 @@ import { formatClock } from '../core/state.js';
 import { journal, ledger } from '../core/journal.js';
 import { loose, describe, swapIn, keyFor } from '../core/hotbar.js';
 import { doorOf } from '../world/doors.js';
+import { HOUSES } from '../world/places.js';
 import layout from '../world/layout.json';
 import youUrl from '../assets/you.webp?url';
 
@@ -170,6 +171,10 @@ export class Phone {
     const { orders } = g.state;
     const { player } = g;
     const rect = (x0, z0, x1, z1, cls) => svg('rect', { x: x0, y: z0, width: x1 - x0, height: z1 - z0, class: cls, rx: 0.8 });
+    // Anything named on the map can be picked. Pick it again to go back to the next job.
+    const choose = (id) => { g.guide(g.waypoint === id ? null : id); this.again(); };
+    const spot = (id, ...kids) => { const n = svg('g', { class: `spot${g.waypoint === id ? ' on' : ''}` }, ...kids); n.onclick = () => choose(id); return n; };
+    const far = (id) => { const p = g.places[id].at(); return `${Math.round(Math.hypot(p.x - player.x, p.z - player.z))} m`; };
     const text = (x, z, s, cls = '') => { const t = svg('text', { x, y: z, class: cls }); t.textContent = s; return t; };
     const pin = (id) => {
       const c = CLIENTS[id];
@@ -182,23 +187,28 @@ export class Phone {
     const stateOf = (o) => (o.taken ? (orders.ready(o) ? 'ready' : 'taken') : 'offer');
     const people = [['dez', 0.2, 13.2], ['vern', -18, 22.3], ['pilar', 1, -12.6]];
     // Numbers on the map, names underneath: a phone is too narrow for both in one place
-    const houses = layout.buildings.filter((b) => b.id !== 'Dunmore').sort((a, b) => a.x0 - b.x0 || a.z0 - b.z0);
+    const houses = HOUSES.map((id) => layout.buildings.find((b) => b.id === id));
     const mid = (b) => [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2 + 1.9];
     const home = layout.buildings.find((b) => b.id === 'Dunmore');
     const view = svg('svg', { viewBox: '-47 -31 94 63', class: 'map', role: 'img', 'aria-label': 'Map of the block' },
       rect(-47, -31, 47, 32, 'ground'), rect(-29, 8.5, -8, 31, 'park'), rect(-8, 13, 14, 28, 'court'), rect(-47, -4, 47, 4, 'road'), rect(22, -31, 30, 32, 'road'),
-      rect(home.x0, home.z0, home.x1, home.z1, 'house home'), text(...mid(home), 'Home'), rect(-8, -18, 6, -8, 'house shop'), text(-1, -11.1, 'Shop'),
-      houses.map((b, i) => [rect(b.x0, b.z0, b.x1, b.z1, 'house'), text(...mid(b), String(i + 1))]),
-      people.filter(([id]) => id !== 'pilar').map(([id, x, z]) => svg('g', { class: 'who' }, svg('circle', { cx: x, cy: z, r: 1.2 }), text(x, z + 6.2, CUSTOMERS[id].name))),
+      spot('home', rect(home.x0, home.z0, home.x1, home.z1, 'house home'), text(...mid(home), 'Home')), spot('shop', rect(-8, -18, 6, -8, 'house shop'), text(-1, -11.1, 'Shop')),
+      houses.map((b, i) => spot(b.id, rect(b.x0, b.z0, b.x1, b.z1, 'house'), text(...mid(b), String(i + 1)))),
+      people.filter(([id]) => id !== 'pilar').map(([id, x, z]) => spot(id, svg('rect', { x: x - 7, y: z - 3, width: 14, height: 11, fill: 'transparent' }), svg('g', { class: 'who' }, svg('circle', { cx: x, cy: z, r: 1.2 }), text(x, z + 6.2, CUSTOMERS[id].name)))),
       Object.keys(CLIENTS).map(pin),
+      g.waypoint && svg('path', { class: 'way', d: 'M0 0 C-3 -3.600 -3.400 -5 -3.400 -6.400 A3.400 3.400 0 1 1 3.400 -6.400 C3.400 -5 3 -3.600 0 0 Z', transform: `translate(${g.places[g.waypoint].at().x} ${g.places[g.waypoint].at().z})${g.places[g.waypoint].at().z < 0 ? ' rotate(180)' : ''}` }),
       svg('path', { class: 'me', d: 'M0 -3.4 L2.5 2.5 L0 1.2 L-2.5 2.5 Z', transform: `translate(${player.x} ${player.z}) rotate(${(-player.yaw * 180) / Math.PI})` }));
+    const stop = (id, badge, name, note) => el('li', {}, el('button', { onclick: () => choose(id), ariaPressed: String(g.waypoint === id), ariaLabel: `${g.waypoint === id ? 'Stop pointing to' : 'Point me to'} ${name}` }, badge, el('div', {}, el('b', {}, name), el('span', {}, note)), el('em', {}, far(id))));
     const rows = houses.map((b, i) => {
       const here = Object.entries(CLIENTS).filter(([id, c]) => c.building === b.id && orders.knows(id));
       const o = orders.book.list.find((x) => CLIENTS[x.who].building === b.id);
-      const at = doorOf(b.id);
-      return el('li', {}, el(`i${o ? `.${stateOf(o)}` : ''}`, {}, String(i + 1)), el('div', {}, el('b', {}, `The ${b.id}`), el('span', {}, here.map(([, c]) => c.name).join(', ') || 'Nobody you know')), el('em', {}, `${Math.round(Math.hypot(at.x - player.x, at.z - player.z))} m`));
+      return stop(b.id, el(`i${o ? `.${stateOf(o)}` : ''}`, {}, String(i + 1)), `The ${b.id}`, here.map(([, c]) => c.name).join(', ') || 'Nobody you know');
     });
-    return [view, el('p.legend', {}, [['me', 'You'], ['offer', 'New message'], ['taken', 'Short on bags'], ['ready', 'Deliver now']].map(([k, t]) => el('span', {}, el(`i.${k}`), t))), el('ol.places', {}, rows)];
+    const near = [stop('home', el('i', {}, '⌂'), 'Home', 'Apartment 1B'), stop('shop', el('i', {}, '$'), 'Shop', 'Mostly Open'), ...['dez', 'vern'].map((id) => stop(id, el('i', {}, '•'), CUSTOMERS[id].name, id === 'dez' ? 'Basketball court' : 'The park'))];
+    const now = g.waypoint
+      ? el('div.guide.on', {}, el('p', {}, el('b', {}, `Pointing to ${g.places[g.waypoint].name}`), el('span', {}, 'Follow the blue-green marker.')), el('button', { onclick: () => choose(g.waypoint) }, 'Clear'))
+      : el('div.guide', {}, el('p', {}, el('b', {}, 'Pick a place to be pointed there'), el('span', {}, 'Or follow the yellow marker to your next job.')));
+    return [view, now, el('p.legend', {}, [['me', 'You'], ['offer', 'New message'], ['taken', 'Short on bags'], ['ready', 'Deliver now']].map(([k, t]) => el('span', {}, el(`i.${k}`), t))), el('ol.places', {}, near, rows)];
   }
 
   contacts() {

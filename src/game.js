@@ -23,6 +23,8 @@ import { Jobs } from './systems/jobs.js';
 import { JobHud } from './ui/jobhud.js';
 import { Hotbar } from './ui/hotbar.js';
 import { Packing } from './ui/packing.js';
+import { Compass } from './ui/compass.js';
+import { places } from './world/places.js';
 import { Highlight } from './render/highlight.js';
 import { Clocks, powerLines } from './world/details.js';
 import { selected, pick, scroll, reach, loose, describe, isPlaceable } from './core/hotbar.js';
@@ -107,6 +109,9 @@ export class Game {
     this.fade = el('div.fade');
     ui.append(this.fade);
     this.hud = new Hud(ui);
+    this.compass = new Compass(this.hud.root);
+    this.places = places(this.npcs);
+    this.waypoint = null; // a key of this.places
     this.zones = new Zones(this.scene, this.state);
     this.builder = new Builder(this, canvas);
     this.bar = new BuildBar(ui, this);
@@ -254,6 +259,12 @@ export class Game {
 
   fillLabel() { const { can, data } = this.state; return data.can.charges < can.charges ? `Fill the can (${data.can.charges}/${can.charges})` : ''; }
 
+  /** Point the way to somewhere, or with null go back to following the next job. */
+  guide(id) {
+    this.waypoint = Object.hasOwn(this.places, id ?? '') ? id : null;
+    this.sound.play('pick');
+  }
+
   target(name) {
     const m = /^item:(\d+)$/.exec(name);
     const item = m ? this.state.item(Number(m[1])) : name === 'bench' && this.state.placed.find((p) => p.type === 'bench');
@@ -358,7 +369,7 @@ export class Game {
     this.hotbar.reset();
     this.phone.app = null;
     this.seen = new Set(loose(this.state.data).map((x) => x.id));
-    Object.assign(this, { promoted: false, welcome: null, bought: null });
+    Object.assign(this, { promoted: false, welcome: null, bought: null, waypoint: null });
     const { door } = this.city.apartment;
     door.open = false;
     door.collider.enabled = true;
@@ -876,10 +887,19 @@ export class Game {
     const pos = this.target(goal.target);
     const dist = Math.hypot(pos.x - this.player.x, pos.z - this.player.z);
     this.hud.update(this.state, dist, goal);
+    const way = this.waypoint && this.places[this.waypoint];
+    const to = way?.at();
+    if (way && Math.hypot(to.x - this.player.x, to.z - this.player.z) < way.near) { this.hud.toast(`You're here: ${way.name}`, 'gain'); this.sound.play('good'); this.waypoint = null; }
+    this.compass.update(this.settings.compass && !this.builder.on && !this.jobs.busy && !this.panels.kind, this.player, pos, this.waypoint ? to : null, way?.name);
     this.marker.visible = dist > 3.2 && !this.builder.on && !this.jobs.busy && this.panels.kind !== 'pack';
     this.marker.position.set(pos.x, pos.y + 1 + Math.sin(performance.now() / 400) * 0.08, pos.z);
+    if (this.waypoint) { // where you asked to go comes first. The next job is still on the compass
+      this.marker.visible = !this.builder.on && !this.jobs.busy && this.panels.kind !== 'pack';
+      this.marker.position.set(to.x, 3.1 + Math.sin(performance.now() / 400) * 0.08, to.z);
+    }
+    this.marker.material.color.set(this.waypoint ? '#5ffff0' : '#ffc145');
     this.marker.rotation.y += dt * 1.6;
-    this.marker.scale.set(1, 1.5, 1).multiplyScalar(1 + dist * 0.035);
+    this.marker.scale.set(1, 1.5, 1).multiplyScalar((this.waypoint ? 1.5 : 1) * (1 + this.marker.position.distanceTo(this.camera.position) * 0.035));
 
     this.sinceSave += dt;
     if (this.sinceSave > AUTOSAVE) this.save();

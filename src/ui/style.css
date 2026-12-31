@@ -86,6 +86,20 @@ kbd {
 .fade { position: absolute; inset: 0; background: #10162a; opacity: 0; transition: opacity .6s; }
 .fade.on { opacity: 1; }
 
+/* Compass */
+.compass { display: none; position: absolute; left: 50%; top: 16px; width: min(320px, 30vw); transform: translateX(-50%); justify-items: center; gap: 4px; }
+.compass.on { display: grid; }
+.strip { position: relative; width: 100%; height: 30px; border-radius: 9px; background: rgb(24 32 52 / .78); overflow: hidden; }
+.strip > * { position: absolute; left: 50%; top: 0; width: 24px; margin-left: -12px; height: 100%; display: grid; place-items: center; }
+.strip b { color: #fff; font: 700 1rem/1 'Barlow Semi Condensed', sans-serif; } .strip i::before { content: ''; width: 2px; height: 9px; background: #aab4c8; }
+.strip u::before { content: ''; position: absolute; bottom: 0; border: 5px solid transparent; border-bottom-color: #fff; }
+.job-mark::before { content: ''; width: 11px; height: 11px; background: var(--sun); outline: 2px solid #18203480; transform: rotate(45deg); }
+.way-mark::before { content: ''; width: 13px; height: 13px; border-radius: 50%; background: #4fe0d0; border: 2px solid #fff; }
+.strip .left::before { clip-path: polygon(100% 0, 100% 100%, 0 50%); transform: none; border-radius: 0; } .strip .right::before { clip-path: polygon(0 0, 0 100%, 100% 50%); transform: none; border-radius: 0; }
+.compass p { padding: 2px 11px; border-radius: 8px; background: rgb(24 32 52 / .78); color: #8ff0e4; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 1000px) { .compass { left: calc((196px + 100vw - 20px - min(270px, 42vw)) / 2); width: calc(100vw - 236px - min(270px, 42vw)); } }
+.playing .compass.on ~ .toasts, .hud:has(.compass.on) ~ .toasts { top: 84px; }
+
 /* Panels */
 .layer { position: absolute; inset: 0; display: none; padding: 20px; overflow: auto; z-index: 2; }
 .layer.on { display: grid; place-items: center; pointer-events: auto; }
@@ -266,11 +280,15 @@ input[type='range'] { width: 100%; accent-color: var(--brick); }
 .map text { font: 700 5.6px 'Barlow Semi Condensed', sans-serif; text-anchor: middle; fill: var(--ink); }
 .map .who circle { fill: var(--ink); } .map .who text { font-size: 5px; }
 .map .pin { stroke: var(--ink); stroke-width: .7; fill: #fff; } .map .taken { fill: var(--sun); } .map .ready { fill: #3cb878; }
+.map .spot { cursor: pointer; } .map .spot:hover .house, .map .spot.on .house { stroke-width: 1.1; } .map .spot.on .house { stroke: #178f84; }
+.map .way { fill: #22b5a6; stroke: #fff; stroke-width: .7; pointer-events: none; } .map .pin, .map .me { pointer-events: none; }
+.guide { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 10px; background: #ffeec6; } .guide.on { background: #d3f1ec; } .guide b, .guide span { display: block; line-height: 1.25; } .guide span { color: var(--muted); font-size: .95rem; }
 .map .me { fill: var(--brick); stroke: #fff; stroke-width: .7; }
 .legend { display: flex; flex-wrap: wrap; gap: 3px .9rem; font-size: .93rem; } .legend span { display: flex; align-items: center; gap: .35rem; white-space: nowrap; }
 .legend i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink); background: #fff; }
 .places { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.places li { display: flex; align-items: center; gap: 10px; } .places i { flex: none; width: 27px; height: 27px; display: grid; place-items: center; border: 2px solid var(--line); border-radius: 8px; background: #fff; font-style: normal; font-weight: 700; }
+.places li button { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; padding: 5px 9px 5px 6px; border-color: var(--line); font-weight: 500; }
+.places button[aria-pressed='true'] { border-color: #178f84; background: #d3f1ec; } .places i { flex: none; width: 27px; height: 27px; display: grid; place-items: center; border: 2px solid var(--line); border-radius: 8px; background: #fff; font-style: normal; font-weight: 700; }
 .places b, .places span { display: block; line-height: 1.2; } .places span, .places em { color: var(--muted); font-size: .95rem; font-style: normal; } .places em { margin-left: auto; }
 .places .ready { background: #3cb878; border-color: var(--ink); } .places .taken { background: var(--sun); border-color: var(--ink); } .places .offer { border-color: var(--ink); }
 .legend .me { background: var(--brick); } .legend .ready { background: #3cb878; } .legend .taken { background: var(--sun); }
