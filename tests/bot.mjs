@@ -84,7 +84,8 @@ async function creep(x, z, near = 0.4) {
 async function use(id, kind, key = 'KeyE') {
   const pos = await G((i) => { const p = window.__game.interactions.items.find((n) => n.id === i).pos; return [p.x, p.z, p.y]; }, id);
   await face(...pos);
-  await page.waitForFunction((i) => window.__game.interactions.current?.id === i, id, { timeout: 5000 });
+  // E does nothing for a third of a second after a job ends, in case you're still holding it
+  await page.waitForFunction((i) => window.__game.interactions.current?.id === i && performance.now() - window.__game.jobs.endedAt > 400, id, { timeout: 5000 });
   await kb.press(key);
   if (kind) await page.waitForFunction((k) => window.__game.panels.kind === k, kind, { timeout: 5000 });
 }

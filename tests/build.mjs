@@ -158,7 +158,7 @@ try {
   const c0 = await cam();
   await kb.down('KeyD'); await frames(); await kb.up('KeyD');
   await kb.down('KeyE'); await frames(); await frames(); await kb.up('KeyE');
-  await page.mouse.move(400, 160); await page.mouse.down({ button: 'right' }); await page.mouse.move(460, 110, { steps: 4 }); await page.mouse.up({ button: 'right' });
+  await page.mouse.move(400, 160); await page.mouse.down({ button: 'right' }); await page.mouse.move(340, 110, { steps: 4 }); await page.mouse.up({ button: 'right' });
   await page.mouse.wheel(0, -300); await frames();
   (await cam()).forEach((v, i) => assert.ok(Math.abs(v - c0[i]) > 0.01, `camera control ${i} did nothing`));
   assert.equal(await active(), null, 'the camera drag picked something up');
@@ -169,6 +169,24 @@ try {
   await page.click('[aria-label^="Whole room"]'); await page.waitForTimeout(900);
   const whole = (v, i) => (i === 1 ? Math.atan2(Math.sin(v), Math.cos(v)) : v); // once round is home too
   (await cam()).forEach((v, i) => assert.ok(Math.abs(whole(v, i) - whole(c0[i], i)) < 0.05, `camera control ${i} did not come home: ${v}, was ${c0[i]}`));
+  // Every corner of the room stays above the bar, all the way round, at any window size
+  for (const [width, height] of [[640, 360], [900, 1100], [1914, 910], [1280, 720]]) {
+    await page.setViewportSize({ width, height }); await frames(); await frames();
+    const cut = await G(() => {
+      const g = window.__game, b = g.builder, { plan } = g.state, bad = [], bar = g.bar.node.getBoundingClientRect().top;
+      b.recentre(); b.glide(Infinity);
+      for (const tilt of [0.7, 1.36, 1.5]) for (let yaw = 0; yaw < 6.3; yaw += 0.3) {
+        b.goal.yaw = b.yaw = yaw; b.goal.tilt = b.tilt = tilt; b.glide(0.016); b.look(); g.camera.updateProjectionMatrix();
+        for (const c of [0, plan.cols]) for (const r of [0, plan.rows]) for (const up of [0, 2]) {
+          const p = g.camera.position.clone().set(plan.x + c * 0.6, plan.floor + up, plan.z + r * 0.6).project(g.camera);
+          if (Math.abs(p.x) > 1 || p.y > 1 || ((1 - p.y) / 2) * innerHeight > bar) bad.push([tilt, yaw.toFixed(1), c, r, up]);
+        }
+      }
+      b.goal.yaw = b.yaw = 0; b.recentre(); b.glide(Infinity);
+      return bad;
+    });
+    assert.deepEqual(cut, [], `the room is cut off at ${width}x${height}`);
+  }
   await snapShot('5-turned-view');
 
   // Back to normal: grid gone, camera restored, and you're not stuck inside the couch

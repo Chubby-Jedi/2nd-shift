@@ -31,19 +31,19 @@ Then open the address Vite prints, usually http://localhost:5173.
 1. Pick the grow light in your hotbar (3) and press E to put it down, then a pot under it. Each light fits three pots.
 2. Press E on a pot to plant a seed, then again to water it: hold E or the mouse button and keep the pour on the ring. Plants only grow while lit and watered. Refill the can at the kitchen sink.
 3. Harvest when it's mature: click each marked bud, or hold and sweep across them. A plant that never ran dry gives an extra bud.
-4. Pack buds at the workbench: press 1, 2 or 3 as each token crosses the line. 70% accuracy makes the round Crisp, which sells for more. The pause menu has a no-timing option for all of these.
+4. Pack buds at the workbench: each bag gets a label. Press its symbols on 1 to 4 by the rule on the ticket (as shown, backward, skip a colour, or twice). 70% makes the round Crisp, which sells for more. The pause menu has a no-timing option for all of these.
 5. Sell to Dez at the court or Vern in the park. Each wants a particular strain and pays extra for it, and each only takes so many bags at a time. Prices go up from 8 PM to 5 AM.
 6. Spend it at Mostly Open on seeds, pots, lights, better cans and better packing gear.
 
 ## Phone orders
 
-Press Tab. After your first harvest people start texting orders: say yes, bring the bags to their building, and press E at the door. The map in the phone shows where everyone is, and the marker leads you there once you have enough bags. Turn up with half the time left for a tip. Missing a promise costs reputation; ignoring a text costs nothing. Reputation brings more customers and more orders at once.
+Press Tab. After your first harvest people start texting orders: say yes, bring the bags to their building, and press E at the door. The map in the phone shows where everyone is, and the marker leads you there once you have enough bags. Pick any place on the map to be pointed there instead; it also shows on the compass along the top (Graphics has a switch for that). Turn up with half the time left for a tip. Missing a promise costs reputation; ignoring a text costs nothing. Reputation brings more customers and more orders at once.
 
 People, ranks and prices are in `src/config.js` (`CLIENTS`, `RANKS`, `ORDERS`), the rules in `src/core/orders.js`, the phone in `src/ui/phone.js`, and the doors in `src/world/doors.js`. To add a customer, add an entry to `CLIENTS` with the id of a building in `src/world/layout.json`.
 
 ## Arranging a place
 
-Press B at home. The roof comes off and a grid appears: thick lines are tiles (1.2 m), thin lines are half tiles, which is what things snap to. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the label by the mouse says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants.
+Press B at home. The roof comes off and a grid appears: thin lines are squares (0.6 m), which is what things snap to and what every count means. Thick lines are floor tiles, four squares each. The view always fits the whole room, also while you turn it, until you zoom or drag it yourself. Click something to pick it up, R turns it, click again to put it down, X puts it in storage. Green fits, red doesn't, and the label by the mouse says why. You can't cover the front door, stack things on each other, or wall off the sink, the bed, the workbench or your plants.
 
 Ctrl Z and Ctrl Y undo and redo. The strip along the bottom shows how much floor is left, and the label by the mouse says why something won't fit. History lasts until you close the page (`src/core/history.js`).
 
@@ -99,7 +99,7 @@ The build also writes `blender/out/city.blend`, with every object separate and n
 npm test
 ```
 
-These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, `npm run test:feel` covers the hotbar, the phone and calling off every hands-on job, `npm run test:orders` delivers to every front door, and `npm run test:playtest` plays for fifteen minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
+These drive the real game in a browser: `npm run test:world` checks for holes in the map and that the apartment fits every light you can buy, `npm run test:e2e` plays a full cycle at real speed (a few minutes), and `npm run test:upgrades` covers upgrades, moving furniture and old saves. `npm run test:build` rearranges the apartment with a mouse and reloads it. `npm run test:layout` checks the gear that cares where it stands. `npm run test:lights` looks at every streetlight and checks for broken pixels. `npm run test:startup` starts from nothing on a machine with no graphics card and checks that menus draw nothing, `npm run test:shop` hammers every purchase and sale, `npm run test:feel` covers the hotbar, the phone and calling off every hands-on job, `npm run test:polish` covers settings changes, the hotbar, steady menus and waypoints, `npm run test:orders` delivers to every front door, and `npm run test:playtest` plays for fifteen minutes and checks the books (add `-- 3` for three). Put `SITE=https://...` in front of any of them to play a finished build instead of the source. They need Playwright: `npm i -D playwright && npx playwright install chromium`.
 
 ## Publishing
 
